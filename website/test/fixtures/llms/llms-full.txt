@@ -4460,9 +4460,9 @@ A step whose page really changed therefore also waits for the rest of the deadli
 
 Two limits apply. First, the fingerprint covers the target, its parent, and its adjacent siblings by role and name. It does not identify the page or the record.
 
-If the page being left shows the same roles and names around a same-named element while ambercast waits, that element matches and ambercast acts on it. When this matters, add an `assert` step before the action that checks something only the new page shows. The assertion polls until the step deadline, so the action runs only after the new page appears.
+If the page being left shows the same roles and names around a same-named element while ambercast waits, and the locator matches only that element, ambercast acts on it. When this matters, add an `assert` step before the action that checks something only the new page shows, and an `element-count` assert of `0` for an element only the old page shows. Each assertion polls until the step deadline, so the action runs only after both hold.
 
-Second, a page that changes later than the deadline stops a replay without `--resolve`; raise `resolveTimeoutMs` for that target. With `--resolve`, ambercast re-resolves from the page as it is at the deadline, which can still be the page being left.
+Second, a replay without `--resolve` stops only if no check matches by the deadline, so raise `resolveTimeoutMs` for a target whose page changes later than that. If the page being left already matches the entry, ambercast acts on it at once, and a larger `resolveTimeoutMs` does not help. With `--resolve`, ambercast re-resolves from the page as it is at the deadline, which can still be the page being left.
 
 ## Text that changes between runs {#changing-neighbor-text}
 

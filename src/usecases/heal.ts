@@ -371,6 +371,10 @@ export interface HealOverlayStorage {
  * factory below remains an implementation detail for the same reason.
  */
 interface ValidatedHealPreflight {
+  // Retain the original plan's preflight targetNames as this case's target
+  // boundary (S0). Carry it independently of the evolving plan so Stage 3
+  // cannot derive a different boundary from an earlier repair's progress.
+  readonly targetNames: readonly string[];
   readonly normalized: NormalizedTestMd;
   readonly digest: string;
   readonly plan: TrustedPlan;
@@ -692,6 +696,8 @@ async function preflightCase(
     throw new IntegrityViolationError('The generated plan does not match the required schema.', { planPath: planFile, issues: parsedPlan.error.issues });
   }
   const targetNames = Object.keys(parsedPlan.data.targets).sort();
+  // Carry this preflight set on ValidatedHealPreflight for full regeneration;
+  // the validated original artifact, rather than a later best plan, owns S0.
   const definitions = projectPlanTargets(targetNames, deps.config.targets);
   const missingTarget = targetNames.find((name) => !Object.hasOwn(definitions, name));
   if (missingTarget !== undefined) {
@@ -726,6 +732,7 @@ async function preflightCase(
       if (inspection.kind === 'valid') {
         groundingForPreflight = readGroundingDocument(JSON.parse(groundingSnapshot.text));
         validResult = {
+          targetNames,
           normalized,
           digest,
           plan,
@@ -1164,6 +1171,9 @@ export type FullPlanRepairResult =
  * pair before replay so the nested run observes the candidate artifact
  * (SPEC-C3-2).
  */
+// Accept the original preflight target set separately from the repairable plan;
+// full regeneration may reduce that set, but cannot gain authority to replay
+// another configured target, including during dry-run candidate evaluation.
 async function tryFullPlanRepair(
   deps: HealDeps,
   resolveAiExecutor: ResolveCaseAiExecutor,
@@ -1175,6 +1185,7 @@ async function tryFullPlanRepair(
   normalized: NormalizedTestMd,
   digest: string,
   plan: TrustedPlan,
+  targetNames: readonly string[],
   measurement: ReplayMeasurement & { readonly interrupted: false },
   nextAttemptOrdinal: () => number,
 ): Promise<FullPlanRepairResult> {
@@ -1202,7 +1213,11 @@ async function tryFullPlanRepair(
       allowEmpty: options.allowEmpty ?? false,
       dryRun: false,
       consentMode: 'forbid',
+      // Pass the preflight S0 received from healCase as allowedTargets so
+      // generate rejects out-of-set candidates before overlay writes or replay.
+      // Keep explicit-target forwarding independent of this mandatory boundary.
       ...(options.target === undefined ? {} : { target: options.target }),
+      allowedTargets: targetNames,
     });
     const item = generated.results[0];
     if (generated.interrupted || item === undefined) {
@@ -1211,9 +1226,14 @@ async function tryFullPlanRepair(
     }
     if (item.status !== 'candidate') {
       // A single-target response reporting target ambiguity is an invalid AI
-      // response rather than an unresolved prompt. With Stage 3's single
-      // attempt, its classified error becomes stage3Error and the trace's
-      // AI_RESPONSE_INVALID code, selecting heal exit 3 without a retry here.
+      // response rather than an unresolved prompt. A candidate using a target
+      // outside S0 is likewise AI_RESPONSE_INVALID through generate's existing
+      // outside-the-context check, after schema and ambiguity classification.
+      // Neither invalid candidate reaches overlay staging or replay; the caller
+      // restores the best pre-Stage-3 state, retaining any earlier improvement.
+      // With Stage 3's single attempt, its classified error becomes stage3Error and the trace's
+      // AI_RESPONSE_INVALID code without a retry here. That code contributes
+      // exit-code candidate 3; the final status follows the existing aggregation priority.
       if (item.error instanceof IntegrityViolationError) throw item.error;
       overlay.restore(snapshot);
       return { kind: 'failed', stage3Error: item.error };
@@ -1525,8 +1545,11 @@ async function healCase(deps: HealDeps, options: HealOptions, file: string): Pro
       const bestPlan = plan;
       const bestMeasurement = measurement;
       const bestSnapshot = overlay.snapshot();
+      // Forward S0 from preflight through tryFullPlanRepair to generate, never
+      // recomputing it from bestPlan or the current measurement. Earlier progress
+      // may change the retained artifacts, but not the permitted replay targets.
       const fullPhase = await budget.runPhase('stage3', (phaseDeps) => tryFullPlanRepair(
-        { ...caseDeps, resolveAiExecutor: phaseDeps.resolveAiExecutor, events: phaseDeps.events }, phaseDeps.resolveAiExecutor, options, file, planFile, groundingFile, overlay, preflight.normalized, preflight.digest, plan, measurement, nextAttemptOrdinal,
+        { ...caseDeps, resolveAiExecutor: phaseDeps.resolveAiExecutor, events: phaseDeps.events }, phaseDeps.resolveAiExecutor, options, file, planFile, groundingFile, overlay, preflight.normalized, preflight.digest, plan, preflight.targetNames, measurement, nextAttemptOrdinal,
       ));
       switch (fullPhase.status) {
         case 'denied': {

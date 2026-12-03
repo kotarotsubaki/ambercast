@@ -1,4 +1,8 @@
 import { readFile } from 'node:fs/promises';
+import { z } from 'zod';
+import { loadCorpus } from '../../support/corpus.js';
+import { ProviderFixtureValue } from '../../support/provider-fixture.js';
+import { replayExecute } from '../../support/provider-replay.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FsIoError } from '#core/errors/fs-io-error.js';
 import { IntegrityViolationError } from '#core/errors/integrity-violation-error.js';
@@ -154,6 +158,293 @@ afterEach(() => {
 
 const PLAN = '/workspace/tests/login.ambercast.plan.json';
 const GROUNDING = '/workspace/tests/login.ambercast.grounding.json';
+
+describe('original target set during full-plan healing', () => {
+  const definitions = {
+    readonly: { surface: 'web' as const, baseUrl: 'https://readonly.example.test' },
+    main: { surface: 'web' as const, baseUrl: 'https://main.example.test' },
+    A: { surface: 'web' as const, baseUrl: 'https://a.example.test' },
+    B: { surface: 'web' as const, baseUrl: 'https://b.example.test' },
+    C: { surface: 'web' as const, baseUrl: 'https://c.example.test' },
+  };
+  const navigate = (id: string, target: string, url = '/repaired') => Step.parse({ id, kind: 'action', action: 'navigate', target, url });
+  const response = (target: string) => ({ steps: [navigate('regenerated', target)], ambiguities: [] });
+
+  // Distinct definitions expose accidental sessions even if a discarded
+  // candidate never becomes the final report's retained replay.
+  async function scene(options: {
+    names?: readonly ('readonly' | 'A' | 'B')[];
+    defaultTarget?: string;
+    candidate?: unknown;
+    steps?: readonly ReturnType<typeof Step.parse>[];
+    stage2?: (request: { readonly context?: unknown }) => unknown;
+    fixture?: z.output<typeof ProviderFixtureValue>;
+    entries?: Map<string, FakeBrowserSessionEntry>;
+    beforeStage3?: (storage: StorageAdapter) => Promise<void>;
+  } = {}) {
+    const names = options.names ?? ['readonly'];
+    let inStage3 = false;
+    let stage2Returned = false;
+    let replayStorage: StorageAdapter | undefined;
+    const runsAfterStage2 = vi.fn();
+    const stage3Runs = vi.fn();
+    const stage3Writes = vi.fn();
+    const allPlanWrites: PlanDocument[] = [];
+    const executor = createFakeAiExecutor({ execute: async (request) => {
+      if (isElementBindingProposalRequest(request)) return elementBindingProposal(request);
+      if (stage2Frontier(request) !== undefined) {
+        const data = options.stage2?.(request) ?? { steps: [navigate('wrong-id', names[0]!)], ambiguities: [] };
+        stage2Returned = true;
+        return { data, raw: JSON.stringify(data) };
+      }
+      if (!inStage3 && options.beforeStage3 !== undefined) {
+        if (replayStorage === undefined) throw new Error('Expected replay storage before Stage 3.');
+        await options.beforeStage3(replayStorage);
+      }
+      inStage3 = true;
+      if (options.fixture !== undefined) return replayExecute(options.fixture, request);
+      const data = options.candidate ?? response(names[0]!);
+      return { data, raw: JSON.stringify(data) };
+    } });
+    const scenario = await createScenario({
+      targets: Object.fromEntries(names.map(name => [name, definitions[name]])),
+      defaultTarget: names[0], grounding: {},
+      steps: options.steps ?? names.map((name, index) => navigate(`broken-${index}`, name, 'http://[')),
+      aiExecutor: executor,
+    });
+    const entries = options.entries ?? new Map();
+    const driver = createFakeUiExecutor(() => createFakeBrowserSession(entries, {
+      baseUrl: definitions.readonly.baseUrl, snapshot: healSnapshot(entries),
+    }), definitions);
+    const configuredNames = names.includes('A') ? ['A', 'B', 'C'] : ['readonly', 'main'];
+    const configTargets = Object.fromEntries(Object.entries(definitions).filter(([name]) => configuredNames.includes(name)).map(([name, definition]) => [name, {
+      ...RESOLVED_TARGETS.web, ...definition,
+      healReplayIsolation: name === 'main' ? 'stateful' as const : 'idempotent' as const,
+      resolveTimeoutMs: 0,
+    }]));
+    const deps = { ...scenario.deps, uiExecutor: () => driver,
+      config: { ...scenario.deps.config, targets: configTargets, defaultTarget: options.defaultTarget ?? 'main' } };
+    replayRunObserver.beforeRun = async (_deps, storage) => {
+      replayStorage = storage;
+      if (inStage3) stage3Runs();
+      if (stage2Returned) runsAfterStage2();
+      // The overlay is private; observing its actual storage keeps attempted
+      // staging visible even when heal later restores a snapshot.
+      if (!vi.isMockFunction(storage.writeText)) {
+        const write = storage.writeText.bind(storage);
+        vi.spyOn(storage, 'writeText').mockImplementation(async (path, text) => {
+          if (path === PLAN) {
+            allPlanWrites.push(PlanDocument.parse(JSON.parse(text)));
+            if (inStage3) stage3Writes(path, text);
+          }
+          await write(path, text);
+        });
+      }
+    };
+    return { scenario, deps, driver, executor, stage3Runs, stage3Writes, allPlanWrites, runsAfterStage2 };
+  }
+
+  function reportFor(result: Awaited<ReturnType<typeof heal>>, preview = false) {
+    return buildHealReport({ startedAt: '2026-12-04T00:00:00Z', durationMs: 0,
+      options: { allowEmpty: false, list: false },
+      outcome: { ...result.outcome, results: result.outcome.results.map(row => ({ ...row,
+        application: preview || row.repairOutcome === 'healed' || row.repairOutcome === 'partially-healed'
+          ? 'preview-only' as const : 'no-artifact-change' as const,
+      })) },
+    });
+  }
+
+  function expectContained(plan: PlanDocument, names: readonly string[]) {
+    expect(Object.keys(plan.targets).every(name => names.includes(name))).toBe(true);
+    expect(plan.steps.every(step => names.includes(step.target))).toBe(true);
+  }
+
+  it('TEST-HT-6 confines accepted regeneration to readonly despite a stateful default', async () => {
+    const s = await scene();
+    const result = await heal(s.deps, OPTIONS);
+    const requests = s.executor.structuredRequests.filter(request => !isElementBindingProposalRequest(request) && stage2Frontier(request) === undefined);
+    expect(requests).toHaveLength(1);
+    expect.soft(Object.keys((requests[0]!.context as { targets: object }).targets)).toEqual(['readonly']);
+    expect.soft(requests[0]!.context).not.toHaveProperty('defaultTarget');
+    expect.soft(requests[0]!.prompt).toContain('Assign target: readonly to every step.');
+    expect(result.outcome.results[0]?.repairTrace).toContainEqual({ stage: 'stage3', outcome: 'accepted' });
+    await expect(result.commits.get(OPTIONS.files[0]!)?.commit()).resolves.toEqual({ outcome: 'committed' });
+    expect(Object.keys(JSON.parse(await s.scenario.storage.readText(PLAN)).targets)).toEqual(['readonly']);
+    expect(s.driver.launches.length).toBeGreaterThan(0);
+    expect(s.driver.launches.every(definition => definition.baseUrl === definitions.readonly.baseUrl)).toBe(true);
+    const report = reportFor(result);
+    const row = report.envelope.results[0]!;
+    expect('sessions' in row && Object.keys(row.sessions ?? {})).toEqual(['readonly']);
+    assertDiagnosable(report.envelope);
+  });
+
+  it.each(loadCorpus(new URL('../../fixtures/corpus/provider-output/heal-target-outside-plan.jsonl', import.meta.url), {
+    value: ProviderFixtureValue, expected: z.strictObject({ stage3Code: z.literal('AI_RESPONSE_INVALID') }),
+  }))('TEST-HT-7 line $line: $note', async ({ value, expected }) => {
+    const s = await scene({ fixture: value });
+    const original = await Promise.all([s.scenario.storage.readBinary(PLAN), s.scenario.storage.readBinary(GROUNDING)]);
+    const result = await heal(s.deps, OPTIONS);
+    const row = result.outcome.results[0]!;
+    expect.soft(row.repairTrace).toContainEqual({ stage: 'stage3', outcome: 'failed', code: expected.stage3Code });
+    expect.soft(row.stage3Error).toBeInstanceOf(AiResponseInvalidError);
+    expect.soft(row.stage3Rejection).toBeUndefined();
+    expect.soft(reportFor(result).exitCode).toBe(3);
+    expect.soft(result.commits.size).toBe(0);
+    expect.soft(await Promise.all([s.scenario.storage.readBinary(PLAN), s.scenario.storage.readBinary(GROUNDING)])).toEqual(original);
+    expect.soft(s.driver.launches).not.toContainEqual(definitions.main);
+    expect.soft(s.stage3Runs).not.toHaveBeenCalled();
+    expect.soft(s.stage3Writes).not.toHaveBeenCalled();
+    const report = reportFor(result);
+    assertDiagnosable(report.envelope);
+  });
+
+  it.each(['initial replay', 'stage2'] as const)('TEST-HT-8 retains progress from %s after an outside candidate', async (progress) => {
+    let best: readonly Uint8Array[] | undefined;
+    const steps = progress === 'initial replay'
+      ? [
+        Step.parse({ id: 'click-submit', kind: 'action', target: 'readonly', action: 'click', intent: committedIntent(SUBMIT) }),
+        Step.parse({ id: 'confirm-submit', kind: 'assert', target: 'readonly', check: 'text-visible', text: 'Dashboard', confirms: ['click-submit'] }),
+        navigate('broken-after', 'readonly', 'http://['),
+      ]
+      : [navigate('broken-first', 'readonly', 'http://['), navigate('broken-after', 'readonly', 'http://[')];
+    const s = await scene({ steps, entries: liveEntries(SUBMIT), candidate: response('main'),
+      // Capture the best overlay before the first Stage 3 response can replace it.
+      beforeStage3: async storage => {
+        best = await Promise.all([storage.readBinary(PLAN), storage.readBinary(GROUNDING)]);
+      },
+      stage2: request => progress === 'stage2' && stage2Frontier(request)?.index === 0
+        ? { steps: [navigate('broken-first', 'readonly')], ambiguities: [] }
+        : { steps: [], ambiguities: ['Unable to repair the later step.'] },
+    });
+    const original = await Promise.all([s.scenario.storage.readBinary(PLAN), s.scenario.storage.readBinary(GROUNDING)]);
+    const result = await heal(s.deps, OPTIONS);
+    expect(best).toBeDefined();
+    if (best === undefined) throw new Error('Expected the best artifacts at the Stage 3 boundary.');
+    const row = result.outcome.results[0]!;
+    const stage2Accepted = row.repairTrace?.filter(entry => entry.stage === 'stage2' && entry.outcome === 'accepted');
+    expect(stage2Accepted).toHaveLength(progress === 'initial replay' ? 0 : 1);
+    if (progress === 'initial replay') {
+      expect(s.executor.structuredRequests.map(stage2Frontier).filter(frontier => frontier !== undefined)).toEqual([
+        { index: 2, stepId: 'broken-after' },
+      ]);
+      expect(row.repairTrace?.some(entry => entry.stage === 'stage1' && entry.outcome === 'accepted')).toBe(false);
+    }
+    expect.soft(row).toMatchObject({ repairOutcome: 'partially-healed', baselineFirstFailureIndex: 0, finalFirstFailureIndex: progress === 'initial replay' ? 2 : 1 });
+    expect.soft(row.repairTrace).toContainEqual({ stage: 'stage3', outcome: 'failed', code: 'AI_RESPONSE_INVALID' });
+    expect.soft(s.driver.launches).not.toContainEqual(definitions.main);
+    expect(result.commits.has(OPTIONS.files[0]!)).toBe(true);
+    await result.commits.get(OPTIONS.files[0]!)!.commit();
+    const committed = await Promise.all([s.scenario.storage.readBinary(PLAN), s.scenario.storage.readBinary(GROUNDING)]);
+    expect.soft(committed).toEqual(best);
+    const committedPlan = PlanDocument.parse(JSON.parse(await s.scenario.storage.readText(PLAN)));
+    expect.soft(committedPlan.targets).toHaveProperty('readonly');
+    if (progress === 'initial replay') {
+      const grounding = GroundingDocument.parse(JSON.parse(await s.scenario.storage.readText(GROUNDING)));
+      expect.soft(grounding.entries['click-submit']).toMatchObject({ kind: 'element', locator: SUBMIT });
+      expect.soft(committed[1]).not.toEqual(original[1]);
+      expect(best[1]).not.toEqual(original[1]);
+    } else {
+      expect.soft(committedPlan.steps).toContainEqual(navigate('broken-first', 'readonly'));
+      expect.soft(committed[0]).not.toEqual(original[0]);
+      expect(best[0]).not.toEqual(original[0]);
+    }
+    expectContained(committedPlan, ['readonly']);
+  });
+
+  it.each(['C', 'A'])('TEST-HT-9 restricts two-target regeneration with default %s', async (defaultTarget) => {
+    const s = await scene({ names: ['A', 'B'], defaultTarget, candidate: { steps: [], ambiguities: ['Which page?', 'Which action?'] } });
+    const result = await heal(s.deps, OPTIONS);
+    const request = s.executor.structuredRequests.find(request => !isElementBindingProposalRequest(request) && stage2Frontier(request) === undefined)!;
+    expect.soft(Object.keys((request.context as { targets: object }).targets)).toEqual(['A', 'B']);
+    if (defaultTarget === 'A') expect(request.context).toHaveProperty('defaultTarget', 'A');
+    else expect(request.context).not.toHaveProperty('defaultTarget');
+    expect(result.outcome.results[0]?.repairTrace).toContainEqual({ stage: 'stage3', outcome: 'failed', code: 'PROMPT_AMBIGUOUS' });
+    expect(result.commits.size).toBe(0);
+  });
+
+  it.each([false, true])('TEST-HT-10 allows shrinking the target set with dryRun=%s', async (dryRun) => {
+    const s = await scene({ names: ['A', 'B'], defaultTarget: 'C', candidate: response('A') });
+    const original = await s.scenario.storage.readText(PLAN);
+    const result = await heal(s.deps, { ...OPTIONS, dryRun });
+    expect(result.outcome.results[0]?.repairTrace).toContainEqual({ stage: 'stage3', outcome: 'accepted' });
+    expect(s.allPlanWrites.length).toBeGreaterThan(0);
+    for (const plan of s.allPlanWrites) expectContained(plan, ['A', 'B']);
+    expect(Object.keys(s.allPlanWrites.at(-1)!.targets)).toEqual(['A']);
+    const report = reportFor(result, dryRun);
+    const row = report.envelope.results[0]!;
+    expect('steps' in row).toBe(true);
+    if (!('steps' in row)) throw new Error('Expected an executed report row.');
+    expect(row.steps.every(step => ['A', 'B'].includes(step.target))).toBe(true);
+    expect(Object.keys(row.sessions ?? {}).every(name => ['A', 'B'].includes(name))).toBe(true);
+    expect(row).not.toHaveProperty('plan');
+    assertDiagnosable(report.envelope);
+    // The control exercises the same repair with no configured targets outside S0.
+    const control = await scene({ names: ['A', 'B'], defaultTarget: 'C', candidate: response('A') });
+    const controlResult = await heal({ ...control.deps, config: { ...control.deps.config,
+      targets: { A: control.deps.config.targets.A!, B: control.deps.config.targets.B! },
+      defaultTarget: 'A',
+    } }, { ...OPTIONS, dryRun });
+    expect(controlResult.outcome.results[0]?.repairTrace).toContainEqual({ stage: 'stage3', outcome: 'accepted' });
+    const controlReport = reportFor(controlResult, dryRun);
+    const controlRow = controlReport.envelope.results[0]!;
+    if (!('steps' in controlRow)) throw new Error('Expected an executed control report row.');
+    const keys = (value: object) => Object.keys(value).sort();
+    expect(keys(report.envelope)).toEqual(keys(controlReport.envelope));
+    expect(keys(row)).toEqual(keys(controlRow));
+    expect(row.steps.length).toBeGreaterThan(0);
+    expect(row.steps.map(keys)).toEqual(controlRow.steps.map(keys));
+    expect(Object.keys(row.sessions ?? {}).length).toBeGreaterThan(0);
+    expect(Object.entries(row.sessions ?? {}).map(([name, session]) => [name, keys(session)]))
+      .toEqual(Object.entries(controlRow.sessions ?? {}).map(([name, session]) => [name, keys(session)]));
+    if (dryRun) expect(await s.scenario.storage.readText(PLAN)).toBe(original);
+    else {
+      await result.commits.get(OPTIONS.files[0]!)!.commit();
+      expect(Object.keys(JSON.parse(await s.scenario.storage.readText(PLAN)).targets)).toEqual(['A']);
+    }
+  });
+
+  it.each([false, true])('TEST-HT-11 classifies singleton ambiguities with a second error=%s', async (secondError) => {
+    const s = await scene({ candidate: { steps: [], ambiguities: ['Which page?'] } });
+    const statefulFile = '/workspace/tests/stateful.test.md';
+    if (secondError) {
+      // A valid plan reaches isolation preflight so this case contributes exit
+      // code 2 independently of the first case's invalid Stage 3 response.
+      const stateful = await createScenario({ targets: { main: definitions.main },
+        steps: [navigate('stateful-navigation', 'main')], grounding: {} });
+      await s.scenario.storage.writeText(statefulFile, PROMPT);
+      await s.scenario.storage.writeText(s.deps.layout.planPathFor(statefulFile),
+        toCanonicalArtifactText(stateful.plan as JsonValueT));
+    }
+    const files = secondError ? [...OPTIONS.files, statefulFile] : OPTIONS.files;
+    const result = await heal(s.deps, { ...OPTIONS, files });
+    if (secondError) {
+      expect(result.outcome.errors).toHaveLength(1);
+      expect(result.outcome.errors[0]?.file).toBe(statefulFile);
+      expect(result.outcome.errors[0]?.error.exitCode).toBe(2);
+      expect(reportFor(result).envelope.errors).toContainEqual(expect.objectContaining({
+        code: 'CONFIG_INVALID', scope: 'case', caseId: statefulFile,
+      }));
+    } else expect(result.outcome.errors).toEqual([]);
+    const row = result.outcome.results.find(row => row.file === OPTIONS.files[0]);
+    expect.soft(row?.repairTrace).toContainEqual({ stage: 'stage3', outcome: 'failed', code: 'AI_RESPONSE_INVALID' });
+    expect.soft(row?.stage3Error).toBeInstanceOf(AiResponseInvalidError);
+    expect.soft(reportFor(result).exitCode).toBe(secondError ? 2 : 3);
+  });
+
+  it('TEST-HT-12 never stages or replays an outside Stage 2 replacement', async () => {
+    const s = await scene({ stage2: request => ({ steps: [navigate(stage2Frontier(request)!.stepId, 'main')], ambiguities: [] }) });
+    const original = await s.scenario.storage.readText(PLAN);
+    const result = await heal(s.deps, OPTIONS);
+    expect(s.executor.structuredRequests.filter(request => stage2Frontier(request) !== undefined)).toHaveLength(1);
+    expect(s.allPlanWrites).toEqual([]);
+    expect(s.runsAfterStage2).not.toHaveBeenCalled();
+    expect(s.driver.launches).not.toContainEqual(definitions.main);
+    expect(s.executor.structuredRequests.filter(request => stage2Frontier(request) === undefined)).toHaveLength(0);
+    expect(result.commits.size).toBe(0);
+    expect(await s.scenario.storage.readText(PLAN)).toBe(original);
+    expectContained(PlanDocument.parse(JSON.parse(await s.scenario.storage.readText(PLAN))), ['readonly']);
+  });
+});
 
 /**
  * Gives the `web` target a zero stored-entry wait so every replay verifies a

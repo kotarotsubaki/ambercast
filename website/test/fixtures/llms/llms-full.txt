@@ -4424,7 +4424,7 @@ Related: [ambercast run](/ambercast/reference/cli/run/#replay), [Determinism in 
 
 ## A miss with explicit resolution {#miss-with-explicit-resolution}
 
-Grounding that fails its integrity checks fails closed even with `--resolve`. Invalid JSON and a failed coverage or verification proof are examples.
+Grounding that fails its integrity checks fails closed even with `--resolve`. A failed coverage or verification proof is an example. Invalid JSON is not: it cannot carry a readable coverage claim, so it counts as a cache miss that `--resolve` resolves.
 
 `--resolve` applies to two cases: grounding that is absent, and entries that are structurally valid but recoverable. Grounding written by a retired format version is one of the recoverable cases. For a plan with element-binding steps, `run` reports it as `GROUNDING_UNRESOLVED` without `--resolve`, and `run --resolve --update-cache` regenerates it.
 

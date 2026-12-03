@@ -4443,7 +4443,7 @@ Source: https://kotarotsubaki.github.io/ambercast/zh-cn/explanation/replay-and-g
 
 ## 显式解析下的未命中 {#miss-with-explicit-resolution}
 
-完整性校验失败的定位缓存，即使带 `--resolve` 也会失败关闭，例如 JSON 无效，或覆盖证明、校验证明失败。
+完整性校验失败的定位缓存，即使带 `--resolve` 也会失败关闭，例如覆盖证明或校验证明失败。JSON 无效不属于此类：它无法携带可读取的覆盖主张，因此算缓存未命中，`--resolve` 会解决它。
 
 `--resolve` 只处理两类情况：定位缓存不存在，以及结构有效但可恢复的条目。由已淘汰格式版本写入的定位缓存也属于可恢复情况。对含有元素绑定步骤的执行计划，不带 `--resolve` 时 `run` 会将其报告为 `GROUNDING_UNRESOLVED`，而 `run --resolve --update-cache` 会重新生成它。
 

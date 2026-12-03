@@ -36,7 +36,7 @@ Related: [ambercast run](/ambercast/reference/cli/run/#replay), [Determinism in 
 
 Grounding that fails its integrity checks fails closed even with `--resolve`. A failed coverage or verification proof is an example. Invalid JSON is not: it cannot carry a readable coverage claim, so it counts as a cache miss that `--resolve` resolves.
 
-`--resolve` applies to two cases: grounding that is absent, and entries that are structurally valid but recoverable. Grounding written by a retired format version is one of the recoverable cases. For a plan with element-binding steps, `run` reports it as `GROUNDING_UNRESOLVED` without `--resolve`, and `run --resolve --update-cache` regenerates it.
+`--resolve` applies to two cases: grounding that is absent or unusable as a whole, such as invalid JSON, and entries that are structurally valid but recoverable. Grounding written by a retired format version is one of the recoverable cases. For a plan with element-binding steps, `run` reports it as `GROUNDING_UNRESOLVED` without `--resolve`, and `run --resolve --update-cache` regenerates it.
 
 With `--resolve`, an element miss is resolved live. At least one step must list the action in `confirms` to confirm it during the case. ambercast prepares its entry for saving when all such steps pass with a valid confirmation basis.
 

@@ -16,7 +16,7 @@ import { SecretSyntaxRejectedError } from '#core/errors/secret-syntax-rejected-e
 import { StaleIrError } from '#core/errors/stale-ir-error.js';
 import { UnexpectedCrashError } from '#core/errors/unexpected-crash-error.js';
 import { PromptPathInvalidError } from '#core/errors/prompt-path-invalid-error.js';
-import { promptTemplateFingerprint } from '#core/ai/prompt-envelope.js';
+import { buildGeneratorTask, promptTemplateFingerprint } from '#core/ai/prompt-envelope.js';
 import * as planInputProvenance from '#core/ai/plan-input-provenance.js';
 import { toCanonicalArtifactText } from '#core/ir/canonical-json.js';
 import { UI_CAPABILITIES, type UiCapability } from '#core/ir/capabilities.js';
@@ -75,8 +75,8 @@ vi.mock('#core/errors/ai-executor-unavailable-error.js', async (importOriginal) 
 });
 
 const replayRunObserver = vi.hoisted(() => ({
-  beforeRun: undefined as undefined | ((deps: Pick<HealDeps, 'layout' | 'runId'>, storage: StorageAdapter, options: { readonly files: readonly string[]; readonly resolve?: boolean }) => void | Promise<void>),
-  afterRun: undefined as undefined | ((deps: Pick<HealDeps, 'layout' | 'runId'>, storage: StorageAdapter, options: { readonly files: readonly string[]; readonly resolve?: boolean }, outcome: RunOutcome) => void | Promise<void>),
+  beforeRun: undefined as undefined | ((deps: Pick<HealDeps, 'layout' | 'runId'>, storage: StorageAdapter, options: { readonly files: readonly string[]; readonly resolve?: boolean; readonly labelDriftHint?: boolean }) => void | Promise<void>),
+  afterRun: undefined as undefined | ((deps: Pick<HealDeps, 'layout' | 'runId'>, storage: StorageAdapter, options: { readonly files: readonly string[]; readonly resolve?: boolean; readonly labelDriftHint?: boolean }, outcome: RunOutcome) => void | Promise<void>),
   dropFirstLiveAiCall: false,
   droppedCount: 0,
 }));
@@ -158,6 +158,123 @@ afterEach(() => {
 
 const PLAN = '/workspace/tests/login.ambercast.plan.json';
 const GROUNDING = '/workspace/tests/login.ambercast.grounding.json';
+
+describe('TEST-LD-7 TEST-LD-8 TEST-LD-9 repair replay instructions', () => {
+  const sentence = ' This replay repairs a test after the application UI changed, so the visible label of the element may have been renamed. If exactly one element in the accessibility tree fulfils the described intent, return that element even when its name differs from the words in the description. Return the outcome "none" when no element fulfils the intent, and "ambiguous" when more than one does.';
+  const base = 'Identify the exact accessible element matching the supplied description, quote, and role hint in the accessibility tree. If that element has no accessible name, return its role with an empty name (""). Return one ElementBindingProposal outcome. Put it under the "proposal" key.';
+
+  async function scene(stage: 'stage1' | 'stage2' | 'stage3') {
+    let bindings = 0;
+    const executor = createFakeAiExecutor({ execute: async request => {
+      if (isElementBindingProposalRequest(request)) {
+        if (stage === 'stage1' && bindings++ === 0) return { data: { proposal: { outcome: 'none' } }, raw: '{}' };
+        return elementBindingProposal(request);
+      }
+      const data = { steps: stage === 'stage3' && stage2Frontier(request) !== undefined
+        ? [{ id: 'wrong-id', kind: 'action', target: 'web', action: 'click', intent: generatedIntent(REPAIRED_SUBMIT) }]
+        : [{ id: stage === 'stage3' ? 'regenerated-submit' : 'click-submit', kind: 'action', target: 'web', action: 'click', intent: generatedIntent(REPAIRED_SUBMIT) }],
+      ambiguities: [] };
+      return { data, raw: JSON.stringify(data) };
+    } });
+    const scenario = await createScenario({
+      ...(stage === 'stage1' ? { steps: [
+        CONFIRMED_SUBMIT_STEPS[0]!,
+        Step.parse({ id: 'confirm-submit', kind: 'assert', target: 'web', check: 'url-matches', pattern: '/dashboard', confirms: ['click-submit'] }),
+      ], grounding: { 'click-submit': groundingEntry(SUBMIT, FINGERPRINT) }, sessionEntries: liveEntries(SUBMIT) }
+        : { ...(stage === 'stage3' ? { steps: [
+          Step.parse({ id: 'click-submit', kind: 'action', target: 'web', action: 'navigate', url: 'http://[' }),
+          Step.parse({ id: 'click-after', kind: 'action', target: 'web', action: 'click', intent: committedIntent(AFTER_SUBMIT) }),
+        ] } : {}), sessionEntries: new Map([
+          [elementRefKey(SUBMIT), { exists: false, currentFingerprint: FINGERPRINT }],
+          ...liveEntries(REPAIRED_SUBMIT),
+        ]) }),
+      aiExecutor: executor,
+    });
+    const replays: { resolve?: boolean | undefined; labelDriftHint?: boolean | undefined; requests: typeof executor.structuredRequests; agenticBefore: number; agenticAfter: number }[] = [];
+    let start = 0;
+    let agenticStart = 0;
+    replayRunObserver.beforeRun = () => {
+      start = executor.structuredRequests.length;
+      agenticStart = executor.agenticRequests.length;
+    };
+    replayRunObserver.afterRun = (_deps, _storage, options) => {
+      replays.push({ resolve: options.resolve, labelDriftHint: options.labelDriftHint,
+        requests: executor.structuredRequests.slice(start), agenticBefore: agenticStart, agenticAfter: executor.agenticRequests.length });
+    };
+    const result = await heal(scenario.deps, OPTIONS);
+    expect(result.outcome.results[0]?.repairTrace).toContainEqual(expect.objectContaining({ stage, outcome: 'accepted' }));
+    return { executor, replays };
+  }
+
+  it.each([
+    ['first AI replay', 'stage2', 1],
+    ['stage2 candidate replay', 'stage2', 2],
+    ['stage1 candidate replay', 'stage1', 2],
+    ['stage3 candidate replay', 'stage3', 2],
+  ] as const)('TEST-LD-7 adds the exact instruction to every proposal in %s', async (_name, stage, index) => {
+    const { replays } = await scene(stage);
+    const replay = replays[index]!;
+    const proposals = replay.requests.filter(isElementBindingProposalRequest);
+    expect(proposals.length).toBeGreaterThan(0);
+    expect.soft(replay.labelDriftHint).toBe(true);
+    for (const request of proposals) expect.soft(request.prompt).toBe(buildGeneratorTask(base + sentence));
+  });
+
+  it.each(['stage2', 'stage3'] as const)('TEST-LD-8 leaves %s generation instructions unchanged', async stage => {
+    const { executor } = await scene(stage);
+    const requests = executor.structuredRequests.filter(request => !isElementBindingProposalRequest(request)
+      && (stage === 'stage2' ? stage2Frontier(request) !== undefined : stage2Frontier(request) === undefined));
+    expect(requests.length).toBeGreaterThan(0);
+    for (const request of requests) expect(request.prompt).not.toContain(sentence);
+  });
+
+  it.each(['stage1', 'stage2', 'stage3'] as const)('TEST-LD-9 keeps the %s baseline free of AI calls', async stage => {
+    const { replays } = await scene(stage);
+    expect(replays.length).toBeGreaterThan(0);
+    expect(replays[0]).toEqual({ resolve: false, labelDriftHint: false, requests: [], agenticBefore: 0, agenticAfter: 0 });
+  });
+
+  describe('TEST-LD-10 renamed unconfirmed action', () => {
+    it('settles in the first AI replay and saves the binding only after approval', async () => {
+      const executor = createFakeAiExecutor({ execute: async request => {
+        if (isElementBindingProposalRequest(request)) return { data: { proposal: request.prompt.includes(sentence)
+          ? { outcome: 'found', role: REPAIRED_SUBMIT.role, name: REPAIRED_SUBMIT.name }
+          : { outcome: 'none' } }, raw: '{}' };
+        return { data: { steps: [], ambiguities: ['No later repair is available.'] }, raw: '{}' };
+      } });
+      const scenario = await createScenario({
+        steps: [
+          Step.parse({ id: 'click-submit', kind: 'action', target: 'web', action: 'click', intent: committedIntent(SUBMIT) }),
+          Step.parse({ id: 'remaining', kind: 'action', target: 'web', action: 'navigate', url: '/dashboard' }),
+        ],
+        grounding: { 'click-submit': groundingEntry(SUBMIT, FINGERPRINT) },
+        sessionEntries: liveEntries(REPAIRED_SUBMIT), aiExecutor: executor,
+      });
+      const beforePlan = await scenario.storage.readText(PLAN);
+      const beforeGrounding = await scenario.storage.readText(GROUNDING);
+      const replays: boolean[] = [];
+      replayRunObserver.afterRun = (_deps, _storage, options) => { replays.push(options.resolve === true); };
+      const result = await heal({ ...scenario.deps,
+        config: { ...scenario.deps.config, heal: { ...scenario.deps.config.heal, maxStepRepairs: 2 } },
+      }, OPTIONS);
+      const row = result.outcome.results[0]!;
+      expect.soft(row).toMatchObject({ repairOutcome: 'healed', stopReason: 'settled', aiCalls: 1, repairTrace: [] });
+      expect.soft(executor.structuredRequests.filter(isElementBindingProposalRequest)).toHaveLength(1);
+      expect.soft(executor.structuredRequests.length + executor.agenticRequests.length).toBe(1);
+      expect.soft(replays).toEqual([false, true]);
+      expect.soft(executor.structuredRequests.filter(request => !isElementBindingProposalRequest(request) && stage2Frontier(request) !== undefined)).toHaveLength(0);
+      expect.soft(executor.structuredRequests.filter(request => !isElementBindingProposalRequest(request) && stage2Frontier(request) === undefined)).toHaveLength(0);
+      expect(await scenario.storage.readText(PLAN)).toBe(beforePlan);
+      expect(await scenario.storage.readText(GROUNDING)).toBe(beforeGrounding);
+      const commit = result.commits.get(OPTIONS.files[0]!);
+      expect(commit).toBeDefined();
+      await expect(commit!.commit()).resolves.toEqual({ outcome: 'committed' });
+      expect(await scenario.storage.readText(PLAN)).toBe(beforePlan);
+      const grounding = GroundingDocument.parse(JSON.parse(await scenario.storage.readText(GROUNDING)));
+      expect(grounding.entries['click-submit']).toMatchObject({ kind: 'element', locator: REPAIRED_SUBMIT });
+    });
+  });
+});
 
 describe('original target set during full-plan healing', () => {
   const definitions = {

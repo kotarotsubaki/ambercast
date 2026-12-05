@@ -55,6 +55,8 @@ CLI の人間向け出力は、続けて `hint: ` と下のヒントを表示す
 
 `--list` を除き、プロンプトの計画を読み込んだ後は、その計画が参照するすべてのターゲットに `healReplayIsolation: "idempotent"` が必要である。満たさないと、heal はそのプロンプトを `CONFIG_INVALID`（終了コード `2`）で失敗させる。`healReplayIsolation` の既定値は `stateful` である。計画が参照しない他のターゲットは、heal を妨げない。
 
+第 3 段階は、元の計画が参照するターゲットの範囲内で計画を再生成する。設定済みでも、その範囲外のターゲットを使う候補は不正な AI 応答（`AI_RESPONSE_INVALID`）となる。ただし、元の計画が複数のターゲットを参照し、応答が空でない `ambiguities` も報告した場合は、結果が `PROMPT_AMBIGUOUS` になる。heal はその候補を再生しない。
+
 heal は、認可された確定まで計画とグラウンディングの書き込みをバッファする。ただし、測定ごとの試行の証跡は、認可の前でも `--dry-run` の間でも、`runsDir` 内のストレージに書かれることがある。
 
 終了コードの値と優先順位は[終了コード](/ambercast/ja/reference/exit-codes/#aggregation-priority)が定め、個々のコードは[終了コードの表](/ambercast/ja/reference/exit-codes/#exit-code-table)にある。

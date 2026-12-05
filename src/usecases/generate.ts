@@ -482,6 +482,23 @@ export interface GenerateOptions {
   /** Optional explicit target name; an invalid name never falls back. */
   readonly target?: string;
 
+  /**
+   * Restricts generation to a non-empty set of distinct configured target names.
+   * Order has no meaning; omission preserves unrestricted generation.
+   *
+   * @remarks Internal option for heal Stage 3 to retain the original plan's
+   * target set; the CLI never passes it. Invalid lists reject the invocation
+   * with UnexpectedCrashError, without details, before discovery or any prompt
+   * processing: `allowedTargets must be a non-empty list of distinct configured target names.`
+   * An explicit target still resolves normally, then fails that file with
+   * TargetUnresolvedError if outside this set, with only `{ target }` as details
+   * and message `The requested target is outside the allowed target set.`
+   * Without an explicit target,
+   * configured key order governs context, reuse eligibility, and candidate
+   * validation; names are never silently discarded from the supplied list.
+   */
+  readonly allowedTargets?: readonly string[];
+
   /** Whether zero discovered files are an allowed empty outcome. */
   readonly allowEmpty: boolean;
 
@@ -1063,7 +1080,19 @@ async function generatePreparedOccurrence(deps: GenerateDeps & { readonly stageT
           results.push({ file, status: 'failed', error: targetSelection, ...metrics() });
           continue;
         }
-        const allowedTargetNames = options.target === undefined ? Object.keys(deps.config.targets) : [options.target];
+        // Check an explicit target against the allowed set only after normal
+        // resolution, preserving unknown-target errors and earlier prompt failures.
+        // A configured target outside that set fails this file before AI dispatch.
+        const allowedTargets = options.allowedTargets;
+        if (options.target !== undefined && allowedTargets !== undefined && !allowedTargets.includes(options.target)) {
+          results.push({ file, status: 'failed', error: new TargetUnresolvedError('The requested target is outside the allowed target set.', { target: options.target }), ...metrics() });
+          continue;
+        }
+        // Derive the shared generation boundary by filtering configured keys in
+        // their native enumeration order, never by ordering the caller's set.
+        // Reuse, instructions, ambiguity classification, and candidate validation
+        // already share this boundary, so no parallel validation path is needed.
+        const allowedTargetNames = options.target !== undefined ? [options.target] : (allowedTargets !== undefined ? Object.keys(deps.config.targets).filter((name) => allowedTargets.includes(name)) : Object.keys(deps.config.targets));
         const resolvedTargets = projectPlanTargets(allowedTargetNames, deps.config.targets);
         const contextTargets = Object.fromEntries(allowedTargetNames.map((name) => {
           const target = deps.config.targets[name]!;
@@ -1171,7 +1200,11 @@ async function generatePreparedOccurrence(deps: GenerateDeps & { readonly stageT
           const deadline = composeAiDeadline(deps.signal, deps.config.ai.timeoutMs);
           // In v4 context targets include every allowed Target's surface,
           // baseUrl, and optional description; defaultTarget is separate and
-          // omitted when --target restricts the set. Assumptions reach reports
+          // omitted when --target restricts the set or the default lies outside
+          // the allowed names. One shared default-target condition governs the
+          // initial and retry contexts so retries cannot widen this boundary.
+          const defaultTargetForContext = options.target === undefined && deps.config.defaultTarget !== undefined && allowedTargetNames.includes(deps.config.defaultTarget) ? deps.config.defaultTarget : undefined;
+          // Assumptions reach reports
           // rather than the secret-reference substitution path, so the provider must omit both
           // secret values and references there. This guidance is advisory;
           // generate remains the authoritative owner of response classification.
@@ -1182,8 +1215,8 @@ async function generatePreparedOccurrence(deps: GenerateDeps & { readonly stageT
             prompt: buildGeneratorTask(`${GENERATE_PLAN_TASK_INSTRUCTION} ${targetInstruction}`),
             responseSchema: GENERATED_PLAN_RESPONSE_SCHEMA,
             context: (attempt === 1
-              ? { testMd: toAnchoredLines(normalizedTestMd), targets: contextTargets, ...(options.target === undefined && deps.config.defaultTarget !== undefined ? { defaultTarget: deps.config.defaultTarget } : {}), allowedSecretNames: projectAllowedNames(secretAllow).names }
-              : { testMd: toAnchoredLines(normalizedTestMd), targets: contextTargets, ...(options.target === undefined && deps.config.defaultTarget !== undefined ? { defaultTarget: deps.config.defaultTarget } : {}), allowedSecretNames: projectAllowedNames(secretAllow).names, previousAttempts }) as unknown as JsonValueT,
+              ? { testMd: toAnchoredLines(normalizedTestMd), targets: contextTargets, ...(defaultTargetForContext !== undefined ? { defaultTarget: defaultTargetForContext } : {}), allowedSecretNames: projectAllowedNames(secretAllow).names }
+              : { testMd: toAnchoredLines(normalizedTestMd), targets: contextTargets, ...(defaultTargetForContext !== undefined ? { defaultTarget: defaultTargetForContext } : {}), allowedSecretNames: projectAllowedNames(secretAllow).names, previousAttempts }) as unknown as JsonValueT,
             signal: deadline.signal,
           };
           const callId = deps.allocateCallId();
@@ -1518,6 +1551,27 @@ function consentFailure(candidate: PreparedCandidate, reason: 'declined' | 'not-
 export async function generate(deps: GenerateDeps, options: GenerateOptions): Promise<GenerateOutcome> {
   const tracker = new BatchInterruptionTracker(deps.signal);
   try {
+    // Validate the internal allowed-target contract before even discovery,
+    // empty selection, or listing can return: malformed caller input must not
+    // become dependent on which prompts happen to exist. Reject empty lists,
+    // duplicates, and names not owned by the configured targets rather than
+    // silently narrowing them; this invocation-level failure has no details.
+    const allowedTargets = options.allowedTargets;
+    if (allowedTargets !== undefined) {
+      if (allowedTargets.length === 0) {
+        throw new UnexpectedCrashError('allowedTargets must be a non-empty list of distinct configured target names.');
+      }
+      const seen = new Set<string>();
+      for (const name of allowedTargets) {
+        if (seen.has(name)) {
+          throw new UnexpectedCrashError('allowedTargets must be a non-empty list of distinct configured target names.');
+        }
+        seen.add(name);
+        if (!Object.hasOwn(deps.config.targets, name)) {
+          throw new UnexpectedCrashError('allowedTargets must be a non-empty list of distinct configured target names.');
+        }
+      }
+    }
     const discovered = options.files.length === 0
       ? (await deps.discoverTestFiles({ testDir: deps.config.testDir, testMatch: deps.config.testMatch, testIgnore: deps.config.testIgnore })).map((path) => joinPath(deps.config.testDir, path))
       : [...options.files];

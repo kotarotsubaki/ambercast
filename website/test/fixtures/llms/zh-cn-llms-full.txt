@@ -3172,6 +3172,8 @@ CLI 面向人的输出随后会打印 `hint: ` 和下面的提示，其中的 `<
 
 除 `--list` 外，加载某个 prompt 的执行计划之后，该执行计划引用的每个目标都必须设置 `healReplayIsolation: "idempotent"`，否则 heal 会让这个 prompt 以 `CONFIG_INVALID` 失败，退出码为 `2`。`healReplayIsolation` 的默认值是 `stateful`。执行计划没有引用的其他目标不会阻止 heal。
 
+第三阶段只在原执行计划引用的目标范围内重新生成执行计划。使用其他已配置目标的候选属于无效的 AI 响应，错误码为 `AI_RESPONSE_INVALID`；但如果原执行计划引用了多个目标，且响应同时报告了非空的 `ambiguities`，则结果为 `PROMPT_AMBIGUOUS`。heal 不会回放该候选。
+
 heal 会缓冲执行计划和定位缓存的写入，直到获得授权后才结算。不过每次测量仍可能通过 `runsDir` 内的存储写入尝试证据，这可能发生在授权之前，也可能发生在 `--dry-run` 期间。
 
 进程退出码的取值及其优先级由[退出码](/ambercast/zh-cn/reference/exit-codes/#aggregation-priority)规定，各个退出码列在[退出码表](/ambercast/zh-cn/reference/exit-codes/#exit-code-table)中。

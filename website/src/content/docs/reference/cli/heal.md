@@ -55,6 +55,8 @@ Outside `--list`, heal in CI is rejected unless `ci.heal` is `true`.
 
 Outside `--list`, once a prompt's plan has loaded, every target that plan references must set `healReplayIsolation: "idempotent"`. Otherwise heal fails that prompt with `CONFIG_INVALID` (exit `2`). The default `healReplayIsolation` is `stateful`. Other configured targets that the plan does not reference do not block heal.
 
+Stage 3 regenerates the plan within the targets that the original plan references. A candidate that uses any other configured target is an invalid AI response (`AI_RESPONSE_INVALID`), unless the original plan references several targets and the response also reports nonempty `ambiguities`. In that case the result is `PROMPT_AMBIGUOUS`. Heal does not replay that candidate.
+
 Heal buffers plan and grounding writes until authorized settlement. Each measurement can still write attempt evidence through `runsDir`-contained storage, before authorization and during `--dry-run`.
 
 [Exit codes](/ambercast/reference/exit-codes/#aggregation-priority) owns the process-code values and their priority, and the [exit code table](/ambercast/reference/exit-codes/#exit-code-table) lists each code.

@@ -3133,6 +3133,10 @@ Heal repairs in up to three stages:
 
 Stage 3 resolves an AI executor and calls generation, so it can dispatch a real provider.
 
+During a repair replay, heal resolves an element whose intent has no quoted text with one extra instruction to the provider: the visible label may have been renamed. The provider can then propose the one element that fulfils the intent under a different name.
+
+Heal does not add this instruction for an intent with quoted text, and `run --resolve` never adds it. A proposed element is saved only after authorization.
+
 Heal never makes a new secret-consent decision. It rejects a Stage 2 candidate that has an invalid secret name, an allowlist failure, or an environment-variable collision, with `secret-name-invalid`. It rejects a Stage 3 candidate that changes the complete logical secret-name set with `stage3Rejection.reason: "secret-set-changed"`. That rejection writes no plan or grounding update.
 
 The human output of the CLI then prints `hint: ` followed by the hint below, with the actual prompt path in place of `<file>`. The `--json` output carries `stage3Rejection` and no hint.

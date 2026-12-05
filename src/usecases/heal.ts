@@ -563,12 +563,16 @@ type CaseProcessingResult =
  * `resolve` separates baseline measurement from repair measurement. Baselines
  * expose existing artifacts without new grounding, while repair replays permit
  * resolution and update the private overlay for later-stage measurement.
+ * The label-drift hint follows `resolve`: baseline measurement must observe
+ * existing artifacts without a hint, while every repair replay is where a
+ * renamed visible label may need to be recognized by intent.
  */
 function replayOptions(file: string, options: HealOptions, resolve: boolean) {
   return {
     files: [file],
     ...(options.target === undefined ? {} : { target: options.target }),
     resolve,
+    labelDriftHint: resolve,
     // Advisory reads must not consume heal's real-clock AI budget.
     skipAssertObservation: true,
     updateCache: resolve,

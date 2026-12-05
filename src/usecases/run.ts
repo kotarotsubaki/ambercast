@@ -369,6 +369,8 @@ interface DispatchContext {
   readonly resolveAiExecutor: () => Promise<InstructionCoveredAiExecutor>;
   /** Permits AI fallback for unresolved AI-step grounding. */
   readonly resolve: boolean;
+  /** Carries heal's repair-only warning that the intended element's label may have changed. */
+  readonly labelDriftHint: boolean;
   readonly events: EventSink;
   readonly updateGroundingEntry: (stepId: Step['id'], entry: GroundingEntry) => void;
   readonly deleteGroundingEntry: (stepId: Step['id']) => void;
@@ -2985,6 +2987,13 @@ export function buildRedactedAiProposalContext(
   return redacted;
 }
 
+/** Keeps binding proposals grounded in accessible evidence without inventing names. */
+const BINDING_PROPOSAL_BASE_INSTRUCTION = 'Identify the exact accessible element matching the supplied description, quote, and role hint in the accessibility tree. If that element has no accessible name, return its role with an empty name (""). Return one ElementBindingProposal outcome. Put it under the "proposal" key.';
+/**
+ * Preserves unchanged test intent when a repair replay encounters a renamed label.
+ */
+const LABEL_DRIFT_SENTENCE = ' This replay repairs a test after the application UI changed, so the visible label of the element may have been renamed. If exactly one element in the accessibility tree fulfils the described intent, return that element even when its name differs from the words in the description. Return the outcome "none" when no element fulfils the intent, and "ambiguous" when more than one does.';
+
 /** Preserves the AI's original answer when observed candidate names are normalized. */
 export function buildProposalDiagnostics(
   proposal: Extract<ElementBindingProposal, { outcome: 'found' }>,
@@ -3088,10 +3097,14 @@ async function groundedTarget(
     if (jsonContainsResolvedSecret(proposalContext, context.resolvedSecrets)) throw groundingAbort('secret-contaminated');
     const executor = await context.resolveAiExecutor();
     const aiDeadline = composeAiDeadline(context.signal, context.aiTimeoutMs);
-    // The binding task permits an unnamed-element answer without inventing a
-    // name. It is outside the fingerprinted plan-producer bundle, so this
-    // instruction change does not invalidate existing plans.
-    const request = { prompt: buildGeneratorTask('Identify the exact accessible element matching the supplied description, quote, and role hint in the accessibility tree. If that element has no accessible name, return its role with an empty name (""). Return one ElementBindingProposal outcome. Put it under the "proposal" key.'), responseSchema: typedJsonSchema(ElementBindingProposalResponse), context: proposalContext as JsonValueT, signal: aiDeadline.signal };
+    // Repair replays can encounter a renamed label without a change in intent.
+    // Quoted intents are excluded because a quote is the author's exact wording;
+    // this exclusion introduces no additional exact-match enforcement.
+    // LABEL_DRIFT_SENTENCE belongs only to this binding proposal, never plan
+    // generation, stage-2 regeneration, or AI-step execution. It and
+    // BINDING_PROPOSAL_BASE_INSTRUCTION lie outside the fingerprinted
+    // plan-producer bundle, so changes to these strings keep existing plans fresh.
+    const request = { prompt: buildGeneratorTask(BINDING_PROPOSAL_BASE_INSTRUCTION + (context.labelDriftHint && intent.quote === undefined ? LABEL_DRIFT_SENTENCE : '')), responseSchema: typedJsonSchema(ElementBindingProposalResponse), context: proposalContext as JsonValueT, signal: aiDeadline.signal };
     const result = await callAiExecutor(context, step.id, aiDeadline, () => executor.execute(request), (durationMs) => { aiProposalMs = durationMs; });
     // Outcome evidence preserves the provider's distinction between absence
     // and ambiguity without changing failure classification or guidance.
@@ -3958,6 +3971,13 @@ export interface RunOptions {
   /** Whether AI may resolve grounding and trace misses. */
   readonly resolve: boolean;
 
+  /**
+   * Internal hint set only by heal's repair replays to warn the candidate query
+   * that a visible label may have been renamed after the UI changed.
+   * Omission behaves as false; CLI, configuration, and MCP do not expose it.
+   */
+  readonly labelDriftHint?: boolean;
+
   /*
    * Records the caller's explicit request to persist grounding changes when
    * the write-back posture would otherwise keep this invocation memory-only.
@@ -4585,6 +4605,7 @@ async function runCase(deps: RunDeps, options: RunOptions, file: string): Promis
         return aiExecutorPromise;
       },
       resolve: options.resolve,
+      labelDriftHint: options.labelDriftHint === true,
       events: deps.events,
       updateGroundingEntry: (stepId, entry) => {
         loadedGrounding.entries[stepId] = entry;

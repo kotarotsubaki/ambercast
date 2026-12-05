@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { createFsStorage } from '#adapters/storage/fs-storage.js';
 import { createCallIdAllocator } from '#core/ai/call-id-allocator.js';
-import { promptTemplateFingerprint } from '#core/ai/prompt-envelope.js';
+import { buildGeneratorTask, promptTemplateFingerprint } from '#core/ai/prompt-envelope.js';
 import { typedJsonSchema } from '#core/ai/typed-json-schema.js';
 import { validateAiResponse } from '#adapters/ai/shared/response-validator.js';
 import * as planInputProvenance from '#core/ai/plan-input-provenance.js';
@@ -2401,7 +2401,7 @@ describe('run', () => {
       session: ReturnType<typeof createFakeBrowserSession>,
       intent: typeof SUBMIT_INTENT | typeof SUBMIT_QUOTED_INTENT,
       executor = scriptedAi({ outcome: 'none' }),
-      options: { clock?: Clock; entries?: GroundingDocument['entries']; timeoutMs?: number; confirms?: boolean; signal?: AbortSignal } = {},
+      options: { clock?: Clock; entries?: GroundingDocument['entries']; timeoutMs?: number; confirms?: boolean; signal?: AbortSignal; runOptions?: Partial<Parameters<typeof run>[1]>; followingSteps?: TestStep[]; aiTimeoutMs?: number } = {},
     ) {
       const sessionFactory = vi.fn(() => session);
       const uiExecutor = vi.fn(() => createFakeUiExecutor(sessionFactory));
@@ -2410,19 +2410,172 @@ describe('run', () => {
         resolveAiExecutor: async () => executor,
         ...(options.clock === undefined ? {} : { clock: options.clock }),
         ...(options.signal === undefined ? {} : { signal: options.signal }),
+        ...(options.aiTimeoutMs === undefined ? {} : { config: configWithAiTimeout(options.aiTimeoutMs) }),
       });
       const testPath = await writePrompt(recordingStorage.storage, 'login.test.md', intent === SUBMIT_QUOTED_INTENT ? QUOTED_PROMPT : PROMPT);
       await seedFreshArtifacts(recordingStorage.storage, testPath, [
         step(intent),
         ...(options.confirms ? [{ id: 'confirm-submit', kind: 'assert' as const, check: 'text-visible' as const, text: 'Done', confirms: ['click-submit'] }] : []),
+        ...(options.followingSteps ?? []),
       ], options.entries ?? {});
       const timedDeps: RunDeps = options.timeoutMs === undefined ? deps : {
         ...deps,
         config: { ...deps.config, targets: { web: { ...RESOLVED_TARGETS.web, resolveTimeoutMs: options.timeoutMs } } },
       };
-      const outcome = await run(timedDeps, DEFAULT_OPTIONS);
+      const outcome = await run(timedDeps, { ...DEFAULT_OPTIONS, ...options.runOptions });
       return { outcome, session, executor, resolveAiExecutor, recordingStorage, testPath, uiExecutor, sessionFactory };
     }
+
+    const labelDriftSentence = ' This replay repairs a test after the application UI changed, so the visible label of the element may have been renamed. If exactly one element in the accessibility tree fulfils the described intent, return that element even when its name differs from the words in the description. Return the outcome "none" when no element fulfils the intent, and "ambiguous" when more than one does.';
+    const bindingInstruction = 'Identify the exact accessible element matching the supplied description, quote, and role hint in the accessibility tree. If that element has no accessible name, return its role with an empty name (""). Return one ElementBindingProposal outcome. Put it under the "proposal" key.';
+    const bindingSession = (names: readonly string[] = ['Submit']) => {
+      const session = createFakeBrowserSession(new Map());
+      vi.spyOn(session, 'accessibilitySnapshot').mockResolvedValue(capture(names));
+      return session;
+    };
+
+    describe('TEST-LD-1 unquoted repair instructions', () => {
+      it('appends the exact sentence before wrapping the instruction', async () => {
+        const result = await scenario(bindingSession(), SUBMIT_INTENT, undefined, { timeoutMs: 0, runOptions: { labelDriftHint: true } });
+        expect(result.executor.structuredRequests).toHaveLength(1);
+        expect(result.executor.structuredRequests[0]!.prompt).toBe(buildGeneratorTask(bindingInstruction + labelDriftSentence));
+      });
+    });
+
+    describe('TEST-LD-2 unchanged request and failure contracts', () => {
+      it('keeps false and omitted prompts byte-identical and preserves schema and context', async () => {
+        const requests = [];
+        for (const labelDriftHint of [true, false, undefined]) {
+          const result = await scenario(bindingSession(), SUBMIT_INTENT, undefined, { timeoutMs: 0, runOptions: labelDriftHint === undefined ? {} : { labelDriftHint } });
+          expect(result.executor.structuredRequests).toHaveLength(1);
+          requests.push(result.executor.structuredRequests[0]!);
+        }
+        for (const request of requests.slice(1)) {
+          expect(request.prompt).toBe(buildGeneratorTask(bindingInstruction));
+          expect(request.responseSchema).toEqual(requests[0]!.responseSchema);
+          expect(request.context).toEqual(requests[0]!.context);
+        }
+      });
+
+      it.each(['timeout', 'cancel'] as const)('preserves %s errors for true, false, and omitted hints', async (failure) => {
+        const errors: unknown[] = [];
+        for (const labelDriftHint of [true, false, undefined]) {
+          const controller = new AbortController();
+          const executor = createFakeAiExecutor({ execute: async () => {
+            if (failure === 'cancel') controller.abort(new Error('Caller cancelled binding.'));
+            return new Promise<never>(() => undefined);
+          } });
+          const result = await scenario(bindingSession(), SUBMIT_INTENT, executor, { timeoutMs: 0, aiTimeoutMs: 1, signal: controller.signal, runOptions: labelDriftHint === undefined ? {} : { labelDriftHint } });
+          expect(executor.structuredRequests).toHaveLength(1);
+          if (failure === 'cancel') {
+            expectCallerAbortOutcome(result.outcome, 'click-submit');
+            errors.push({ error: result.outcome.results[0]!.error, result: result.outcome.results[0]!.result });
+            continue;
+          }
+          expectAiTimeoutOutcome(result.outcome, 'click-submit');
+          const error = result.outcome.results[0]!.error!;
+          expect(error).toBeDefined();
+          errors.push({ constructor: error.constructor, kind: error.kind, message: error.message, details: error.details });
+        }
+        expect(errors[1]).toEqual(errors[0]);
+        expect(errors[2]).toEqual(errors[0]);
+      });
+    });
+
+    describe('TEST-LD-3 quoted intents', () => {
+      it('uses a unique local match without calling AI', async () => {
+        const session = createFakeBrowserSession(liveEntries([SUBMIT], fingerprintFor('Submit')));
+        vi.spyOn(session, 'accessibilitySnapshot').mockResolvedValue(capture(['Submit']));
+        const result = await scenario(session, SUBMIT_QUOTED_INTENT, undefined, { timeoutMs: 0, runOptions: { labelDriftHint: true } });
+        expect(result.outcome.results[0]!.result.status).toBe('passed');
+        expect(result.executor.structuredRequests).toHaveLength(0);
+      });
+
+      it.each([{ names: [] }, { names: ['Submit', 'Submit'] }])('keeps the original prompt for quoted matches $names', async ({ names }) => {
+        const result = await scenario(bindingSession(names), SUBMIT_QUOTED_INTENT, undefined, { timeoutMs: 0, runOptions: { labelDriftHint: true } });
+        expect(result.executor.structuredRequests).toHaveLength(1);
+        expect(result.executor.structuredRequests[0]!.prompt).toBe(buildGeneratorTask(bindingInstruction));
+      });
+
+      it('treats a differently named proposed tree element identically with either hint', async () => {
+        const results = [];
+        for (const labelDriftHint of [true, false]) {
+          const ref = { ...SUBMIT, name: 'Continue' };
+          const session = createFakeBrowserSession(liveEntries([ref], fingerprintFor('Continue')));
+          vi.spyOn(session, 'accessibilitySnapshot').mockResolvedValue(capture(['Continue']));
+          const result = await scenario(session, SUBMIT_QUOTED_INTENT, scriptedAi({ outcome: 'found', role: 'button', name: 'Continue' }), { timeoutMs: 0, runOptions: { labelDriftHint } });
+          expect(result.executor.structuredRequests).toHaveLength(1);
+          expect(result.executor.structuredRequests[0]!.prompt).toBe(buildGeneratorTask(bindingInstruction));
+          results.push({ status: result.outcome.results[0]!.result.status, error: result.outcome.results[0]!.error, operations: session.operations().filter((operation) => operation.type === 'perform') });
+        }
+        expect(results[0]).toEqual(results[1]);
+        expect(results[0]!.status).toBe('passed');
+      });
+    });
+
+    describe('TEST-LD-4 proposal rejection parity', () => {
+      it.each([
+        ['none', ['Submit'], { outcome: 'none' }, 'no-candidate'],
+        ['ambiguous', ['Submit'], { outcome: 'ambiguous' }, 'ambiguous'],
+        ['candidate not in tree', ['Submit'], { outcome: 'found', role: 'button', name: 'Missing' }, 'proposal-rejected'],
+        ['non-unique candidate', ['Submit', 'Submit'], { outcome: 'found', role: 'button', name: 'Submit' }, 'proposal-rejected'],
+        ['role-hint mismatch', ['Submit'], { outcome: 'found', role: 'link', name: 'Submit' }, 'proposal-rejected'],
+        ['candidate changed right before action', ['Submit'], { outcome: 'found', role: 'button', name: 'Submit' }, 'candidate-changed'],
+      ] as const)('rejects %s equally for both hints', async (_label, names, proposal, reason) => {
+        const errors = [];
+        for (const labelDriftHint of [true, false]) {
+          const session = bindingSession(names);
+          if (_label === 'role-hint mismatch') {
+            vi.mocked(session.accessibilitySnapshot).mockResolvedValue({
+              tree: { role: 'root', name: '', children: [{ role: 'link', name: 'Submit', children: [] }] },
+              rawYaml: '- link "Submit"', scalarValues: [],
+            });
+          }
+          if (reason === 'candidate-changed') vi.spyOn(session, 'resolveGrounded').mockResolvedValue({ kind: 'miss', reason: 'fingerprint-mismatch' });
+          const result = await scenario(session, SUBMIT_INTENT, scriptedAi(proposal), { timeoutMs: 0, runOptions: { labelDriftHint } });
+          expect(result.executor.structuredRequests).toHaveLength(1);
+          const error = result.outcome.results[0]!.error;
+          expect(error).toBeInstanceOf(GroundingUnresolvedError);
+          expect(error).toMatchObject({ details: { reason } });
+          errors.push({ constructor: error!.constructor, kind: error!.kind, details: error!.details });
+          expect(session.operations().filter((operation) => operation.type === 'perform')).toEqual([]);
+        }
+        expect(errors[0]).toEqual(errors[1]);
+      });
+    });
+
+    describe('TEST-LD-5 renamed binding promotion', () => {
+      it.each(['case passes', 'confirmation fails', 'later step fails'] as const)('preserves persistence when %s', async (mode) => {
+        const ref = { ...SUBMIT, name: 'Continue' };
+        const session = createFakeBrowserSession(liveEntries([ref], fingerprintFor('Continue')));
+        vi.spyOn(session, 'accessibilitySnapshot').mockResolvedValue(capture(['Continue']));
+        vi.spyOn(session, 'evaluateAssert').mockImplementation(async (assertion) => ({ passed: 'text' in assertion && assertion.text === 'Done', message: 'Observed confirmation.' }));
+        const followingSteps: TestStep[] = mode === 'case passes' ? [] : [
+          { id: 'confirm-submit', kind: 'assert', check: 'text-visible', text: mode === 'confirmation fails' ? 'Missing' : 'Done', confirms: ['click-submit'], timeoutMs: 0 },
+          ...(mode === 'later step fails' ? [{ id: 'later', kind: 'assert' as const, check: 'text-visible' as const, text: 'Missing', timeoutMs: 0 }] : []),
+        ];
+        const result = await scenario(session, SUBMIT_INTENT, scriptedAi({ outcome: 'found', role: 'button', name: 'Continue' }), { timeoutMs: 0, followingSteps, runOptions: { labelDriftHint: true } });
+        expect(result.outcome.results[0]!.result.steps[0]!.status).toBe('passed');
+        expect(result.outcome.results[0]!.result.status).toBe(mode === 'case passes' ? 'passed' : 'failed');
+        if (mode !== 'case passes') expect(result.outcome.results[0]!.result.steps[1]!.status).toBe(mode === 'confirmation fails' ? 'failed' : 'passed');
+        if (mode === 'later step fails') expect(result.outcome.results[0]!.result.steps[2]!.status).toBe('failed');
+        const entry = (await readGrounding(result.recordingStorage.storage, result.testPath)).entries['click-submit'];
+        if (mode === 'confirmation fails') expect(entry).toBeUndefined();
+        else expect(entry).toMatchObject({ kind: 'element', locator: ref, provenance: 'ai-proposed' });
+      });
+    });
+
+    describe('TEST-LD-6 agentic instruction isolation', () => {
+      it('reaches the provider without adding the binding sentence', async () => {
+        const executor = createFakeAiExecutor();
+        const { deps, recordingStorage } = createScenario({ resolveAiExecutor: async () => executor });
+        const testPath = await writePrompt(recordingStorage.storage);
+        await seedFreshArtifacts(recordingStorage.storage, testPath, [aiStep()]);
+        await run(deps, { ...DEFAULT_OPTIONS, labelDriftHint: true, resolve: true });
+        expect(executor.agenticRequests.length).toBeGreaterThan(0);
+        for (const request of executor.agenticRequests) expect(request.instructionPrompt).not.toContain(labelDriftSentence);
+      });
+    });
 
     it.each([
       ['none', 'no-candidate'],

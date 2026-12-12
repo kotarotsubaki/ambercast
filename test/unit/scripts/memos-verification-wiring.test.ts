@@ -221,13 +221,15 @@ describe('memos verification wiring', () => {
     expect(Object.isFrozen(CASES)).toBe(true);
   });
 
-  it('TEST-SEL-12 documents --case, PASS-PARTIAL, known= and the interim smoke', () => {
+  it('TEST-SEL-12 documents case selection and release gates without the interim smoke', () => {
     const contributing = readFileSync(new URL('CONTRIBUTING.md', root), 'utf8');
-    for (const text of ['--case <id>', 'PASS-PARTIAL', 'cases=', 'known=',
-      'npm run verify:memos -- --case memos-sign-in-create-memo',
-      'npm run verify:memos -- --published <version> --case memos-sign-in-create-memo',
-      'interim', 'not a complete pre-release verification', 'do not merge the release PR', 'Do not run `--heal-check`']) {
+    for (const text of ['--case <id>', 'PASS-PARTIAL', 'cases=', 'known=', 'do not merge the release PR']) {
       expect(contributing, text).toContain(text);
+    }
+    for (const text of ['generated in #624', 'interim', 'not a complete pre-release verification', 'Do not run `--heal-check`',
+      'npm run verify:memos -- --case memos-sign-in-create-memo',
+      'npm run verify:memos -- --published <version> --case memos-sign-in-create-memo']) {
+      expect(contributing, text).not.toContain(text);
     }
     expect(readFileSync(new URL('AGENTS.md', root), 'utf8')).toContain('--case');
   });

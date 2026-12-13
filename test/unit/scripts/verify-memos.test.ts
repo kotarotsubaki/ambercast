@@ -1059,6 +1059,14 @@ describe('issue #651 regeneration evidence and recovery contracts', () => {
     expect(f.err()).not.toContain('candidate plan:');
     expect(candidateNames(f)).toEqual([]);
   });
+  it('preserves a missing context grounding failure without advertising an unreadable supplied plan', async () => {
+    const f = oneFake(), path = join(f.tmpRoot, 'absent.json');
+    fs.unlinkSync(join(f.fixture, groundings[1]!));
+    expect(await run(f, [...oneArgv, '--plan', path])).toBe(1);
+    expect(last(f)).toBe(`verify-memos: FAIL stage=preflight reason=missing fixture ${groundings[1]}; regenerate earlier cases first: npm run verify:memos -- --regenerate --case ${caseTable[1]!.id} aiCalls=n/a`);
+    expect(f.err()).not.toContain('candidate plan:');
+    expect(candidateNames(f)).toEqual([]);
+  });
   it('reports an unreadable supplied plan removed between preflight and fixture staging', async () => {
     const f = oneFake((call, out) => { if (call.kind === 'chromium') fs.unlinkSync(path); return out; });
     const path = writeCandidate(f, JSON.stringify(navigationPlan(caseTable[oneIdx]!)));

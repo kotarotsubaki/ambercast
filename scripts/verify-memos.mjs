@@ -318,11 +318,14 @@ export async function main(argv, platform = process.platform, deps = createDeps(
   // concurrent fixture edit that the run never consumed. Only one-case runs need
   // this baseline; a supplied candidate plan is not a committed fixture input.
   const copiedHashes = new Map();
-  // Retry advice has separate state because early failures can precede the
-  // supplied plan's copy. Dedicated state
-  // keeps recovery advice independent of diagnostic wording; failed reads or
-  // copies suppress it, and complete publication supersedes it.
-  let generated = false, adviseSuppliedPlan = Boolean(options.plan), candidatePath, settingsEntryId;
+  // Check readability before preflight can fail so retry advice never points at
+  // an unusable supplied plan. Keep this state separate from diagnostic wording
+  // and leave failure reporting to the existing checks to preserve their order.
+  // Later failed reads or copies suppress advice, and publication supersedes it.
+  let generated = false, adviseSuppliedPlan = false, candidatePath, settingsEntryId;
+  if (options.plan) {
+    try { fs.readFileSync(resolve(process.cwd(), options.plan)); adviseSuppliedPlan = true; } catch {}
+  }
   const published = [];
   const unconfirmed = new Map(); // pgid -> { stage } for first-stage evidence
   /**

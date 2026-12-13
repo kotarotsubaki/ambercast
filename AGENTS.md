@@ -127,7 +127,7 @@ Implementation tasks run in a **linked worktree per issue** by default; working 
 
 - `npm run build` — compile `src/` to `dist/` via `tsdown`
 - `npm run typecheck` — `tsc --noEmit`
-- `npm test` — build (via `pretest`) then run the Vitest suite
+- `npm test` — build and sync the website's generated files (via `pretest`), then run the Vitest suite
 - `npm run test:contract:ai` — run opt-in provider smoke tests; requires local
   `claude`/`codex` CLIs installed and authenticated, and is not run in CI
 - `npm run test:contract:browser` — run the browser-driven contract suite against a

@@ -63,7 +63,7 @@
     "test:contract:browser": "npm run build && vitest run --config vitest.config.contract-browser.ts",
     "verify:memos": "node scripts/verify-memos.mjs",
     "test:verification:memos": "vitest run --config vitest.config.verification.ts",
-    "pretest": "npm run build",
+    "pretest": "npm run build && npm --prefix website run sync",
     "test": "vitest run"
   },
   "devDependencies": {

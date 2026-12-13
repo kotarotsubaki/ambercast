@@ -212,6 +212,12 @@ describe('TEST-63 stable dependency baseline', () => {
 });
 
 describe('memos verification wiring', () => {
+  it('documents default-set selection and the marked-case replay usage error for issue #651', () => {
+    const text = readFileSync(new URL('CONTRIBUTING.md', root), 'utf8');
+    expect.soft(text).toContain('naming every unmarked case still selects the default set');
+    expect.soft(text).toContain('naming a marked case for replay is a usage error');
+    expect.soft(text).not.toContain('naming every case still selects');
+  });
   it('TEST-544-4 exports the frozen seven-case table in the specified id and target order', async () => {
     const { CASES } = await harnessExports();
     expect(Array.isArray(CASES)).toBe(true);

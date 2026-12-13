@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { HealCaseOutcome, HealOutcome } from '#usecases/heal.js';
 import { z } from 'zod';
 import { typedJsonSchema } from '#core/ai/typed-json-schema.js';
+import { GeneratedPlanResponse, GeneratedPlanResponseRequest } from '#core/ir/schema.js';
+import { encodeCodexStrictValue } from '../../support/codex-strict-encoding.js';
 import { settleDryRunOutcome, replayThroughUseCase, replayExecute, repeatFixture, SETTLE_SLACK_MS, HANG_GUARD_MS } from '../../support/provider-replay.js';
 import { ProviderFixtureValue, type ProviderFixture } from '../../support/provider-fixture.js';
 import { truncatedJson, emptyStdoutExitZero, emptyOutputFile, nonZeroExit, hangUntilTimeout, validResponse } from '../../support/provider-fault-builders.js';
@@ -166,7 +168,8 @@ describe('replayThroughUseCase', () => {
     { provider, fault: faults(provider)[0]!, responseShape: true },
   ]))('TEST-16 heal $provider $fault.name responseShape=$responseShape consumes Stage 2 and Stage 3', async ({ provider, fault, responseShape }) => {
       await transportOracle(fault);
-      const fixtures = responseShape ? [validResponse(provider, { steps: [], ambiguities: [] }), fault.fixture] : repeatFixture(fault.fixture, 2);
+      const common = { steps: [], ambiguities: [] };
+      const fixtures = responseShape ? [validResponse(provider, provider === 'codex-cli' ? encodeCodexStrictValue(typedJsonSchema(GeneratedPlanResponse), common) : common), fault.fixture] : repeatFixture(fault.fixture, 2);
       const result = await replayThroughUseCase({ useCase: 'heal', fixtures, ...(fault.name === 'hangUntilTimeout' ? { aiTimeoutMs: 50 } : {}) });
       observe(`heal ${provider} ${fault.name} responseShape=${responseShape}`, result);
       expect(result.calls).toHaveLength(2);
@@ -232,7 +235,8 @@ describe('replayThroughUseCase', () => {
   });
 
   it.each(providers.flatMap(provider => [1, 2].map(maxAttempts => ({ provider, maxAttempts }))))('TEST-14 generate rejects unknown target $provider attempts=$maxAttempts', async ({ provider, maxAttempts }) => {
-    const fixture = validResponse(provider, { steps: [{ id: 'navigate-unknown', kind: 'action', target: 'unknown', action: 'navigate', url: 'https://example.test' }], ambiguities: [] });
+    const common = { steps: [{ id: 'navigate-unknown', kind: 'action', target: 'unknown', action: 'navigate', url: 'https://example.test' }], ambiguities: [] };
+    const fixture = validResponse(provider, provider === 'codex-cli' ? encodeCodexStrictValue(typedJsonSchema(GeneratedPlanResponseRequest), common) : common);
     const result = await replayThroughUseCase({ useCase: 'generate', fixtures: repeatFixture(fixture, maxAttempts), maxAttempts });
     observe(`generate ${provider} unknownTarget attempts=${maxAttempts}`, result);
     expect(result.calls).toHaveLength(maxAttempts);

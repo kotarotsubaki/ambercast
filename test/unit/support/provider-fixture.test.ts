@@ -60,7 +60,7 @@ describe('provider fixture schema', () => {
     expect(rows.map(row => row.value.provider).sort()).toStrictEqual(['claude-code-cli', 'codex-cli']);
     const matching = rows.filter(row => row.value.provider === provider);
     expect(matching).toHaveLength(1);
-    expect(row.value.provenance).toStrictEqual({ ambercast: '0ea560b', input: 'GeneratedPlanResponseRequest schema; ai step with verificationIntent: []', origin: 'synthetic' });
+    expect(row.value.provenance).toStrictEqual({ ambercast: '0ea560b', input: 'GeneratedPlanResponseRequest schema; ai step with verificationIntent: []', origin: 'synthetic', ...(provider === 'codex-cli' ? { note: '#584: migrated the common response to the Codex entries-object transport shape.' } : {}) });
     expect(row.source).toBe('#546');
     expect(row.date).toBe('2026-10-10');
     expect(row.expected).toStrictEqual({ steps: [{ kind: 'ai', verificationIntent: [] }] });

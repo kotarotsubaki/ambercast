@@ -850,7 +850,7 @@ describe('run secret sinks', () => {
       const { schemaPath, outputPath } = commandPaths(call.args);
       generatedPlanSchemaPath = schemaPath;
       generatedPlanSchema = await readFile(schemaPath, 'utf8');
-      await writeFile(outputPath, '{"steps":[],"ambiguities":[]}');
+      await writeFile(outputPath, '{"steps":[],"ambiguities":[],"generatorMeta":null,"assumptions":null}');
       return { outcome: 'exited', stdout: '', stderr: '', exitCode: 0 };
     }]);
     const generateExecutor = createCodexCliExecutor({ run: generateRunner.run });

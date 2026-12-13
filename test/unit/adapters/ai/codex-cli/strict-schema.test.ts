@@ -78,7 +78,12 @@ describe('Codex strict schema contracts', () => {
     { ...closed({ x: { $ref: '#/$defs/n' } }), $defs: { n: { type: 'null' } } },
   ];
   it.each(unsupported)('TEST-CXS-8 rejects unsupported schema %j', schema => {
-    expect(() => toCodexStrictSchema(schema)).toThrow(Error);
+    const before = structuredClone(schema);
+    try {
+      expect(() => toCodexStrictSchema(schema)).toThrow(Error);
+    } finally {
+      expect(schema).toStrictEqual(before);
+    }
   });
   it.each([
     { $defs: { bad: {} }, type: 'string' },
@@ -87,10 +92,73 @@ describe('Codex strict schema contracts', () => {
     record({ not: string }),
     closed({ x: { type: 'object', additionalProperties: true } }, ['x']),
   ])('TEST-CXS-8 rejects unsupported constructs at every recursive position %j', schema => {
-    expect(() => toCodexStrictSchema(schema)).toThrow(Error);
+    const before = structuredClone(schema);
+    try {
+      expect(() => toCodexStrictSchema(schema)).toThrow(Error);
+    } finally {
+      expect(schema).toStrictEqual(before);
+    }
   });
   it.each([closed({ x: { type: 'string', enum: [null, 'x'] } }), closed({ x: record({ type: 'null' }) })])('TEST-CXS-8 checks null semantically at the field itself %j', schema => {
-    expect(() => toCodexStrictSchema(schema)).not.toThrow();
+    const before = structuredClone(schema);
+    try {
+      expect(() => toCodexStrictSchema(schema)).not.toThrow();
+    } finally {
+      expect(schema).toStrictEqual(before);
+    }
+  });
+  const referenceDefinitions = { box: closed({ map: string }, ['map']), 'a/b': string };
+  const rejectedNodes: { name: string; node: Schema }[] = [
+    { name: 'non-string reference', node: { $ref: 42 } },
+    { name: 'root reference', node: { $ref: '#' } },
+    { name: 'definition descendant reference', node: { $ref: '#/$defs/box/properties/map' } },
+    { name: 'external reference', node: { $ref: 'other.json#/$defs/box' } },
+    { name: 'missing root definition', node: { $ref: '#/$defs/missing' } },
+    { name: 'tilde-encoded reference', node: { $ref: '#/$defs/a~1b' } },
+    { name: 'percent-encoded reference', node: { $ref: '#/$defs/%62ox' } },
+    { name: 'nested-only definition reference', node: { $defs: { nested: string }, $ref: '#/$defs/nested' } },
+    { name: 'oneOf then anyOf', node: { oneOf: [string], anyOf: [string] } },
+    { name: 'anyOf then oneOf', node: { anyOf: [string], oneOf: [string] } },
+  ];
+  const schemaPositions: { position: string; wrap: (node: Schema) => Schema }[] = [
+    { position: 'root', wrap: node => node },
+    { position: 'properties', wrap: node => closed({ value: node }, ['value']) },
+    { position: 'items', wrap: node => ({ type: 'array', items: node }) },
+    { position: 'anyOf branch', wrap: node => ({ anyOf: [string, node] }) },
+    { position: 'oneOf branch', wrap: node => ({ oneOf: [string, node] }) },
+    { position: 'additionalProperties', wrap: node => record(node) },
+    { position: '$defs definition', wrap: node => ({ type: 'string', $defs: { target: node } }) },
+  ];
+  // At root, the node's own $defs becomes the root $defs, making its reference valid.
+  it.each(rejectedNodes.flatMap(({ name, node }) => schemaPositions.filter(({ position }) => name !== 'nested-only definition reference' || position !== 'root').map(({ position, wrap }) => {
+    const wrapped = wrap(structuredClone(node));
+    return { name, position, schema: { ...wrapped, $defs: { ...referenceDefinitions, ...wrapped.$defs as Schema } } };
+  })))('TEST-CXS-8 rejects $name at $position without mutating input', ({ schema }) => {
+    const before = structuredClone(schema);
+    try {
+      expect(() => toCodexStrictSchema(schema)).toThrow(Error);
+    } finally {
+      expect(schema).toStrictEqual(before);
+    }
+  });
+  it.each([
+    { name: 'root definition reference', schema: { $defs: { box: string }, $ref: '#/$defs/box' } },
+    { name: 'reference with a sibling description', schema: { $defs: { box: string }, $ref: '#/$defs/box', description: 'Box' } },
+    { name: 'oneOf alone', schema: { oneOf: [string] } },
+    { name: 'anyOf alone', schema: { anyOf: [string] } },
+    { name: 'unions on separate nodes', schema: { oneOf: [{ anyOf: [string] }] } },
+    { name: 'union and reference property names', schema: closed({ oneOf: string, anyOf: string, $ref: string }, ['oneOf', 'anyOf', '$ref']) },
+    { name: 'schema-like const data', schema: { const: { $ref: '#', oneOf: [], anyOf: [] } } },
+    { name: 'schema-like enum data', schema: { enum: [{ $ref: '#', oneOf: [], anyOf: [] }] } },
+    { name: 'recursive root definition', schema: { $defs: { box: { anyOf: [string, { type: 'array', items: { $ref: '#/$defs/box' } }] } }, $ref: '#/$defs/box' } },
+    { name: 'nested definitions without invalid references', schema: { type: 'array', items: { type: 'string', $defs: { nested: string } } } },
+  ])('TEST-CXS-8 accepts control $name without mutating input', ({ schema }) => {
+    const before = structuredClone(schema);
+    try {
+      expect(() => toCodexStrictSchema(schema)).not.toThrow();
+    } finally {
+      expect(schema).toStrictEqual(before);
+    }
   });
   it.each(schemas)('TEST-CXS-9 supports every current response schema', schema => {
     expect(() => toCodexStrictSchema(schema)).not.toThrow();

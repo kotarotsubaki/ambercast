@@ -555,6 +555,21 @@ describe('Codex strict response contracts', () => {
     expect(result).toStrictEqual({ data: JSON.parse(raw), raw });
     expect(runner.calls).toHaveLength(1);
   });
+  it.each([
+    { name: 'root reference', schema: { $ref: '#' } },
+    { name: 'coexisting identical unions', schema: { anyOf: [{ type: 'string' }], oneOf: [{ type: 'string' }] } },
+  ])('TEST-CXS-19 rejects unchanged $name before calling the provider', async ({ schema }) => {
+    const before = structuredClone(schema);
+    const runner = createFakeCommandRunner();
+    const error = await createCodexCliExecutor({ run: runner.run }).execute({
+      prompt: 'Return JSON.',
+      responseSchema: schema as unknown as TypedJsonSchema<unknown>,
+    }).catch((caught: unknown) => caught);
+    expect(runner.calls).toHaveLength(0);
+    expect(error).toBeInstanceOf(AiExecutorUnavailableError);
+    expect(error).toMatchObject({ message: 'The Codex CLI could not prepare a structured response.', details: { provider: 'codex' } });
+    expect(schema).toStrictEqual(before);
+  });
   it('TEST-CXS-19 rejects unsupported schema before calling the provider', async () => {
     const runner = createFakeCommandRunner();
     const unsupported = typedJsonSchema(z.object({ x: z.string().nullable().optional() }));

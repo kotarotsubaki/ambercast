@@ -81,9 +81,13 @@ function createSchemaChecker() {
  * The supported boundary excludes empty schema objects, array-valued type,
  * patternProperties, allOf, not, if and prefixItems, as well as open objects
  * and objects combining declared properties with a schema-valued catch-all.
+ * References outside named root definitions are unsupported because restoration
+ * and the transport form cannot follow them. A node combining oneOf and anyOf
+ * is also unsupported because both would collide in the transport union.
  */
 export function toCodexStrictSchema(schema: Record<string, unknown>): Record<string, unknown> {
   const compile = createSchemaChecker();
+  const definitions = schema.$defs;
 
   function convert(node: SchemaNode): SchemaNode {
     if (typeof node === 'boolean') return node;
@@ -91,8 +95,17 @@ export function toCodexStrictSchema(schema: Record<string, unknown>): Record<str
     const required = node.required as string[] | undefined;
     const additional = node.additionalProperties;
     const object = node.type === 'object' || properties !== undefined;
+    if (Object.hasOwn(node, '$ref')) {
+      const reference = node.$ref;
+      const match = typeof reference === 'string' ? /^#\/\$defs\/([^/~%]+)$/.exec(reference) : null;
+      if (match === null || match[0] !== reference || !isSchemaObject(definitions)
+        || !Object.hasOwn(definitions, match[1]!)) {
+        throw new Error('Unsupported Codex response schema.');
+      }
+    }
     if (
       Object.keys(node).length === 0 || Array.isArray(node.type)
+      || (Object.hasOwn(node, 'oneOf') && Object.hasOwn(node, 'anyOf'))
       || ['patternProperties', 'allOf', 'not', 'if', 'prefixItems'].some((key) => Object.hasOwn(node, key))
       || (properties !== undefined && isSchemaObject(additional))
       || (object && (additional === true || additional === undefined))
@@ -195,7 +208,7 @@ export function restoreCodexStrictValue(
   function restore(node: SchemaNode, current: unknown, path: Path): unknown {
     if (typeof node === 'boolean') return current;
     if (typeof node.$ref === 'string') {
-      const name = node.$ref.slice('#/$defs/'.length).replaceAll('~1', '/').replaceAll('~0', '~');
+      const name = node.$ref.slice('#/$defs/'.length);
       return restore(definitions[name]!, current, path);
     }
     const branches = (node.anyOf ?? node.oneOf) as SchemaNode[] | undefined;

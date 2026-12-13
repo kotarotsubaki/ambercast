@@ -38,7 +38,7 @@ function captureOutput(stream: PassThrough): { readonly text: () => string } {
   return { text: () => value };
 }
 
-// SPEC-CONSENT-1/2: observe prompts without timers and release pending reads even on red.
+// Prompts are observed through output events, not timers; cleanup releases pending reads when an assertion fails.
 function interactiveSession(consentRequest = requestWithItems()) {
   const input = new PassThrough();
   const output = new PassThrough();
@@ -89,7 +89,7 @@ function expectClosed(session: ReturnType<typeof interactiveSession>): void {
   expect(session.input.isPaused()).toBe(true);
 }
 
-describe('individual consent reader lifetime (SPEC-CONSENT-1/2)', () => {
+describe('individual consent reader lifetime', () => {
   it('reads three answers written separately after each individual prompt', async () => {
     const session = interactiveSession();
     try {
@@ -127,7 +127,7 @@ describe('individual consent reader lifetime (SPEC-CONSENT-1/2)', () => {
     const session = interactiveSession();
     try {
       session.input.end('i\nx\n');
-      // Emit EOF in the same synchronous turn to fix the bulk-input baseline: the old reader closes on entering individual edit mode.
+      // EOF is emitted in the same synchronous turn, so it is recorded while the individual questions consume the buffered lines.
       session.input.emit('end');
       await expect(session.pending).resolves.toEqual({ kind: 'declined' });
       expectClosed(session);

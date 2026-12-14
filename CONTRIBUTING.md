@@ -11,7 +11,7 @@ ambercast is published on npm (pre-1.0; the exact version is in `package.json`).
 Requires Node.js >= 22.14.
 
 - `npm run build` — compile `src/` to `dist/` (tsdown) and regenerate the schemas and CLI/capabilities manifests
-- `npm test` — build then run the Vitest suite
+- `npm test` — build and sync the website's generated files, then run the Vitest suite
 - `npm run typecheck` / `npm run lint`
 - Docs site (Astro/Starlight): the website build reads the generated schemas and the CLI/capabilities manifests that the root build writes to `dist/`, so build the root package first, then the site:
   1. `npm ci && npm run build`

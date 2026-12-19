@@ -239,8 +239,20 @@ describe('release version rows (SPEC-6, SPEC-6b)', () => {
         expect(document, locale).toContain(`](/ambercast/${locale}reference/compatibility/#compatibility-table)`);
       }
     });
-    it('references src/report/schema.ts:58 in docs/spec/overview.md', () => {
-      expect(overview()).toContain('repo:src/report/schema.ts:58');
+    // The overview cites each version constant by the line that declares it.
+    // The expected line is read from the source so the citation cannot silently
+    // trail an edit that adds or removes a line above the declaration.
+    it.each([
+      ['src/core/ir/schema.ts', 'PLAN_SCHEMA_VERSION'],
+      ['src/core/ir/schema.ts', 'GROUNDING_SCHEMA_VERSION'],
+      ['src/core/ir/schema.ts', 'FINGERPRINT_ALGORITHM'],
+      ['src/report/schema.ts', 'REPORT_SCHEMA_VERSION'],
+    ])('cites the declaration line of %s %s in docs/spec/overview.md', (file, name) => {
+      const lines = readFileSync(fileURLToPath(new URL(`../../../${file}`, import.meta.url)), 'utf8').split('\n');
+      const declaration = lines.findIndex((line) => line.startsWith(`export const ${name} =`)) + 1;
+      expect(declaration, `${name} declaration`).toBeGreaterThan(0);
+      // The trailing guard rejects a longer number (62 vs 620) or a range that merely starts there.
+      expect(overview()).toMatch(new RegExp(`repo:${file.replace(/[.]/g, '\\.')}:${declaration}(?![0-9,-])`));
     });
   });
 });

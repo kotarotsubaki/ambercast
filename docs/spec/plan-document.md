@@ -4,18 +4,18 @@ This chapter defines `PlanDocument`, the committed plan file's top-level object,
 
 ## Document shape {#document-shape}
 
-`PlanDocument` is a strict object. A producer MUST emit literal `5` and a consumer MUST reject unknown properties and other versions. [repo:src/core/ir/schema.ts:62] [repo:src/core/ir/schema.ts:1541-1546]
+`PlanDocument` is a strict object. A producer MUST emit literal `5` and a consumer MUST reject unknown properties and other versions. [repo:src/core/ir/schema.ts:62] [repo:src/core/ir/schema.ts:1653-1658]
 
 | field | type | required/optional | constraint | description | evidence |
 | --- | --- | --- | --- | --- | --- |
-| `schemaVersion` | integer | required | literal `5` | Plan format version. | repo:src/core/ir/schema.ts:62,1542 |
-| `source` | strict object | required | exactly `inputsDigest` | Freshness wrapper. | repo:src/core/ir/schema.ts:1543 |
-| `source.inputsDigest` | string | required | `/^[0-9a-f]{64}$/` | Digest of generation inputs. | repo:src/core/ir/schema.ts:35,1543 |
-| `generatorMeta` | record string → `JsonValue` | optional | JSON only | Metadata excluded from `planDigest`. | repo:src/core/ir/schema.ts:1544; repo:src/core/ir/digest.ts:153-157 |
-| `targets` | record string → `TargetDefinition` | required | strict value; [[spec/value-types#shared-types]] | Referenced Target snapshot; every key must be used by a step. | repo:src/core/ir/schema.ts:1545,1569-1578 |
-| `steps` | `Step[]` | required | ordered strict branches | Plan sequence; [[spec/steps#step-union]]. | repo:src/core/ir/schema.ts:1546 |
+| `schemaVersion` | integer | required | literal `5` | Plan format version. | repo:src/core/ir/schema.ts:62,1654 |
+| `source` | strict object | required | exactly `inputsDigest` | Freshness wrapper. | repo:src/core/ir/schema.ts:1655 |
+| `source.inputsDigest` | string | required | `/^[0-9a-f]{64}$/` | Digest of generation inputs. | repo:src/core/ir/schema.ts:35,1655 |
+| `generatorMeta` | record string → `JsonValue` | optional | JSON only | Metadata excluded from `planDigest`. | repo:src/core/ir/schema.ts:1656; repo:src/core/ir/digest.ts:153-157 |
+| `targets` | record string → `TargetDefinition` | required | strict value; [[spec/value-types#shared-types]] | Referenced Target snapshot; every key must be used by a step. | repo:src/core/ir/schema.ts:1657,1681-1690 |
+| `steps` | `Step[]` | required | ordered strict branches | Plan sequence; [[spec/steps#step-union]]. | repo:src/core/ir/schema.ts:1658 |
 
-Omission and `{}` for `generatorMeta` remain distinct serialized Plan values, but neither affects `planDigest`: the digest view excludes `generatorMeta` as a whole. [repo:src/core/ir/schema.ts:1544] [repo:src/core/ir/digest.ts:153-157]
+Omission and `{}` for `generatorMeta` remain distinct serialized Plan values, but neither affects `planDigest`: the digest view excludes `generatorMeta` as a whole. [repo:src/core/ir/schema.ts:1656] [repo:src/core/ir/digest.ts:153-157]
 
 ## Complete minimal document {#complete-minimal-document}
 
@@ -32,24 +32,24 @@ Digest strings are illustrative placeholders. The Grounding example uses the sam
 
 ## Semantic constraints {#semantic-constraints}
 
-Step IDs MUST be unique; a duplicate reports `duplicate step id: <id>` at the later `steps[index].id`. [repo:src/core/ir/schema.ts:1551-1558] Instruction coverage requires prompt-bound local attribution and set checks in [[spec/conformance#semantic-validation]]. [repo:src/usecases/instruction-coverage-policy.ts:379-538]
+Step IDs MUST be unique; a duplicate reports `duplicate step id: <id>` at the later `steps[index].id`. [repo:src/core/ir/schema.ts:1663-1670] Instruction coverage requires prompt-bound local attribution and set checks in [[spec/conformance#semantic-validation]]. [repo:src/usecases/instruction-coverage-policy.ts:379-538]
 
 ## Provider-only generation response {#provider-generation-response}
 
-The provider does not author `schemaVersion`, `source`, or `targets`; local generation adds them before committed-plan validation. Provider secret naming intent is resolved locally before a committed `SecretRef` is formed. [repo:src/core/ir/schema.ts:1611-1624] [repo:src/core/ir/schema.ts:1022-1029,1146]
+The provider does not author `schemaVersion`, `source`, or `targets`; local generation adds them before committed-plan validation. Provider secret naming intent is resolved locally before a committed `SecretRef` is formed. [repo:src/core/ir/schema.ts:1723-1736] [repo:src/core/ir/schema.ts:1026-1033,1150]
 
-Provider element-bearing step proposals use transient `GeneratedElementIntent` and `GeneratedQuotedElementIntent` with anchor coordinates matching `GeneratedInstructionCriterion`, rather than committed `ElementIntent` and `QuotedElementIntent`. [repo:src/core/ir/schema.ts:392-400,435-457]
+Provider element-bearing step proposals use transient `GeneratedElementIntent` and `GeneratedQuotedElementIntent` with anchor coordinates matching `GeneratedInstructionCriterion`, rather than committed `ElementIntent` and `QuotedElementIntent`. [repo:src/core/ir/schema.ts:396-404,439-461]
 
 | object | field | type | required/optional | constraint | description | evidence |
 | --- | --- | --- | --- | --- | --- | --- |
-| `GeneratedPlanResponse` | `steps` | `GeneratedStep[]` | required | generated forms in [[spec/steps#generated-forms]] | Provider proposal. | repo:src/core/ir/schema.ts:1612 |
-|  | `generatorMeta` | record string → `JsonValue` | optional | JSON only | Provider metadata. | repo:src/core/ir/schema.ts:1613 |
-|  | `ambiguities` | `JsonValue[]` | required | none | Steps whose target cannot be assigned. | repo:src/core/ir/schema.ts:1622 |
-|  | `assumptions` | `string[]` | optional | string items only | Other assumptions absent from the prompt; report warnings, never stored in the Plan. | repo:src/core/ir/schema.ts:1623 |
-| `VerificationIntent` | `criterionId` | `InstructionCriterionId` | required | step-ID regex | Proposed success criterion. | repo:src/core/ir/schema.ts:1187 |
-|  | `assertion` | `TraceAssert` | required | strict trace assertion | Transient terminal evidence. | repo:src/core/ir/schema.ts:1188 |
+| `GeneratedPlanResponse` | `steps` | `GeneratedStep[]` | required | generated forms in [[spec/steps#generated-forms]] | Provider proposal. | repo:src/core/ir/schema.ts:1724 |
+|  | `generatorMeta` | record string → `JsonValue` | optional | JSON only | Provider metadata. | repo:src/core/ir/schema.ts:1725 |
+|  | `ambiguities` | `JsonValue[]` | required | none | Steps whose target cannot be assigned. | repo:src/core/ir/schema.ts:1734 |
+|  | `assumptions` | `string[]` | optional | string items only | Other assumptions absent from the prompt; report warnings, never stored in the Plan. | repo:src/core/ir/schema.ts:1735 |
+| `VerificationIntent` | `criterionId` | `InstructionCriterionId` | required | step-ID regex | Proposed success criterion. | repo:src/core/ir/schema.ts:1191 |
+|  | `assertion` | `TraceAssert` | required | strict trace assertion | Transient terminal evidence. | repo:src/core/ir/schema.ts:1192 |
 
-`GeneratedPlanResponseForPolicy` relaxes an AI `verificationIntent` assertion to `JsonValue`; `GeneratedPlanResponseRequest` permits an empty `verificationIntent`. Both are transient, never committed Plan forms. [repo:src/core/ir/schema.ts:1636,1672]
+`GeneratedPlanResponseForPolicy` relaxes an AI `verificationIntent` assertion to `JsonValue`; `GeneratedPlanResponseRequest` permits an empty `verificationIntent`. Both are transient, never committed Plan forms. [repo:src/core/ir/schema.ts:1748,1784]
 
 ## Rationale {#rationale}
 

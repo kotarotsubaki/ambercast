@@ -4,13 +4,13 @@ This chapter defines `GroundingDocument`, the committed grounding cache bound to
 
 ## Grounding shape {#grounding-shape}
 
-`GroundingDocument` is a strict object bound to exactly one Plan digest. [repo:src/core/ir/schema.ts:1753]
+`GroundingDocument` is a strict object bound to exactly one Plan digest. [repo:src/core/ir/schema.ts:1864]
 
 | field | type | required/optional | constraint | description | evidence |
 | --- | --- | --- | --- | --- | --- |
-| `schemaVersion` | integer | required | literal `5` | Grounding format version. | repo:src/core/ir/schema.ts:74,1754 |
-| `planDigest` | `HexSha256` | required | `/^[0-9a-f]{64}$/` | Digest of the associated plan. | repo:src/core/ir/schema.ts:35,1755 |
-| `entries` | record `StepId` → `GroundingEntry` | required | strict entry branches | Cached step grounding keyed by ID. | repo:src/core/ir/schema.ts:1756 |
+| `schemaVersion` | integer | required | literal `5` | Grounding format version. | repo:src/core/ir/schema.ts:75,1865 |
+| `planDigest` | `HexSha256` | required | `/^[0-9a-f]{64}$/` | Digest of the associated plan. | repo:src/core/ir/schema.ts:35,1866 |
+| `entries` | record `StepId` → `GroundingEntry` | required | strict entry branches | Cached step grounding keyed by ID. | repo:src/core/ir/schema.ts:1867 |
 
 ## Version compatibility {#version-compatibility}
 
@@ -24,17 +24,17 @@ When another entry requires write-back, unchanged v4 entries can remain without 
 
 | object | field | type | required/optional | constraint | description | evidence |
 | --- | --- | --- | --- | --- | --- | --- |
-| `ElementGroundingEntryV5` | `kind` | string | required | literal `element` | Element-entry discriminator. | repo:src/core/ir/schema.ts:1443 |
-|  | `locator` | `GroundingElementLocator` | required | [[spec/value-types#shared-types]] | Observed locator bound to the intent. | repo:src/core/ir/schema.ts:1444 |
-|  | `fingerprint` | `Fingerprint` | required | [[spec/fingerprint#algorithm]] | Accessibility-neighborhood evidence. | repo:src/core/ir/schema.ts:1445 |
-|  | `intentDigest` | `HexSha256` | required | `/^[0-9a-f]{64}$/` | Digest of the committed intent this locator was bound against. | repo:src/core/ir/schema.ts:1446 |
-|  | `provenance` | string | required | enum `quoted-match`, `ai-proposed` | Which first-binding stage produced this locator. | repo:src/core/ir/schema.ts:1447 |
-|  | `components` | `FingerprintComponents` | optional | `a11y-components-v1` | Structure and slot-name hashes. | repo:src/core/ir/schema.ts:1519 |
-|  | `ignoredNames` | `FingerprintNameSlot[]` | optional | min 1; ordered; unique; requires components | Slots excluded from cross-run name matching. | repo:src/core/ir/schema.ts:1519 |
-| `AiGroundingEntry` | `kind` | string | required | literal `ai` | AI-entry discriminator. | repo:src/core/ir/schema.ts:1464 |
-|  | `trace` | `TraceRecord` | required | strict trace | Replayable successful trace. | repo:src/core/ir/schema.ts:1465 |
+| `ElementGroundingEntryV5` | `kind` | string | required | literal `element` | Element-entry discriminator. | repo:src/core/ir/schema.ts:1447 |
+|  | `locator` | `GroundingElementLocator` | required | [[spec/value-types#shared-types]] | Observed locator bound to the intent. | repo:src/core/ir/schema.ts:1448 |
+|  | `fingerprint` | `Fingerprint` | required | [[spec/fingerprint#algorithm]] | Accessibility-neighborhood evidence. | repo:src/core/ir/schema.ts:1449 |
+|  | `intentDigest` | `HexSha256` | required | `/^[0-9a-f]{64}$/` | Digest of the committed intent this locator was bound against. | repo:src/core/ir/schema.ts:1450 |
+|  | `provenance` | string | required | enum `quoted-match`, `ai-proposed` | Which first-binding stage produced this locator. | repo:src/core/ir/schema.ts:1451 |
+|  | `components` | `FingerprintComponents` | optional | `a11y-components-v1` | Structure and slot-name hashes. | repo:src/core/ir/schema.ts:1487 |
+|  | `ignoredNames` | `FingerprintNameSlot[]` | optional | min 1; ordered; unique; requires components | Slots excluded from cross-run name matching. | repo:src/core/ir/schema.ts:1488 |
+| `AiGroundingEntry` | `kind` | string | required | literal `ai` | AI-entry discriminator. | repo:src/core/ir/schema.ts:1576 |
+|  | `trace` | `TraceRecord` | required | strict trace | Replayable successful trace. | repo:src/core/ir/schema.ts:1577 |
 
-`GroundingEntry` is the `kind` union of these two exact strict shapes. A missing AI entry means no trace has been recorded; an `ai` entry with empty verification is invalid. [repo:src/core/ir/schema.ts:1402-1406,1463-1466,1480-1483]
+`GroundingEntry` is the `kind` union of these two exact strict shapes. A missing AI entry means no trace has been recorded; an `ai` entry with empty verification is invalid. [repo:src/core/ir/schema.ts:1402-1406,1574-1577,1591-1594]
 
 ## Components {#components}
 
@@ -52,30 +52,30 @@ An entry with `ignoredNames` matches by structure and the non-ignored name hashe
 
 | object | field | type | required/optional | constraint | description | evidence |
 | --- | --- | --- | --- | --- | --- | --- |
-| `TraceRecord` | `events` | `TraceEntry[]` | required | may be empty | Chronological action/assertion journal. | repo:src/core/ir/schema.ts:1403 |
-|  | `verification` | `TraceAssert[]` | required | min 1 | Terminal assertions required for replayable success. | repo:src/core/ir/schema.ts:1404 |
-|  | `verificationCoverage` | record `InstructionCriterionId` → integer | optional | integer nonnegative | Additive coverage-to-verification-index mapping. | repo:src/core/ir/schema.ts:1405 |
-| `TraceClick` | `type`, `element` | string, `ElementRef` | required | literal `click`; strict element | Recorded click. | repo:src/core/ir/schema.ts:1235 |
-| `TraceNavigate` | `type`, `url` | string, `InterpolatableText` | required | literal `navigate`; no secret marker | Recorded navigation. | repo:src/core/ir/schema.ts:1251 |
-| `TracePress` | `type`, `element`, `key` | string, locator, string | required | literal `press`; key enum | Recorded key press. | repo:src/core/ir/schema.ts:1267 |
-| `TraceFill` | `type`, `element`, `value` | string, locator, text | required | literal `fill`; no secret marker | Recorded ordinary fill. | repo:src/core/ir/schema.ts:1283 |
-| `TraceFillSecret` | `type`, `element`, `secretRef` | string, locator, ref | required | literal `fill-secret`; whole ref | Recorded secret fill without literal value. | repo:src/core/ir/schema.ts:1299 |
+| `TraceRecord` | `events` | `TraceEntry[]` | required | may be empty | Chronological action/assertion journal. | repo:src/core/ir/schema.ts:1407 |
+|  | `verification` | `TraceAssert[]` | required | min 1 | Terminal assertions required for replayable success. | repo:src/core/ir/schema.ts:1408 |
+|  | `verificationCoverage` | record `InstructionCriterionId` → integer | optional | integer nonnegative | Additive coverage-to-verification-index mapping. | repo:src/core/ir/schema.ts:1409 |
+| `TraceClick` | `type`, `element` | string, `ElementRef` | required | literal `click`; strict element | Recorded click. | repo:src/core/ir/schema.ts:1239 |
+| `TraceNavigate` | `type`, `url` | string, `InterpolatableText` | required | literal `navigate`; no secret marker | Recorded navigation. | repo:src/core/ir/schema.ts:1255 |
+| `TracePress` | `type`, `element`, `key` | string, locator, string | required | literal `press`; key enum | Recorded key press. | repo:src/core/ir/schema.ts:1271 |
+| `TraceFill` | `type`, `element`, `value` | string, locator, text | required | literal `fill`; no secret marker | Recorded ordinary fill. | repo:src/core/ir/schema.ts:1287 |
+| `TraceFillSecret` | `type`, `element`, `secretRef` | string, locator, ref | required | literal `fill-secret`; whole ref | Recorded secret fill without literal value. | repo:src/core/ir/schema.ts:1303 |
 
-`TraceAction` is the `type` union of the five action records. The `key` enum is `Enter`, `Tab`, `Escape`, `ArrowDown`, `ArrowUp`; `ElementRef`, `InterpolatableText`, and `SecretRef` retain their constraints from [[spec/value-types#shared-types]]. [repo:src/core/ir/schema.ts:567-572,1267-1270,1315-1321]
+`TraceAction` is the `type` union of the five action records. The `key` enum is `Enter`, `Tab`, `Escape`, `ArrowDown`, `ArrowUp`; `ElementRef`, `InterpolatableText`, and `SecretRef` retain their constraints from [[spec/value-types#shared-types]]. [repo:src/core/ir/schema.ts:571-576,1271-1274,1319-1325]
 
 ## Trace verification records {#trace-verification-records}
 
-Every `TraceAssert` branch is strict and requires `type: "assert"`; it shares the same check-specific field bundle as a Plan assertion. [repo:src/core/ir/schema.ts:1342]
+Every `TraceAssert` branch is strict and requires `type: "assert"`; it shares the same check-specific field bundle as a Plan assertion. [repo:src/core/ir/schema.ts:1346]
 
 | variant | fields | required/optional | constraint | description | evidence |
 | --- | --- | --- | --- | --- | --- |
-| `text-visible` | `type`, `check`, `text` | all required | literals `assert`, `text-visible`; non-secret text | Visibility observation. | repo:src/core/ir/schema.ts:1343 |
-| `element-visible` | `type`, `check`, `element` | all required | literals `assert`, `element-visible`; strict locator | Element visibility observation. | repo:src/core/ir/schema.ts:1348 |
-| `text-equals` | `type`, `check`, `element`, `text` | all required | literals `assert`, `text-equals`; non-secret text | Exact text observation. | repo:src/core/ir/schema.ts:1353 |
-| `url-matches` | `type`, `check`, `pattern` | all required | literals `assert`, `url-matches`; non-secret text | URL observation. | repo:src/core/ir/schema.ts:1358 |
-| `element-count` | `type`, `check`, `element`, `count` | all required | literals `assert`, `element-count`; integer ≥ 0 | Count observation. | repo:src/core/ir/schema.ts:1363 |
+| `text-visible` | `type`, `check`, `text` | all required | literals `assert`, `text-visible`; non-secret text | Visibility observation. | repo:src/core/ir/schema.ts:1347 |
+| `element-visible` | `type`, `check`, `element` | all required | literals `assert`, `element-visible`; strict locator | Element visibility observation. | repo:src/core/ir/schema.ts:1352 |
+| `text-equals` | `type`, `check`, `element`, `text` | all required | literals `assert`, `text-equals`; non-secret text | Exact text observation. | repo:src/core/ir/schema.ts:1357 |
+| `url-matches` | `type`, `check`, `pattern` | all required | literals `assert`, `url-matches`; non-secret text | URL observation. | repo:src/core/ir/schema.ts:1362 |
+| `element-count` | `type`, `check`, `element`, `count` | all required | literals `assert`, `element-count`; integer ≥ 0 | Count observation. | repo:src/core/ir/schema.ts:1367 |
 
-`TraceEntry` is the outer `type` union of `TraceAction` and `TraceAssert`. [repo:src/core/ir/schema.ts:1384]
+`TraceEntry` is the outer `type` union of `TraceAction` and `TraceAssert`. [repo:src/core/ir/schema.ts:1388]
 
 ## Complete minimal document {#complete-minimal-document}
 
@@ -91,20 +91,20 @@ This illustrative `planDigest` refers to the complete Plan example in [[spec/pla
 
 ## Authority and binding {#authority-and-binding}
 
-A consumer MUST recompute the Plan digest and accept Grounding only when it equals `planDigest`. [repo:src/core/ir/digest.ts:153] [repo:src/core/ir/digest.ts:170]
+A consumer MUST recompute the Plan digest and accept Grounding only when it equals `planDigest`. [repo:src/core/ir/digest.ts:153] [repo:src/core/ir/digest.ts:172]
 
 ## Plan digest binding {#plan-digest}
 
-After successful replay of an existing trace, an implementation MUST leave that entry unchanged. It MUST write or overwrite an AI entry only after successful agentic execution with exact terminal success-criterion coverage. For a successful agentic execution ending in a snapshot or failed assertion, a cold path MUST write no entry. For a successful agentic execution ending in a snapshot or failed assertion, a fallback path MUST delete the stale entry that caused fallback. It MUST leave an existing entry untouched after agentic failure or abort. [repo:src/usecases/run.ts:2255-2266] [repo:src/usecases/run.ts:2565]
+After successful replay of an existing trace, an implementation MUST leave that entry unchanged. It MUST write or overwrite an AI entry only after successful agentic execution with exact terminal success-criterion coverage. For a successful agentic execution ending in a snapshot or failed assertion, a cold path MUST write no entry. For a successful agentic execution ending in a snapshot or failed assertion, a fallback path MUST delete the stale entry that caused fallback. It MUST leave an existing entry untouched after agentic failure or abort. [repo:src/usecases/run.ts:2388-2399] [repo:src/usecases/run.ts:2698]
 
 An element entry MUST be written or overwritten only when its binding reaches `confirmed`. A binding reaches `confirmed` through either of two triggers:
 
 - At least one step names the element step in its non-empty committed `confirms` list, and every such step passes in the same case with a valid confirmation basis. An `element-visible` assertion provides a valid basis only when exactly one candidate matches.
 - Every step in the case passes. This confirms all remaining click, press, fill, fill-secret, and capture bindings, including actions absent from `confirms` and actions with multiple `element-visible` matches.
 
-If the case fails or is interrupted before completion, an `acted`-only binding MUST NOT be persisted. File writes remain subject to the write-back gate. [repo:src/usecases/run.ts:3559-3582] [repo:src/usecases/run.ts:3490-3524] [repo:src/usecases/run.ts:4431-4437] [repo:src/usecases/run.ts:4526-4536]
+If the case fails or is interrupted before completion, an `acted`-only binding MUST NOT be persisted. File writes remain subject to the write-back gate. [repo:src/usecases/run.ts:3813-3836] [repo:src/usecases/run.ts:3744-3778] [repo:src/usecases/run.ts:4731-4737] [repo:src/usecases/run.ts:4826-4831]
 
-For every `TraceFillSecret`, `secretRef` MUST belong to the containing Plan AI step's committed `secrets[].ref` set. A violation is an integrity failure and MUST NOT fall back to agentic execution. [repo:src/usecases/run.ts:1158] [repo:src/usecases/run.ts:1356]
+For every `TraceFillSecret`, `secretRef` MUST belong to the containing Plan AI step's committed `secrets[].ref` set. A violation is an integrity failure and MUST NOT fall back to agentic execution. [repo:src/usecases/run.ts:1262] [repo:src/usecases/run.ts:1460]
 
 Grounding versions 2 and 3 are retired. `check` reports `stale-grounding` before schema validation under committed policy; uncommitted policy yields `fresh-without-grounding`. Without `--resolve`, `run` reports `GROUNDING_UNRESOLVED` with `recoverable-miss` when the plan digest matches and an element step needs grounding; a differing digest yields `missing`.
 

@@ -12,15 +12,15 @@ Member insertion order has no meaning because canonical JSON sorts object keys. 
 
 ## Plan digest {#plan-digest}
 
-`planDigest` MUST hash the PlanDocument excluding `generatorMeta`. [repo:src/core/ir/digest.ts:153-156] Grounding currentness is exact equality of its stored `planDigest` and the computed plan digest. [repo:src/core/ir/digest.ts:170-175]
+`planDigest` MUST hash the PlanDocument excluding `generatorMeta`. [repo:src/core/ir/digest.ts:153-156] Grounding currentness is exact equality of its stored `planDigest` and the computed plan digest. [repo:src/core/ir/digest.ts:172-177]
 
 To calculate `planDigest`, copy all Plan fields except `generatorMeta`, canonicalize the remaining object under [[spec/canonical-json#digest-form]], SHA-256 its UTF-8 bytes, and lowercase-hex encode the digest. [repo:src/core/ir/digest.ts:153-156] A changed normalized prompt, schema version, template fingerprint, producer bundle fingerprint, target name, or target definition makes the stored `inputsDigest` stale. [repo:src/core/ir/digest.ts:77,85,93,102,112]
 
 ## Freshness consequences {#freshness-consequences}
 
-A consumer MUST mark a plan `stale` when its stored `inputsDigest` differs from the current value. [repo:src/usecases/check.ts:461-465,535] The producer bundle fingerprint is an independent freshness input, so an implementation change can stale plans even when prompt and target data do not change. [repo:src/core/ir/digest.ts:95-102] A consumer MUST treat a plan/grounding pair as unbound when `planDigest` differs. [repo:src/core/ir/digest.ts:170-175]
+A consumer MUST mark a plan `stale` when its stored `inputsDigest` differs from the current value. [repo:src/usecases/check.ts:462-466,555] The producer bundle fingerprint is an independent freshness input, so an implementation change can stale plans even when prompt and target data do not change. [repo:src/core/ir/digest.ts:95-102] A consumer MUST treat a plan/grounding pair as unbound when `planDigest` differs. [repo:src/core/ir/digest.ts:172-177]
 
-This section is the canonical owner of `check` status derivation. Reference pages MUST only summarize it for their local purpose and link here. The following table is normative for `check` result values. `missing`, `invalid`, and `stale` below are grounding-inspection classifications, not report `status` values. [repo:src/usecases/check-grounding.ts:18] [repo:src/report/schema.ts:1111-1117]
+This section is the canonical owner of `check` status derivation. Reference pages MUST only summarize it for their local purpose and link here. The following table is normative for `check` result values. `missing`, `invalid`, and `stale` below are grounding-inspection classifications, not report `status` values. [repo:src/usecases/check-grounding.ts:18] [repo:src/report/schema.ts:1240-1248]
 
 | id | `check` status | derivation | result classification |
 | --- | --- | --- | --- |

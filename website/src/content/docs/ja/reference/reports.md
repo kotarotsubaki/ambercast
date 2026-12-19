@@ -11,7 +11,7 @@ description: ambercast の構造化 JSON レポートのエンベロープ、コ
 
 | フィールド | 型と規則 |
 | --- | --- |
-| `schemaVersion` | リテラル `3.11` |
+| `schemaVersion` | リテラル `3.13` |
 | `command` | `generate`、`run`、`check`、`heal`、`review` のいずれか |
 | `startedAt` | `YYYY-MM-DDTHH:mm:ssZ` 形式の UTC 文字列 |
 | `durationMs` | 非負の整数 |
@@ -56,9 +56,58 @@ ambercast は前提を計画（plan）に保存しない。鮮度が保たれた
 
 | ステータス | 必須フィールド | 任意フィールド | 禁止フィールド |
 | --- | --- | --- | --- |
-| `passed` / `failed` / `error` | `id`, `file`, `planFile`, `durationMs`, `steps`, `sessions`, `explanation` | `aiCalls` | — |
+| `passed` / `failed` / `error` | `id`, `file`, `planFile`, `durationMs`, `steps`, `sessions`, `explanation` | `aiCalls`, `replayReadiness`, `warnings` | — |
 | `listed` | `id`, `file` | — | `planFile`, `durationMs`, `steps`, `explanation`, `aiCalls` |
 | `skipped` | `id`, `file` | — | `planFile`, `durationMs`, `steps`, `explanation`, `aiCalls` |
+
+`run` は、有効で鮮度が保たれた計画を得たケースに `replayReadiness` を出す。`failed` と `error` のケースも対象である。計画を得る前に終了したケースと `heal` の行には出さない。
+
+`ready` は、AI なしの再生に必要な項目がグラウンディングファイルに揃っている状態である。画面が変わって項目が合わなくなる場合は、この判定の対象外である。対象は click、press、fill、fill-secret、capture、ai のステップで、対象がない計画は `ready` になる。
+
+| `status` | ほかのフィールド |
+| --- | --- |
+| `ready` | なし |
+| `not-ready` | `reason`: `grounding-missing`、`grounding-invalid`、`grounding-stale`、`grounding-unreadable` のいずれか |
+| `not-ready` | `reason: 'steps-unresolved'` と、計画の順に並ぶ空でない `steps` 配列 |
+
+`steps` の各項目は `{ id, reason }` である。`reason` は、項目がない `no-entry`、種類や意図が合わない `entry-mismatch`、AI ステップの記録が再生に必要な検証を含まない `trace-uncovered` のいずれかである。
+
+判定は、書き戻しの処理後にファイルを読み直した内容を使う。`not-ready` で、保存すべき変更を書き戻しの許可がないため保存しなかった場合だけ、`unsavedReason: 'write-back-not-allowed'` が付く。書込みの失敗ではこの項目を付けず、ケースのエラーで伝える。
+
+`replayReadiness` はスキーマ上任意である。この項目がない 3.11 以前のレポートも読める。準備状態によってケースの合否や終了コードは変わらない。
+
+### 操作前から成り立つ確認の警告 {#assertion-warnings}
+
+`run` の `warnings` は、操作前から成り立っていた確認を `{ kind: 'assert-held-before-actions', stepId }` で示す。`stepId` は、実行時にも pass した assert の ID である。この確認は、前の確認から今回の確認までに行った一連の操作の効果を確かめていない可能性がある。
+
+警告自体は合否や終了コードを変えず、pass した確認は pass のままである。確認の質を上げるには、操作後にだけ現れる文言など、操作の効果が現れて初めて成り立つ内容を書く。[プロンプトの作成例](/ambercast/ja/how-to/write-effective-prompts/#quote-new-text)も参照できる。
+
+判定の単位は、連続する assert のブロックである。区間は直前の確認ブロックの終わりから次の確認ブロックの終わりまでで、最初の区間はケースの先頭から始まる。capture は確認ブロックを区切るが、操作には数えない。
+
+操作として数えるのは click・press・fill・fill-secret・navigate と ai step である。区間に操作があれば、ambercast は最初の操作の前に、末尾の確認ブロックの assert を各1回だけ評価する。
+
+対象は text-visible・element-visible・text-equals・url-matches・element-count である。AI 内部の確認と、操作を含まない区間の確認は対象外である。
+
+観測は読み取りだけを行う。操作・AI 呼び出し・event・保存は変更せず、追加もしない。対象の session が未起動なら観測せず、観測のための起動は行わない。
+
+観測できなかった場合や、変数展開後の期待値が実行時と異なる場合は警告しない。
+
+`--resolve` の有無で判定は変わらない。heal 内の再生では観測せず、heal の行にこの警告は出ない。heal の `healed` 行が持つ `generator-assumption` の警告は別のものである。
+
+有効で最新の計画を得たケースには `warnings` があり、警告がなければ空配列になる。途中で failed・error になったケースにも、それまでに pass した確認の警告が計画順に残る。計画を得る前に終了したケースでは省略する。
+
+schema 上の `warnings` は optional である。`warnings` を持たない旧版の report も引き続き読める。人向けの出力では、ケースの行の下に警告を1件1行で表示し、再生準備の案内があればその前に置く。
+
+```text
+  warning: <stepId>: this assertion already held before the preceding actions ran, so it may not verify their effect
+```
+
+警告には次の限界がある。
+
+- 同じページへの再移動など、状態が変わらないことを確かめる有効な確認にも警告が出る。
+- 区間の最初の操作の前だけを調べる。区間の途中で初めて成り立った確認は、その後の操作の効果を見ていなくても警告しない。
+- 前の操作の描画が観測時に終わっていなければ、警告を見逃すことがある。
+- 観測に掛かる時間だけ後続の step の開始が遅れうる。時間とともに画面が変わるアプリでは、短時間だけ現れる対象への操作が失敗することもある。
 
 ## check の結果 {#check-results}
 
@@ -66,10 +115,13 @@ ambercast は前提を計画（plan）に保存しない。鮮度が保たれた
 
 | ステータス | 必須フィールド | 任意フィールド | 禁止フィールド |
 | --- | --- | --- | --- |
-| `fresh`, `stale`, `orphaned-plan`, `orphaned-grounding`, `missing-plan`, `missing-grounding`, `stale-grounding`, `invalid-grounding`, `fresh-without-grounding` | `id`, `file`, `planFile`, `reason` | `groundingFile`, `artifactFile` | — |
+| `fresh` | `id`, `file`, `planFile`, `reason` | `groundingFile`, `artifactFile`, `replayReadiness` | — |
+| `stale`, `orphaned-plan`, `orphaned-grounding`, `missing-plan`, `missing-grounding`, `stale-grounding`, `invalid-grounding`, `fresh-without-grounding` | `id`, `file`, `planFile`, `reason` | `groundingFile`, `artifactFile` | — |
 | `invalid-artifact-name` | `id`, `file`, `artifactFile`, `reason` | — | `planFile`, `groundingFile` |
 | `listed` | `id`, `file` | — | `planFile`, `reason`, `groundingFile`, `artifactFile` |
 | `skipped` | `id`, `file` | — | `planFile`, `reason`, `groundingFile`, `artifactFile` |
+
+`replayReadiness` が付くのは `fresh` の行だけである。値は `{ status: 'ready' }` か、`status: 'not-ready'`、`reason: 'steps-unresolved'`、`steps` を持つオブジェクトになる。`steps` の形は [run の結果](#run-results) と同じである。`check` は `unsavedReason` を出さない。`fresh-without-grounding` など、ほかのステータスの行には `replayReadiness` を出さない。
 
 ## heal の結果 {#heal-results}
 
@@ -114,7 +166,9 @@ Stage 3 が、論理的なシークレット名の集合が変わったことを
 | `review sufficient / insufficient` | `id`, `file`, `planFile`, `concerns[]` | — |
 | `review skipped` | `id`, `file`, `status: skipped` | — |
 
-ローカルでの検証を通ったあと、操作またはキャプチャーのステップは `binding: { provenance: "grounding" | "quoted-match" | "ai-proposed", confirmed: boolean, quoteWaitMs?: non-negative integer, aiProposalMs?: non-negative integer }` を持てる。`grounding` では、バインディングが以前の実行で確認済みの項目に由来するため、`confirmed` は常に `true` である。その項目を今回の実行で書いたという意味ではない。`quoted-match` と `ai-proposed` では、ケース終了時の値を示す。時間のフィールドは、その段階が実行されたときだけ現れる。それより前のバインディングの失敗は、代わりにケースのエラーとして報告する。
+ローカルでの検証を通ったあと、操作またはキャプチャーのステップは `binding: { provenance: "grounding" | "quoted-match" | "ai-proposed", confirmed: boolean, quoteWaitMs?: non-negative integer, aiProposalMs?: non-negative integer, ignoredNames?: FingerprintNameSlot[] }` を持てる。`grounding` では、バインディングが以前の実行で確認済みの項目に由来するため、`confirmed` は常に `true` である。その項目を今回の実行で書いたという意味ではない。`quoted-match` と `ai-proposed` では、ケース終了時の値を示す。時間のフィールドは、その段階が実行されたときだけ現れる。それより前のバインディングの失敗は、代わりにケースのエラーとして報告する。
+
+ケースの全ステップが合格すると、残りの操作とキャプチャーのバインディングも `confirmed` が `true` になる。書き戻しが許可されない場合や失敗した場合も、この値は `true` のままである。グラウンディングファイルの更新を保証する値ではない。
 
 実行された run の結果と完了した heal の結果は、計画の各ターゲットについて `sessions` の項目を持つ。各値は `{ surface: "web", executor: { kind: "playwright", browser: "chromium" }, state }` で、`state` は `not-opened`、`closed`、`close-failed` のいずれかである。`not-opened` は、そのターゲットの起動がセッションを返さなかったことを示す。最初のステップの前に実行が止まった場合も、これに当たる。クローズに失敗しても、ケースのステータスは変わらない。
 
@@ -150,7 +204,33 @@ Stage 3 が、論理的なシークレット名の集合が変わったことを
 | `UNEXPECTED_CRASH` | `{ cause: { name: "Error" \| "TypeError" \| "RangeError" \| "SyntaxError" \| "ReferenceError" \| "AbortError" \| "TimeoutError" } }` |
 | `FS_IO_ERROR` | `{ partiallyWritten: Array<"plan" \| "grounding"> }` ケースの範囲のみ。 |
 | `PROMPT_PATH_INVALID` | `{ path: non-whitespace string, reason: "outside-test-dir" \| "not-test-md" \| "no-name" }` |
-| `GROUNDING_UNRESOLVED` | `{ stepId: string, reason: "missing" \| "recoverable-miss" \| "no-candidate" \| "ambiguous" \| "proposal-rejected" \| "candidate-changed" }` 要素ステップでは、`missing` はグラウンディングの項目が存在しないことを、`recoverable-miss` は既存の項目が現在のページと合わないことを示す。 |
+| `GROUNDING_UNRESOLVED` | `{ stepId: string, reason: "missing" \| "recoverable-miss" \| "no-candidate" \| "ambiguous" \| "proposal-rejected" \| "candidate-changed", proposalOutcome?: "none" \| "ambiguous" \| "found", proposalRole?: string, proposalName?: string, proposalMatchCount?: non-negative integer, rejection?: "not-unique" \| "snapshot-invalid" \| "fingerprint-unavailable" \| "role-mismatch", difference?: "neighbor-names" \| "structure", changedNames?: FingerprintNameSlot[], verification?: "fingerprint-mismatch" \| "element-not-found" \| "ambiguous-match" \| "snapshot-invalid" \| "secret-contaminated" }` 要素ステップでは、`missing` はグラウンディングの項目が存在しないことを、`recoverable-miss` は既存の項目が現在のページと合わないことを示す。追加の任意項目は下表を参照する。 |
+
+`GROUNDING_UNRESOLVED` の追加診断は、初回の対象特定で失敗した場合だけに付く。この段階では、AI が要素を提案する場合と、AI を呼ばずに引用から候補が一意に決まる場合がある。
+
+| 任意項目 | 意味 |
+| --- | --- |
+| `proposalOutcome` | AI の応答の種類。`none` は候補なし、`ambiguous` は曖昧、`found` は提案ありを示す。 |
+| `proposalRole`、`proposalName` | AI が提案した要素の role と名前。AI の応答の値を使い、名前が空文字でも出力する。ambercast は秘匿値と run 変数の値を伏せる。 |
+| `proposalMatchCount` | 提案がページ上で一致した件数。0 を含む非負の整数である。 |
+| `rejection` | 提案を採らなかった理由。`not-unique` は一意に定まらない、`snapshot-invalid` は画面の取得が不正、`fingerprint-unavailable` は候補の指紋が取れない、`role-mismatch` は role が意図と合わないことを示す。 |
+| `verification` | 操作直前の再観測で対象が変わったときの結果。値はグラウンディングの取り直し理由と同じで、`fingerprint-mismatch`、`element-not-found`、`ambiguous-match`、`snapshot-invalid`、`secret-contaminated` のいずれかである。 |
+
+次の表の「提案の3項目」は `proposalOutcome: "found"`、`proposalRole`、`proposalName` を指す。
+
+| 止まった時点 | 追加する項目 |
+| --- | --- |
+| AI が候補なし・曖昧と答えた | `proposalOutcome` のみ。値は `none` または `ambiguous`。 |
+| AI の提案がページ上で一意に定まらない | 提案の3項目、`rejection: "not-unique"`、`proposalMatchCount`。 |
+| AI の提案を照合する際の画面の取得が不正 | 提案の3項目、`rejection: "snapshot-invalid"`。 |
+| 候補の指紋が取れない、または role が意図と合わない | `rejection: "fingerprint-unavailable"` または `rejection: "role-mismatch"`。AI が提案した候補なら提案の3項目も出力する。 |
+| 操作直前の再観測で対象が変わった | `verification`。AI が提案した候補なら提案の3項目も出力する。 |
+
+引用から一意に決まった候補には、提案の3項目は付かない。CLI の人向け出力とビューアーは、`stepId`、`reason` の後に `proposalOutcome`、`proposalRole`、`proposalName`、`proposalMatchCount`、`rejection`、`verification` の順で、存在する項目を表示する。
+
+この診断は失敗の原因を見分けるためのものである。初回の対象特定が実行ごとに揺れる問題そのものは解消しない。
+
+`reason` の語彙と終了コードは変わらない。回復可能な指紋の違いの案内は後述する。`missing` など、ほかの `GROUNDING_UNRESOLVED` の `details` も変わらない。
 
 `AI_RESPONSE_INVALID` の問題の `code` は、次のいずれかである。
 
@@ -210,16 +290,16 @@ Stage 3 が、論理的なシークレット名の集合が変わったことを
 現在のスキーマのバージョンに固定されるのは、書き込み側だけである。ビューアーは、3.x のレポートであれば寛容に読む。次の例は、コマンドごとのエンベロープを 1 つずつ示す。
 
 ```json
-{"schemaVersion":"3.11","command":"generate","startedAt":"2026-09-06T00:00:00Z","durationMs":120,"summary":{"total":1,"passed":1,"failed":0,"errored":0,"skipped":0},"results":[{"id":"checkout.test.md","file":"checkout.test.md","planFile":"checkout.ambercast.plan.json","status":"generated","dryRun":false,"ambiguities":[],"secrets":[{"name":"LOGIN_PASSWORD","stepId":"fill-password","envVar":"AMBERCAST_SECRET_LOGIN_PASSWORD","allowed":true,"selectionSource":"target-slug"}],"durationMs":120,"aiCalls":1}],"errors":[]}
+{"schemaVersion":"3.13","command":"generate","startedAt":"2026-09-06T00:00:00Z","durationMs":120,"summary":{"total":1,"passed":1,"failed":0,"errored":0,"skipped":0},"results":[{"id":"checkout.test.md","file":"checkout.test.md","planFile":"checkout.ambercast.plan.json","status":"generated","dryRun":false,"ambiguities":[],"secrets":[{"name":"LOGIN_PASSWORD","stepId":"fill-password","envVar":"AMBERCAST_SECRET_LOGIN_PASSWORD","allowed":true,"selectionSource":"target-slug"}],"durationMs":120,"aiCalls":1}],"errors":[]}
 ```
 ```json
-{"schemaVersion":"3.11","command":"run","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[],"reportPersistence":"not-attempted"}
+{"schemaVersion":"3.13","command":"run","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[],"reportPersistence":"not-attempted"}
 ```
 ```json
-{"schemaVersion":"3.11","command":"check","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
+{"schemaVersion":"3.13","command":"check","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
 ```
 ```json
-{"schemaVersion":"3.11","command":"heal","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
+{"schemaVersion":"3.13","command":"heal","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
 ```
 
 ## 永続化の互換アンカー {#report-persistence}
@@ -232,3 +312,60 @@ Stage 3 が、論理的なシークレット名の集合が変わったことを
 - [終了コード](/ambercast/ja/reference/exit-codes/#exit-code-table)
 - [ファイルレイアウト](/ambercast/ja/reference/file-layout/#run-artifacts)
 - [ambercast run](/ambercast/ja/reference/cli/run/#report-and-exits)
+
+## 隣の名前を除外した警告 {#neighbor-name-warnings}
+
+runとhealのstepの `binding.ignoredNames` は、実行をまたぐ照合から除外する全スロットを列挙する。保存済みエントリに一致した場合も、そのbindingに除外があれば毎回出る。除外がなければ項目を省く。
+
+runの `{ kind: 'neighbor-name-ignored', stepId, names, saved }` は、この実行で新たな除外を持つエントリが確定したことを示す。未確定のbindingや、除外を追加しなかった実行には出ない。警告は合否と終了コードを変えない。
+
+| 項目 | 意味 |
+| --- | --- |
+| `stepId` | 確定したエントリの除外が増えたステップ。 |
+| `names` | 取り直し時点の保存済み一覧になかった新しいスロットだけを示す。空と重複を認めず、`parent`、`siblingBefore`、`siblingAfter` の固定順とする。 |
+| `saved` | 実行終了時の書き戻しでグラウンディングを書いたかを示す。許可、秘匿値の検査、直列化の検査、書き込みの失敗で保存できなければfalseになる。 |
+
+書き込みの失敗でケースがerrorになっても警告は残る。既存の警告の後に、新しい警告を計画のステップ順で並べる。人向けの出力も同じ順である。
+
+```text
+  warning: <stepId>: the text next to this element differed from the stored grounding (<slots>); it is no longer compared for this step
+```
+
+`saved` がfalseなら、同じ行の末尾に `; this was not saved, so the next replay stops here again` を加える。
+
+`<slots>` は次の表示を固定順で `, ` でつなぐ。
+
+| スロット | 表示 |
+| --- | --- |
+| `parent` | `its container` |
+| `siblingBefore` | `the element before it` |
+| `siblingAfter` | `the element after it` |
+
+人向けの出力は `binding.ignoredNames` を別途表示しない。保存済みの3.12以前のレポートは、新項目を補わずに読める。新しい出力と公開スキーマは3.13だけを受け入れる。
+
+## 回復可能な指紋の違い {#recoverable-differences}
+
+`reason: 'recoverable-miss'` の `GROUNDING_UNRESOLVED` は、保存済みエントリの照合が失敗したとき `verification` を含む。指紋の不一致で違いの種類が分かる場合は、次の項目を加える。
+
+| 項目 | 値と条件 |
+| --- | --- |
+| `difference` | `neighbor-names` または `structure`。種類が不明なら省く。 |
+| `changedNames` | `neighbor-names` のときだけ、除外していない変化したスロットを示す。空と重複を認めず、`parent`、`siblingBefore`、`siblingAfter` の固定順とする。 |
+
+該当しない項目はnullにせず省く。`candidate-changed` には追加しない。項目には分類とスロットの識別子だけを入れ、画面の文字列は含めない。
+
+`neighbor-names` のmessageとhint、および `structure` のmessageは、順に次のとおりである。
+
+```text
+The element was found, but the text next to it differs from the stored grounding.
+```
+
+```text
+If that text changes on every run, such as a date or a counter, run `ambercast run --resolve` again; ambercast then stops comparing it for this step. If it should not have changed, check that the page shows the record you expect.
+```
+
+```text
+The element was found, but the elements around it differ from the stored grounding.
+```
+
+`structure` のhintは変わらない。種類が不明な場合と、ほかの照合結果のmessageとhintも変わらない。

@@ -32,6 +32,10 @@ heal 最多分三个阶段修复：
 
 第三阶段会解析 AI 执行器并调用生成，因此可能调用真实的提供商。
 
+在修复回放中，heal 解析没有引文的意图所对应的元素时，会向提供商追加一条指令：可见标签可能已被改名。提供商随后可以提议满足该意图的那一个元素，即使它的名称已不同。
+
+对带引文的意图，heal 不会追加这条指令，`run --resolve` 也从不追加。被提议的元素只有在获得授权后才会保存。
+
 heal 从不做新的机密同意决定。第二阶段的候选如果含有无效的机密名、违反允许列表或与环境变量冲突，heal 以 `secret-name-invalid` 拒绝它。第三阶段的候选如果改变了完整的逻辑机密名集合，heal 以 `stage3Rejection.reason: "secret-set-changed"` 拒绝它。这种拒绝不会写入任何执行计划或定位缓存更新。
 
 CLI 面向人的输出随后会打印 `hint: ` 和下面的提示，其中的 `<file>` 会被替换成实际的 prompt 路径。`--json` 输出包含 `stage3Rejection`，不含提示。
@@ -54,6 +58,8 @@ CLI 面向人的输出随后会打印 `hint: ` 和下面的提示，其中的 `<
 ## 前置条件与写入 {#preconditions}
 
 除 `--list` 外，加载某个 prompt 的执行计划之后，该执行计划引用的每个目标都必须设置 `healReplayIsolation: "idempotent"`，否则 heal 会让这个 prompt 以 `CONFIG_INVALID` 失败，退出码为 `2`。`healReplayIsolation` 的默认值是 `stateful`。执行计划没有引用的其他目标不会阻止 heal。
+
+第三阶段只在原执行计划引用的目标范围内重新生成执行计划。使用其他已配置目标的候选属于无效的 AI 响应，错误码为 `AI_RESPONSE_INVALID`；但如果原执行计划引用了多个目标，且响应同时报告了非空的 `ambiguities`，则结果为 `PROMPT_AMBIGUOUS`。heal 不会回放该候选。
 
 heal 会缓冲执行计划和定位缓存的写入，直到获得授权后才结算。不过每次测量仍可能通过 `runsDir` 内的存储写入尝试证据，这可能发生在授权之前，也可能发生在 `--dry-run` 期间。
 

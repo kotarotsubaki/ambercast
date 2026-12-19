@@ -19,7 +19,7 @@ import {
   MEMOS_IMAGE, MEMOS_VERSION, HOST, PORT, ADMIN_USERNAME, TIMEOUTS, HarnessError, TerminationUnconfirmedError,
   createExec, createDockerRunner, assertPortFree, createRunRoot, redact, buildChildEnv,
   generateAdminPassword, waitReady, bootstrapAdmin, secretEnvName, buildProjectPackageJson,
-  summarizeAiCalls, createTeardown, reapStale, runProcess, unconfirmedSteps,
+  summarizeAiCalls, createTeardown, reapStale, runProcess,
   signInAdmin, getGeneralSetting, patchAdditionalScript, HEAL_LABEL_SCRIPT,
 } from './lib/memos-harness.mjs';
 
@@ -43,9 +43,9 @@ const CONFIG = 'ambercast.config.json';
  */
 export const CASES = Object.freeze([
   { id: 'memos-sign-in-create-memo', target: 'memos' },
-  { id: 'memos-edit-memo', target: 'memos', knownIssue: 632 },
+  { id: 'memos-edit-memo', target: 'memos' },
   { id: 'memos-delete-memo', target: 'memos' },
-  { id: 'memos-search-memos', target: 'memos', knownIssue: 632 },
+  { id: 'memos-search-memos', target: 'memos' },
   { id: 'memos-tag-filter', target: 'memos' },
   { id: 'memos-settings-dialog', target: 'memos-readonly' },
   { id: 'memos-ja-locale', target: 'memos-ja' },
@@ -56,7 +56,7 @@ const HEAL_CASE = 'memos-settings-dialog';
  * handwritten guess. An undefined identity stops the heal check with an explicit
  * error before H3 can accept an unrelated grounding failure.
  */
-export const HEAL_STEP_ID = undefined;
+export const HEAL_STEP_ID = 'go-settings';
 const prompt = id => `tests/ambercast/${id}.test.md`;
 const plan = id => `tests/ambercast/${id}.ambercast.plan.json`;
 const grounding = id => `tests/ambercast/${id}.ambercast.grounding.json`;
@@ -106,41 +106,14 @@ function assertReadOnlyHealPlan(plan, secretName) {
 }
 
 /**
- * Rejects regenerated plans with uncovered operations before resolve spends AI
- * calls: a plan whose operations no assertion confirms can never persist its
- * bindings, and that is knowable from the plan files alone. The plan files, not
- * generate's warnings, are the evidence, so the check does not depend on how
- * generate's output is displayed. The caller runs it as one unannounced fixture
- * step after generation and before any password or container exists, so a failure
- * leaves fixtures untouched and costs no AI call. The full message reaches stderr
- * through the existing failure handler, so no extra diagnostic is written here.
- * @param projectDir - Isolated generated project's root directory.
- * @param caseIds - Regeneration case ids to inspect in CASES order.
- * @throws {Error} For an uninspectable plan or any uncovered operation.
- */
-function assertCoverage(projectDir, caseIds) {
-  const uncovered = [];
-  for (const id of caseIds) {
-    let steps;
-    try {
-      steps = unconfirmedSteps(JSON.parse(fs.readFileSync(join(projectDir, plan(id)), 'utf8')));
-    } catch (error) {
-      throw new Error(`cannot inspect plan ${id}: ${error instanceof Error ? error.message : String(error)}`);
-    }
-    if (steps.length) uncovered.push(`${id}=${steps.join(',')}`);
-  }
-  if (uncovered.length) throw new Error(`unconfirmed steps: ${uncovered.join('; ')}`);
-}
-
-/**
- * Rejects bindings that resolve has not confirmed. Plan coverage is only a
- * necessary condition and a successful resolve exit does not imply promotion, so
- * this reads the saved resolve report before the container is reset, keeping an
- * unpromoted binding from reaching the zero-AI replay or publication. The report
- * shape is verified here because no other stage guarantees it; only a strictly
+ * Checks the saved resolve report for bindings whose `binding.confirmed` is
+ * false before the container is reset, protecting zero-AI replay and publication.
+ * A passing resolve normally confirms these bindings at completion; this
+ * postcondition check catches unconfirmed bindings from cases that did not finish.
+ * The report shape is verified here because no other stage guarantees it; only a strictly
  * false `binding.confirmed` counts, so steps without bindings are ignored.
- * The caller invokes it inside the unannounced resolve step; as with the
- * coverage check, the failure handler already prints the full message.
+ * The caller invokes it inside the unannounced resolve step, whose failure
+ * handler already prints the full message.
  * @param report - Parsed resolve report whose shape must be inspected here.
  * @param prompts - Exact prompt paths passed to resolve for row.file matching.
  * @throws {Error} For invalid report shape or any unconfirmed binding.
@@ -253,10 +226,23 @@ export function parseArgs(argv) {
  *
  * A one-case regeneration publishes only the target's plan and grounding. The
  * unmarked earlier cases are replayed in the same resolve run as context, so the
- * target is resolved on the page state the whole-set replay will present, and must
- * come through AI-free and byte-identical or nothing is published. A run that fails
+ * target is resolved on the page state shared with whole-set replay. Publication
+ * requires AI-free, byte-identical context. A run that fails
  * after generating keeps the candidate plan outside the run root so resolve can be
- * retried with `--plan` without paying for another generation.
+ * retried with `--plan` without paying for another generation. Confirmed successful
+ * generation establishes that candidate even if interruption is observed immediately
+ * afterward. A supplied plan remains retry advice on early failure unless reading
+ * or copying that plan fails; complete publication makes candidate advice obsolete.
+ *
+ * Regenerating the whole set or the heal case alone requires checking the heal
+ * plan's read-only settings-entry contract before publication. An unset step id
+ * permits publication. The setup notice appears only if that check finds the id
+ * unset and every file is published, even when interruption or teardown later
+ * fails. Later-case and knownIssue notices belong only to one-case runs.
+ *
+ * A target without stored grounding first acquires a strict entry. One additional
+ * resolve compares it with a fresh observation when replay finds changed neighbor
+ * names. The single retry bounds AI spending and prevents hiding instability.
  *
  * Fixture copying and retention of the original heal plan/cache share one lock,
  * making the retained bytes the restoration authority even if fixtures change
@@ -304,6 +290,7 @@ export async function main(argv, platform = process.platform, deps = createDeps(
   let currentStage = 'preflight', signalStage, sigExit = null, publishing = false, publishAttempted = false;
   let root, password, secretName, manifest, manifestPath, failure, containerRegistered = false;
   let aiCalls = 'n/a';
+  let reresolved = false, dataResetCount = 0;
   let token, snapshot, originalHealFiles, restoreNeeded = false, restoreAttempted = false, restoreFailed;
   const tokens = new Set();
   let healAiCalls = 0;
@@ -326,9 +313,19 @@ export async function main(argv, platform = process.platform, deps = createDeps(
   const PUBLISH_FILES = only ? [plan(only.id), grounding(only.id)]
     : [CONFIG, ...selected.map(c => plan(c.id)), ...selected.map(c => grounding(c.id))];
   const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
-  // Fixture bytes as copied: the baseline for "the context did not change" and "the fixture did not move under us".
+  // Hash the destination immediately after each copy so the baseline describes
+  // the inputs this run actually received. Re-reading the source could bless a
+  // concurrent fixture edit that the run never consumed. Only one-case runs need
+  // this baseline; a supplied candidate plan is not a committed fixture input.
   const copiedHashes = new Map();
-  let generated = false, planInUse = false, candidatePath, settingsEntryId;
+  // Check readability before preflight can fail so retry advice never points at
+  // an unusable supplied plan. Keep this state separate from diagnostic wording
+  // and leave failure reporting to the existing checks to preserve their order.
+  // Later failed reads or copies suppress advice, and publication supersedes it.
+  let generated = false, adviseSuppliedPlan = false, candidatePath, settingsEntryId;
+  if (options.plan) {
+    try { fs.readFileSync(resolve(process.cwd(), options.plan)); adviseSuppliedPlan = true; } catch {}
+  }
   const published = [];
   const unconfirmed = new Map(); // pgid -> { stage } for first-stage evidence
   /**
@@ -487,11 +484,16 @@ export async function main(argv, platform = process.platform, deps = createDeps(
       interrupted();
       return value;
     }]));
+  // The optional synchronous onSettled callback is non-throwing. It records a
+  // confirmed result before interruption can hide successful generation;
+  // unconfirmed termination rejects first so a live child cannot establish
+  // a retainable candidate. The callback belongs to this wrapper, not runProcess.
   async function child(command, args, cwd, timeoutMs, secrets = {}, extra = {}) {
+    const { onSettled, ...spawnOptions } = extra;
     const result = await deps.runProcess(command, args, {
-      cwd, env: buildChildEnv(process.env, secrets), timeoutMs, signal: abort.signal, ...extra,
+      cwd, env: buildChildEnv(process.env, secrets), timeoutMs, signal: abort.signal, ...spawnOptions,
     });
-    if (extra.stdio !== 'generate' && extra.stdio !== 'resolve') {
+    if (spawnOptions.stdio !== 'generate' && spawnOptions.stdio !== 'resolve') {
       if (result.stdout) err(result.stdout);
       if (result.stderr) err(result.stderr);
     }
@@ -502,6 +504,7 @@ export async function main(argv, platform = process.platform, deps = createDeps(
       noteUnconfirmed(error);
       throw error;
     }
+    onSettled?.(result);
     interrupted();
     return result;
   }
@@ -594,11 +597,14 @@ export async function main(argv, platform = process.platform, deps = createDeps(
     }
   }
   /**
-   * Gate for the heal case of a one-case regeneration, before its plan is published.
+   * Checks the heal plan before publishing a regenerated whole set or heal case.
    * @throws {Error} For a plan that is not read-only, a settings entry that is not exactly
-   * one unquoted click, or a defined HEAL_STEP_ID that names another step.
-   * @returns The detected settings-entry step id when HEAL_STEP_ID is still undefined
+   * one unquoted click, or a step id in effect that names another step.
+   * @returns The detected settings-entry step id when no step id is in effect
    * (so the caller can tell the maintainer which id to set), otherwise undefined.
+   * @remarks Regenerating another case alone does not require this check.
+   * An unset id permits publication; the setup notice appears only when this check
+   * finds the id unset and every file is published.
    */
   function assertHealPlan() {
     const healPlan = JSON.parse(fs.readFileSync(join(root.projectDir, plan(HEAL_CASE)), 'utf8'));
@@ -656,14 +662,23 @@ export async function main(argv, platform = process.platform, deps = createDeps(
         }
         for (const file of copyFiles) {
           if (!fs.existsSync(join(fixture, file))) {
+            // Missing replay artifacts need one-case regeneration, not a new
+            // whole set. Recommend the first unmarked case missing either artifact
+            // across the fixture, since an earlier prerequisite may be outside
+            // this selection. Keep the reported file tied to copy order and retain
+            // the separate recovery advice for source files and context artifacts.
             const owner = context.find(c => file === plan(c.id) || file === grounding(c.id));
+            const missingCase = CASES.find(c => !isMarked(c) && [plan(c.id), grounding(c.id)].some(f => !fs.existsSync(join(fixture, f))));
             throw new Error(`missing fixture ${file}; ${file === CONFIG || allPrompts.includes(file)
               ? 'git checkout -- test/verification/memos/fixture'
-              : owner ? `regenerate earlier cases first: ${REGENERATE_ONE(owner.id)}` : REGENERATE}`);
+              : owner ? `regenerate earlier cases first: ${REGENERATE_ONE(owner.id)}` : `${REGENERATE_ONE(missingCase.id)} (real AI provider, local only)`}`);
           }
         }
         if (options.plan) {
-          try { fs.readFileSync(resolve(process.cwd(), options.plan)); } catch { throw new Error(`cannot read --plan ${options.plan}`); }
+          try { fs.readFileSync(resolve(process.cwd(), options.plan)); } catch {
+            adviseSuppliedPlan = false;
+            throw new Error(`cannot read --plan ${options.plan}`);
+          }
         }
       }, false);
       await step('preflight', () => reapStale({ runner: staleRunner, tmpRoot: deps.tmpRoot, lockPath }), false);
@@ -718,13 +733,17 @@ export async function main(argv, platform = process.platform, deps = createDeps(
             const destination = join(root.projectDir, file);
             fs.mkdirSync(dirname(destination), { recursive: true });
             fs.copyFileSync(join(fixture, file), destination);
-            if (only) copiedHashes.set(file, sha256(fs.readFileSync(join(fixture, file))));
+            if (only) copiedHashes.set(file, sha256(fs.readFileSync(destination)));
           }
           if (options.plan) {
-            planInUse = true;
-            const destination = join(root.projectDir, plan(only.id));
-            fs.mkdirSync(dirname(destination), { recursive: true });
-            fs.copyFileSync(resolve(process.cwd(), options.plan), destination);
+            try {
+              const destination = join(root.projectDir, plan(only.id));
+              fs.mkdirSync(dirname(destination), { recursive: true });
+              fs.copyFileSync(resolve(process.cwd(), options.plan), destination);
+            } catch {
+              adviseSuppliedPlan = false;
+              throw new Error(`cannot read --plan ${options.plan}`);
+            }
           }
           assertCaseTable(JSON.parse(fs.readFileSync(join(root.projectDir, CONFIG), 'utf8')));
           if (options.healCheck) originalHealFiles = [plan(HEAL_CASE), grounding(HEAL_CASE)].map(file => fs.readFileSync(join(root.projectDir, file)));
@@ -765,17 +784,18 @@ export async function main(argv, platform = process.platform, deps = createDeps(
           const result = await child(ambercast(), ['generate', '--target', target, ...targetPrompts, ...(options.ai ? ['--ai', options.ai] : [])],
             root.projectDir, TIMEOUTS.generate * targetPrompts.length, {}, {
               stdio: 'generate', onStderrChunk: chunk => err(chunk),
+              // The retention flag records confirmed one-case generation so an
+              // immediate interrupt still preserves paid-for work. Whole-set
+              // generation has no candidate recovery artifact.
+              onSettled: r => { if (r.status === 0 && !r.signal) generated = only !== undefined; },
             });
           requireSuccess(result);
-          // Only the one-case candidate-plan save reads this flag; whole-set runs keep no candidate.
-          generated = only !== undefined;
         });
         if (readConsent() !== secretName) throw new Error('secrets.allow must retain the committed consent name');
         if (only) await step('fixture', async () => {
           // Generate may rewrite the config to settle the consent name. A one-case run
           // never publishes the config, so a changed config would be silently dropped.
           if (sha256(fs.readFileSync(join(root.projectDir, CONFIG))) !== copiedHashes.get(CONFIG)) throw new Error('config changed by generate');
-          assertCoverage(root.projectDir, [only.id]);
           // --plan can carry in a plan generated for another case; every step and the declaration must name the case's target.
           const targets = JSON.parse(fs.readFileSync(join(root.projectDir, plan(only.id)), 'utf8'));
           const names = new Set([...Object.keys(targets.targets ?? {}), ...(targets.steps ?? []).map(step => step.target)]);
@@ -789,25 +809,34 @@ export async function main(argv, platform = process.platform, deps = createDeps(
             if (status !== 'missing-grounding') throw new Error(`--plan does not match the prompt: ${status ?? exitReason(result)}`);
           }
         }, false);
-        else await step('fixture', () => assertCoverage(root.projectDir, selected.map(c => c.id)), false);
       }
       password = generateAdminPassword(deps.randomBytes);
       await startInstance();
-      if (options.regenerate) {
+      async function resolveBindings(retry = false) {
+        // Both attempts enforce the same postconditions so a retry cannot silently
+        // repair context fixtures that this one-case regeneration cannot publish.
         await step('replay', async () => {
+          if (retry) {
+            err(`verify-memos: re-resolving ${only.id}: the text next to an element differed from the stored grounding\n`);
+            reresolved = true;
+          }
           const result = await child(ambercast(), ['run', '--resolve', '--update-cache', '--json', ...allPrompts,
             ...(options.ai ? ['--ai', options.ai] : [])], root.projectDir, TIMEOUTS.resolve * selected.length, secrets(), {
               stdio: 'resolve', password, onStderrChunk: chunk => err(chunk),
             });
           let resolved;
           try { resolved = JSON.parse(result.stdout); } catch { resolved = undefined; }
-          // A failed resolve still leaves its report: the step that failed is the evidence for the retry.
-          if (only && resolved !== undefined) fs.writeFileSync(join(root.runRoot, 'resolve-report.json'), result.stdout);
+          // Preserve the latest diagnostic evidence even when resolve fails or emits invalid JSON.
+          if (only) fs.writeFileSync(join(root.runRoot, 'resolve-report.json'), result.stdout);
           requireSuccess(result);
           if (resolved === undefined) throw new Error('non-json stdout');
           if (!only) fs.writeFileSync(join(root.runRoot, 'resolve-report.json'), result.stdout);
           assertResolvedBindings(resolved, allPrompts);
           if (only) assertContextUntouched(resolved);
+        }, false);
+      }
+      async function resetInstance() {
+        await step('replay', async () => {
           await deps.runner.removeContainer(root.containerName, dockerOptions());
           interrupted();
           // Deleting and immediately re-mounting the same host bind-mount
@@ -816,7 +845,11 @@ export async function main(argv, platform = process.platform, deps = createDeps(
           // a fresh path instead. Exclusive creation (no {recursive: true})
           // fails instead of silently reusing a leftover data-reset/ left by
           // an earlier, aborted reset.
-          const resetDataDir = join(root.runRoot, 'data-reset');
+          // This reset procedure also separates the failed replay from the
+          // additional resolve, and that resolve from its AI-free replay. Each
+          // reset needs a new directory name and exclusive creation; reusing a
+          // name would defeat both the filesystem isolation and stale-data guard.
+          const resetDataDir = join(root.runRoot, dataResetCount++ === 0 ? 'data-reset' : `data-reset-${dataResetCount}`);
           fs.mkdirSync(resetDataDir);
           fs.rmSync(root.dataDir, { recursive: true, force: true });
           root.dataDir = resetDataDir;
@@ -824,7 +857,13 @@ export async function main(argv, platform = process.platform, deps = createDeps(
         }, false);
         await startInstance();
       }
-      await step('replay', async () => {
+      if (options.regenerate) {
+        await resolveBindings();
+        await resetInstance();
+      }
+      for (;;) {
+        let retry = false;
+        await step('replay', async () => {
         const result = await child(ambercast(), ['run', '--json', '--no-color', ...allPrompts], root.projectDir, TIMEOUTS.replay * selected.length, secrets());
         if (result.status === null) throw new Error(exitReason(result));
         let report;
@@ -834,6 +873,19 @@ export async function main(argv, platform = process.platform, deps = createDeps(
         }
         try { aiCalls = summarizeAiCalls(report); } catch { aiCalls = 'unknown'; }
         fs.writeFileSync(join(root.runRoot, 'report.json'), result.stdout);
+        // Report identities associate errors with results; fixture names only select
+        // the target row. Healthy context and no run error distinguish a second
+        // observation from broken prerequisites. Resolve spending never replaces
+        // the last AI-free replay's acceptance count.
+        const target = only && Array.isArray(report?.results) ? report.results.find(row => row?.file === prompt(only.id)) : undefined;
+        if (options.regenerate && only && !reresolved && target && target.status !== 'passed'
+          && context.every(c => report.results.find(row => row?.file === prompt(c.id))?.status === 'passed')
+          && Array.isArray(report.errors) && !report.errors.some(error => error?.scope === 'run')
+          && report.errors.some(error => error?.scope === 'case' && error.caseId === target.id
+            && error.code === 'GROUNDING_UNRESOLVED' && error.details?.difference === 'neighbor-names')) {
+          retry = true;
+          return;
+        }
         if (result.status !== 0) {
           const first = Array.isArray(report?.errors) ? report.errors[0] : undefined;
           const row = Array.isArray(report?.results) ? report.results.find(row => row?.status !== 'passed') : undefined;
@@ -850,12 +902,16 @@ export async function main(argv, platform = process.platform, deps = createDeps(
           }
           throw new Error(reason);
         }
-      });
+        });
+        if (!retry) break;
+        await resetInstance();
+        await resolveBindings(true);
+        await resetInstance();
+      }
       await step('judge', () => judge('full'));
       if (options.healCheck) await step('heal', healCheck);
       if (options.regenerate) {
-        if (!only) await step('fixture', () => assertReadOnlyHealPlan(JSON.parse(fs.readFileSync(join(root.projectDir, plan(HEAL_CASE)), 'utf8')), secretName), false);
-        else if (only.id === HEAL_CASE) await step('fixture', () => { settingsEntryId = assertHealPlan(); }, false);
+        if (!only || only.id === HEAL_CASE) await step('fixture', () => { settingsEntryId = assertHealPlan(); }, false);
         publishAttempted = true;
         await step('fixture', () => withLock(() => {
           // Only the target's two files are written, so everything the run depended on must be exactly what it copied.
@@ -940,9 +996,19 @@ export async function main(argv, platform = process.platform, deps = createDeps(
   finally {
     for (const [name, handler] of Object.entries(handlers)) signals.off(name, handler);
   }
-  /** One-case publication leaves later cases unverified and may leave a stale knownIssue mark behind. */
+  /**
+   * Reports the detected settings-entry id after complete publication when setup is needed.
+   * @remarks Complete publication makes the id actionable even when interruption
+   * or teardown fails; partial publication provides no setup advice.
+   */
+  function settingsEntryNotice() {
+    if (settingsEntryId && published.length === PUBLISH_FILES.length) err(`verify-memos: settings-entry step id: ${settingsEntryId}; set HEAL_STEP_ID\n`);
+  }
+  /**
+   * Reports unverified later cases and a remaining knownIssue mark after complete
+   * one-case publication.
+   */
   function publishedNotices() {
-    if (settingsEntryId) err(`verify-memos: settings-entry step id: ${settingsEntryId}; set HEAL_STEP_ID\n`);
     err('verify-memos: later cases were not replayed; run npm run verify:memos to verify the whole set\n');
     if (isMarked(only)) err(`verify-memos: ${only.id} is marked knownIssue #${only.knownIssue}; remove the mark in the same change\n`);
   }
@@ -984,6 +1050,11 @@ export async function main(argv, platform = process.platform, deps = createDeps(
     }
   }
   if (failure) {
+    // Once the additional resolve launches, every final outcome carries exactly
+    // one reresolved=<case id>. On FAIL it follows aiCalls immediately, so even a
+    // failed resolve exposes the attempted retry without counting its AI calls
+    // as replay calls. Failure retention still preserves only the candidate plan
+    // outside the run root; the retry does not add persistent failure artifacts.
     const reasonBody = message(failure);
     const tail = (failure.publishedFiles ? `; published files: ${failure.publishedFiles.length} of ${PUBLISH_FILES.length}` : '')
       + (published.length ? `; fixture updated: ${published.length} of ${PUBLISH_FILES.length}` : '')
@@ -991,20 +1062,24 @@ export async function main(argv, platform = process.platform, deps = createDeps(
       + (restoreFailed && options.keep ? '; --keep not honored: restore failed' : '');
     const reason = formatReason(reasonBody, tail);
     if (publishAttempted) err(`verify-memos: published files: ${published.join(', ') || 'none'}\n`);
+    settingsEntryNotice();
     if (fullyPublished) publishedNotices();
-    const candidate = fullyPublished ? undefined : candidatePath ?? (planInUse ? resolve(process.cwd(), options.plan) : undefined);
+    const candidate = fullyPublished ? undefined : candidatePath ?? (adviseSuppliedPlan ? resolve(process.cwd(), options.plan) : undefined);
     if (candidate) err(`verify-memos: candidate plan: ${candidate}; retry resolve with --regenerate --case ${only.id} --plan ${candidate}\n`);
     if (options.clean) err(`verify-memos: FAIL stage=${failure.stage} reason=${reason} aiCalls=${aiCalls}\n`);
-    else out(`verify-memos: FAIL stage=${failure.stage} reason=${reason} aiCalls=${aiCalls}\n`);
+    else out(`verify-memos: FAIL stage=${failure.stage} reason=${reason} aiCalls=${aiCalls}${reresolved ? ` reresolved=${only.id}` : ''}\n`);
     return sigExit ?? 1;
   }
   if (publishAttempted) err(`verify-memos: published files: ${published.join(', ') || 'none'}\n`);
+  settingsEntryNotice();
   if (fullyPublished) publishedNotices();
   // A pass that covers fewer cases than the default selection must not read as a
   // whole-set pass, and marked cases are named every time because they are never
-  // verified. Order is fixed: cases, known, regenerated, heal tail.
+  // verified. Order is fixed: cases, known, regenerated, reresolved, heal tail.
+  // On PASS-PARTIAL, the retry marker follows regenerated immediately and appears
+  // only when the additional resolve launched, regardless of its later outcome.
   const partial = only !== undefined || selected.length !== CASES.length - marked.length;
-  const tail = `${partial && !only ? ` cases=${selected.map(c => c.id).join(',')}` : ''}${marked.length ? ` known=${marked.map(c => `${c.id}#${c.knownIssue}`).join(',')}` : ''}${only ? ` regenerated=${only.id}` : ''}`;
+  const tail = `${partial && !only ? ` cases=${selected.map(c => c.id).join(',')}` : ''}${marked.length ? ` known=${marked.map(c => `${c.id}#${c.knownIssue}`).join(',')}` : ''}${only ? ` regenerated=${only.id}` : ''}${reresolved ? ` reresolved=${only.id}` : ''}`;
   if (!options.clean) out(`verify-memos: ${partial ? 'PASS-PARTIAL' : 'PASS'} aiCalls=${aiCalls} ${options.published ? `package=ambercast@${options.published}` : `sha=${manifest.sha.slice(0, 12)}${manifest.dirty ? '-dirty' : ''}`} memos=${MEMOS_VERSION}${tail}${options.healCheck ? ` heal=healed healAiCalls=${healAiCalls}` : ''}\n`);
   return 0;
 }

@@ -33,6 +33,8 @@ description: ambercast run コマンドのフラグ、再生パス、明示的�
 | グラウンディングミス、`--resolve` なし | なし | `grounding-unresolved`（終了コード 4）としてフェイルクローズ |
 | グラウンディングミス、`--resolve` あり | リゾルバー（`--ai` によるオーバーライド） | ライブ AI 解決および書き戻しの可能性 |
 
+保存済みの要素のエントリがミスになるのは、ステップの締め切りまで一致しなかったときだけである。待ち方と限界は、[ページの切り替わりを待つ](/ambercast/ja/explanation/replay-and-grounding/#stored-entry-wait)で説明する。
+
 ランタイムは、設定の読み込みやファイル I/O を行う前に `--stale=regenerate` を拒否する。ブラウザ・環境変数に基づくシークレット・設定・`--resolve` が使用できるプロバイダー解決機構は、この拒否判定の後に構成される。シークレット値は、許可されたブラウザシンクでのみ `AMBERCAST_SECRET_<NAME>` から解決される。`run` は生成の同意を要求しない。
 
 ## AI呼び出し {#ai-calls}
@@ -55,4 +57,28 @@ description: ambercast run コマンドのフラグ、再生パス、明示的�
 
 実行結果ステータスは `passed`・`failed`・`error`・`listed`・`skipped` のいずれかであり、プロセス終了コードの値と優先順位は [終了コード](/ambercast/ja/reference/exit-codes/#aggregation-priority) が定める。
 
+ケースが `passed` で `replayReadiness.status` が `not-ready` の場合、人向けの出力は結果の下に次の 1 行を表示する。
+
+```text
+  replay: not ready (run "ambercast run --resolve --update-cache <file>")
+```
+
+書き戻しの許可がなく変更を保存しなかった場合は、代わりに次の行を表示する。
+
+```text
+  replay: not ready (the grounding was not saved; rerun with --update-cache)
+```
+
+`<file>` は対象のプロンプトのパスである。`failed` と `error` のケースにはこの行を表示しない。JSON では、計画を得た後の失敗したケースにも任意の `replayReadiness` が付く。準備状態は終了コードを変えない。[レポート](/ambercast/ja/reference/reports/#run-results) が値と判定の範囲を定義する。
+
 関連リンク: [設定](/ambercast/ja/reference/configuration/#grounding)、[レポート](/ambercast/ja/reference/reports/#run-results)、[ファイルレイアウト](/ambercast/ja/reference/file-layout/#run-artifacts)、[終了コード](/ambercast/ja/reference/exit-codes/#aggregation-priority)
+
+## 実行ごとに変わる隣の表示 {#changing-neighbor-text}
+
+保存済みの成分があり、対象と構造が同じまま隣の表示だけが実行ごとに変わる場合、最初のAIなしの再生は一度止まる。`ambercast run --resolve` を再実行し、その結果をグラウンディングに書き戻せれば、以後は、再解決のときに違っていた隣の表示の違いでこの要素の再生が止まることはない。ほかの原因の停止は含まないので、その要素が以後かならずAIなしで再生できるとは限らない。対象のアクセシブルな名前の有無は問わない。
+
+v5より前のグラウンディングには成分がないため、停止がもう一度増える。最初のresolveは成分つきの厳密なエントリを作り直す。その次のresolveで、除外するスロットが加わる。
+
+隣接する要素の出現や消失など、構造の変化は不一致のままとし、照合を緩めない。resolveの許可がない再生では、除外するスロットを追加しない。操作直前は、除外した名前も含め、同じ実行で取得した完全な指紋を比べる。
+
+表示の変化をresolveする前に、ページが意図したレコードを表示しているか確認する。[レポート](/ambercast/ja/reference/reports/#neighbor-name-warnings)で、新たに除外したスロットと保存の成否を確認できる。

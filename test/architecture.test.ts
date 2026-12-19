@@ -781,6 +781,16 @@ describe('architecture guardrails', () => {
         {
           "className": "IntegrityViolationError",
           "fileName": "usecases/run.ts",
+          "functionName": "buildElementEntry",
+        },
+        {
+          "className": "IntegrityViolationError",
+          "fileName": "usecases/run.ts",
+          "functionName": "planCompletionPromotions",
+        },
+        {
+          "className": "IntegrityViolationError",
+          "fileName": "usecases/run.ts",
           "functionName": "promoteConfirmedBindings",
         },
         {
@@ -1073,12 +1083,14 @@ describe('architecture guardrails', () => {
         expectedSites: [
           { authority: 'GROUNDING_SCHEMA_VERSION', kind: 'property' },
           { authority: 'GROUNDING_SCHEMA_VERSION', kind: 'comparison' },
+          { authority: 'GROUNDING_SCHEMA_VERSION', kind: 'property' },
         ],
         fileName: RUN_MODULE_FILE,
         usecase: 'run',
       },
       {
         expectedSites: [
+          { authority: 'GROUNDING_SCHEMA_VERSION', kind: 'property' },
           { authority: 'GROUNDING_SCHEMA_VERSION', kind: 'property' },
           { authority: 'GROUNDING_SCHEMA_VERSION', kind: 'property' },
         ],

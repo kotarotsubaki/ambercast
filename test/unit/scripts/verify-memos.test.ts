@@ -4,7 +4,7 @@ import * as childProcess from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import * as fs from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative } from 'node:path';
+import { basename, dirname, join, relative } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 // @ts-expect-error The production ESM script is deliberately untyped JavaScript.
@@ -12,7 +12,7 @@ import { main, parseArgs, CASES } from '../../../scripts/verify-memos.mjs';
 import { REPORT_SCHEMA_VERSION, ReportEnvelope } from '#report/schema.js';
 import { PLAN_SCHEMA_VERSION, PlanDocument } from '#core/ir/schema.js';
 // @ts-expect-error The production ESM script is deliberately untyped JavaScript.
-import { runProcess, createDockerRunner, TerminationUnconfirmedError, unconfirmedSteps } from '../../../scripts/lib/memos-harness.mjs';
+import { runProcess, createDockerRunner, TerminationUnconfirmedError } from '../../../scripts/lib/memos-harness.mjs';
 
 vi.mock('node:child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:child_process')>();
@@ -245,41 +245,33 @@ async function run(f: Fake, argv: string[] = [], platform = 'linux') { return ma
 function last(f: Fake) { return f.out().trimEnd().split('\n').at(-1)!; }
 
 describe('confirms regeneration gates', () => {
-  it('the read-only fake has complete confirms coverage', () => {
-    expect(unconfirmedSteps(readOnlyPlan())).toEqual([]);
-  });
-  it.each([false, true])('TEST-CNF-6 stops before password creation and resolve with all uncovered cases (long=%s)', async long => {
-    const missing = long ? Array.from({ length: 40 }, (_, i) => `uncovered-step-${i}`) : ['click-first', 'capture-last'];
-    const indices = [0, caseTable.findIndex(c => c.target !== caseTable[0]!.target)];
-    expect(new Set(indices.map(i => caseTable[i]!.target)).size).toBe(2);
+  it.each([true, false])('TEST-HARNESS-1 reaches resolve after whole-set generation and requires confirmed bindings (%s)', async confirmed => {
     const f: Fake = createFakeDeps({ runProcess: async call => {
       const success = await f.successfulProcess(call);
-      if (call.kind === 'generate') for (const i of indices) {
-        if (!call.argv.includes(prompts[i]!)) continue;
-        write(join(call.opts.cwd, plans[i]!), JSON.stringify({ steps: [
-          ...missing.map(id => ({ id, kind: 'capture' })),
+      if (call.kind === 'generate' && call.argv.includes(prompt)) {
+        write(join(call.opts.cwd, plan), JSON.stringify({ steps: [
+          { id: 'uncovered', kind: 'action', action: 'click', target: caseTable[0]!.target,
+            intent: { description: 'Open memo', roleHint: 'button', sourceSpan: fakeSourceSpan } },
         ] }));
+      }
+      if (call.kind === 'resolve') {
+        const envelope = JSON.parse(success.stdout);
+        // The confirmed case must reach replay, so rejecting every AI-proposed binding would fail this test.
+        envelope.results[0].steps = [{ id: 'uncovered', status: 'passed', binding: { provenance: 'ai-proposed', confirmed } }];
+        return result(0, JSON.stringify(envelope));
       }
       return success;
     } });
-    const before = snapshot(f.fixture);
-    expect(await run(f, ['--regenerate'])).toBe(1);
-    expect(f.calls('generate')).toHaveLength(targets.length);
-    const reason = `unconfirmed steps: ${indices.map(i => `${caseIds[i]}=${missing.join(',')}`).join('; ')}`;
-    if (long) expect(reason.length).toBeGreaterThan(400);
-    expect(last(f)).toBe(`verify-memos: FAIL stage=fixture reason=${reason.slice(0, 400)} aiCalls=n/a`);
-    expect(f.err().split('\n').filter(line => line === reason)).toHaveLength(1);
-    expect(f.err().match(/unconfirmed steps:/g)).toHaveLength(1);
-    expect(f.events.filter(event => event === 'password-generated')).toEqual([]);
-    expect(f.runnerCount('startContainer')).toBe(0);
-    expect(f.calls('resolve')).toEqual([]);
-    noPublication(f, before);
+    expect(await run(f, ['--regenerate'])).toBe(confirmed ? 0 : 1);
+    expect(f.calls('resolve')).toHaveLength(1);
+    expect(f.calls('replay')).toHaveLength(confirmed ? 1 : 0);
+    expect(f.err()).not.toContain('unconfirmed steps:');
+    if (!confirmed) expect(last(f)).toContain(`unconfirmed bindings after resolve: ${caseIds[0]}=uncovered`);
   });
-  it('TEST-CNF-6 checks consent retention before uncovered plans', async () => {
+  it('TEST-CNF-6 checks consent retention before resolve', async () => {
     const f: Fake = createFakeDeps({ runProcess: async call => {
       const success = await f.successfulProcess(call);
       if (call.kind === 'generate') {
-        if (call.argv.includes(prompt)) write(join(call.opts.cwd, plan), JSON.stringify({ steps: [{ id: 'uncovered', kind: 'capture' }] }));
         if (f.calls('generate').length === targets.length) {
           const path = join(call.opts.cwd, configFile), config = JSON.parse(fs.readFileSync(path, 'utf8'));
           config.secrets.allow = ['changed.name'];
@@ -295,23 +287,6 @@ describe('confirms regeneration gates', () => {
     expect(f.err()).not.toContain('unconfirmed steps:');
     expect(f.passwordGenerated()).toBe(false);
     expect(f.runnerCount('startContainer')).toBe(0);
-    expect(f.calls('resolve')).toEqual([]);
-    noPublication(f, before);
-  });
-  it.each(['missing', 'json', 'steps'])('TEST-CNF-7 rejects an uninspectable generated plan (%s)', async mode => {
-    const f: Fake = createFakeDeps({ runProcess: async call => {
-      const success = await f.successfulProcess(call);
-      if (call.kind === 'generate' && call.argv.includes(prompt)) {
-        const path = join(call.opts.cwd, plan);
-        if (mode === 'missing') fs.rmSync(path);
-        else write(path, mode === 'json' ? '{' : '{}');
-      }
-      return success;
-    } });
-    const before = snapshot(f.fixture);
-    expect(await run(f, ['--regenerate'])).toBe(1);
-    expect(last(f)).toMatch(new RegExp(`^verify-memos: FAIL stage=fixture reason=cannot inspect plan ${caseIds[0]}: .+ aiCalls=n/a$`));
-    if (mode === 'steps') expect(last(f)).toContain('plan has no steps');
     expect(f.calls('resolve')).toEqual([]);
     noPublication(f, before);
   });
@@ -1027,6 +1002,505 @@ function writeCandidate(f: Fake, text: string) {
 const missingGroundingCheck = (call: ProcessCall, out: ProcessResult) => call.kind === 'check' && call.argv.slice(3).join() === prompts[oneIdx]
   ? result(4, JSON.stringify({ results: [{ file: prompts[oneIdx], status: 'missing-grounding' }] })) : out;
 
+describe('issue #651 regeneration evidence and recovery contracts', () => {
+  const candidateNotice = (path: string) => `verify-memos: candidate plan: ${path}; retry resolve with --regenerate --case ${oneId} --plan ${path}`;
+  const candidateNames = (f: Fake) => fs.existsSync(candidateDir(f)) ? fs.readdirSync(candidateDir(f)) : [];
+  const idNotice = `verify-memos: settings-entry step id: ${fakeHealStepId}; set HEAL_STEP_ID`;
+  const publishedNotice = `verify-memos: published files: ${publications.join(', ')}`;
+  function stoppedBeforeReplay(f: Fake, before: Record<string, string>) {
+    expect(f.calls('generate')).toHaveLength(1);
+    expect(f.calls('resolve')).toHaveLength(1);
+    expect(f.calls('replay')).toHaveLength(0);
+    expect(f.starts).toHaveLength(1);
+    expect(publishedRenames(f)).toEqual([]);
+    expect(snapshot(f.fixture)).toEqual(before);
+  }
+  function expectIdAfterPublication(f: Fake) {
+    const lines = f.err().trimEnd().split('\n');
+    expect(lines.filter(line => line === idNotice)).toHaveLength(1);
+    expect(lines[lines.indexOf(publishedNotice) + 1]).toBe(idNotice);
+    expect(f.err()).not.toContain('later cases were not replayed');
+    expect(f.err()).not.toContain('is marked knownIssue');
+    expect(publishedRenames(f)).toEqual(publications);
+  }
+
+  it.each([prompts[oneIdx]!, groundings[1]!])('rejects fixture source changes immediately after copying %s', async file => {
+    const f = oneFake(undefined, { fixtureCases: caseIds });
+    const oldPlan = fs.readFileSync(join(f.fixture, plans[oneIdx]!));
+    const oldGrounding = fs.readFileSync(join(f.fixture, groundings[oneIdx]!));
+    const actual = await vi.importActual<typeof import('node:fs')>('node:fs');
+    let injected = 0;
+    vi.mocked(fs.copyFileSync).mockImplementation((source, destination, mode) => {
+      actual.copyFileSync(source, destination, mode);
+      if (String(source) === join(f.fixture, file)) { injected++; write(String(source), 'changed after copy\n'); }
+    });
+    expect.soft(await run(f, oneArgv)).toBe(1);
+    expect(injected).toBe(1);
+    expect.soft(last(f).match(/^verify-memos: FAIL stage=([^ ]+) reason=(.*) aiCalls=/)?.slice(1))
+      .toEqual(['fixture', `fixture changed during regeneration: ${file}`]);
+    expect.soft(publishedRenames(f)).toEqual([]);
+    expect.soft(fs.readFileSync(join(f.fixture, plans[oneIdx]!))).toEqual(oldPlan);
+    expect.soft(fs.readFileSync(join(f.fixture, groundings[oneIdx]!))).toEqual(oldGrounding);
+  });
+
+  it('guides retry with a readable supplied plan when context preflight fails', async () => {
+    const f = oneFake();
+    const path = writeCandidate(f, JSON.stringify(navigationPlan(caseTable[oneIdx]!)));
+    fs.unlinkSync(join(f.fixture, groundings[1]!));
+    expect(await run(f, [...oneArgv, '--plan', path])).toBe(1);
+    expect(last(f)).toContain('FAIL stage=preflight');
+    expect(f.err().trimEnd().split('\n').at(-1)).toBe(candidateNotice(path));
+    expect(candidateNames(f)).toEqual([]);
+  });
+  it('does not advertise an unreadable supplied plan at preflight', async () => {
+    const f = oneFake(), path = join(f.tmpRoot, 'absent.json');
+    expect(await run(f, [...oneArgv, '--plan', path])).toBe(1);
+    expect(last(f)).toBe(`verify-memos: FAIL stage=preflight reason=cannot read --plan ${path} aiCalls=n/a`);
+    expect(f.err()).not.toContain('candidate plan:');
+    expect(candidateNames(f)).toEqual([]);
+  });
+  it('preserves a missing context grounding failure without advertising an unreadable supplied plan', async () => {
+    const f = oneFake(), path = join(f.tmpRoot, 'absent.json');
+    fs.unlinkSync(join(f.fixture, groundings[1]!));
+    expect(await run(f, [...oneArgv, '--plan', path])).toBe(1);
+    expect(last(f)).toBe(`verify-memos: FAIL stage=preflight reason=missing fixture ${groundings[1]}; regenerate earlier cases first: npm run verify:memos -- --regenerate --case ${caseTable[1]!.id} aiCalls=n/a`);
+    expect(f.err()).not.toContain('candidate plan:');
+    expect(candidateNames(f)).toEqual([]);
+  });
+  it('reports an unreadable supplied plan removed between preflight and fixture staging', async () => {
+    const f = oneFake((call, out) => { if (call.kind === 'chromium') fs.unlinkSync(path); return out; });
+    const path = writeCandidate(f, JSON.stringify(navigationPlan(caseTable[oneIdx]!)));
+    expect(await run(f, [...oneArgv, '--plan', path])).toBe(1);
+    expect.soft(last(f)).toBe(`verify-memos: FAIL stage=fixture reason=cannot read --plan ${path} aiCalls=n/a`);
+    expect.soft(f.err()).not.toContain('candidate plan:');
+    expect(f.starts).toEqual([]);
+    expect(candidateNames(f)).toEqual([]);
+  });
+  it('guides retry to the supplied plan after resolve exits with status four', async () => {
+    const f = oneFake((call, out, resolved) => call.kind === 'resolve' && resolved ? result(4, out.stdout) : missingGroundingCheck(call, out));
+    const path = writeCandidate(f, JSON.stringify(navigationPlan(caseTable[oneIdx]!, true)));
+    expect(await run(f, [...oneArgv, '--plan', path])).toBe(1);
+    expect(last(f)).toContain('FAIL stage=replay');
+    expect(f.err().trimEnd().split('\n').at(-1)).toBe(candidateNotice(path));
+    expect(candidateNames(f)).toEqual([]);
+  });
+
+  it('retains the completed generated plan when SIGINT arrives before generate returns', async () => {
+    const f = oneFake((call, out) => { if (call.kind === 'generate') f.signals.emit('SIGINT'); return out; });
+    expect(await run(f, oneArgv)).toBe(130);
+    expect(last(f)).toMatch(/aiCalls=n\/a$/);
+    expect(f.starts).toEqual([]);
+    cleaned(f);
+    expect(f.calls('generate')).toHaveLength(1);
+    const runRoot = dirname(f.calls('generate')[0]!.opts.cwd);
+    expect(basename(runRoot)).toMatch(/^ambercast-verify-memos-[0-9a-f]{8}$/);
+    const runId = basename(runRoot).slice('ambercast-verify-memos-'.length);
+    const name = `${oneId}-${runId}.ambercast.plan.json`, path = join(candidateDir(f), name);
+    expect(candidateNames(f)).toEqual([name]);
+    expect(fs.existsSync(path)).toBe(true);
+    expect(fs.statSync(candidateDir(f)).mode & 0o777).toBe(0o700);
+    expect(fs.statSync(path).mode & 0o777).toBe(0o600);
+    expect(fs.readFileSync(path, 'utf8')).toBe(JSON.stringify(navigationPlan(caseTable[oneIdx]!, true)));
+    expect(f.err().trimEnd().split('\n').at(-1)).toBe(candidateNotice(path));
+  });
+  it.each(['failed', 'unconfirmed'])('does not retain an interrupted generate whose completion is %s', async mode => {
+    const f = oneFake((call, out) => {
+      if (call.kind !== 'generate') return out;
+      f.signals.emit('SIGINT');
+      return mode === 'failed' ? result(1) : unconfirmed(651);
+    });
+    expect(await run(f, oneArgv)).toBe(130);
+    expect(candidateNames(f)).toEqual([]);
+    expect(f.err()).not.toContain('candidate plan:');
+  });
+  it('does not retain a whole-set generated plan after SIGINT', async () => {
+    const f = createFakeDeps({ runProcess: async call => {
+      const out = await f.successfulProcess(call);
+      if (call.kind === 'generate') f.signals.emit('SIGINT');
+      return out;
+    } });
+    expect(await run(f, ['--regenerate'])).toBe(130);
+    expect(candidateNames(f)).toEqual([]);
+    expect(f.err()).not.toContain('candidate plan:');
+  });
+
+  it.each([0, 2])('rejects a whole-set heal plan with %s unquoted clicks before any publication', async count => {
+    const f = createFakeDeps({ runProcess: async call => {
+      const out = await f.successfulProcess(call);
+      if (call.kind === 'generate' && call.argv.includes(healPrompt)) {
+        const p = readOnlyPlan();
+        const click = p.steps.find(step => step.id === fakeHealStepId)!;
+        p.steps = p.steps.filter(step => step.id !== fakeHealStepId);
+        for (let i = 0; i < count; i++) p.steps.push({ ...click, id: `settings-${i}` });
+        write(join(call.opts.cwd, healPlan), JSON.stringify(p));
+      }
+      return out;
+    } });
+    const before = snapshot(f.fixture);
+    expect.soft(await run(f, ['--regenerate'])).toBe(1);
+    expect.soft(last(f)).toBe(`verify-memos: FAIL stage=fixture reason=expected exactly one click without a quote in the heal plan, found ${count} aiCalls=0`);
+    expect.soft(publishedRenames(f)).toEqual([]);
+    expect.soft(snapshot(f.fixture)).toEqual(before);
+  });
+  it('rejects a whole-set heal plan whose settings id differs from the configured id', async () => {
+    const f = createFakeDeps(); f.deps.healStepId = 'outdated-settings';
+    expect.soft(await run(f, ['--regenerate'])).toBe(1);
+    expect.soft(last(f)).toBe(`verify-memos: FAIL stage=fixture reason=HEAL_STEP_ID outdated-settings not found; update the constant to ${fakeHealStepId} aiCalls=0`);
+    expect.soft(publishedRenames(f)).toEqual([]);
+  });
+  it('announces the unset settings id immediately after complete whole-set publication', async () => {
+    const f = createFakeDeps(); f.deps.healStepId = '';
+    expect(await run(f, ['--regenerate'])).toBe(0);
+    expectIdAfterPublication(f);
+    expect(last(f)).toBe(passLine(''));
+  });
+  it('does not announce an unset settings id after partial publication', async () => {
+    const f = createFakeDeps(); f.deps.healStepId = '';
+    const actual = await vi.importActual<typeof import('node:fs')>('node:fs');
+    let count = 0;
+    vi.mocked(fs.renameSync).mockImplementation((source, destination) => {
+      if (publications.some(file => String(destination) === join(f.fixture, file)) && ++count === 2) throw new Error('publication failed');
+      actual.renameSync(source, destination);
+    });
+    expect(await run(f, ['--regenerate'])).toBe(1);
+    expect(publishedRenames(f)).toEqual(publications.slice(0, 2));
+    expect(f.err()).not.toContain('settings-entry step id:');
+  });
+  it.each(['teardown failure', 'SIGINT'])('announces the unset settings id after full publication despite %s', async fault => {
+    let removals = 0;
+    const f = createFakeDeps(fault === 'teardown failure' ? { runner: { removeContainer: async () => {
+      if (++removals > 1) throw new Error('cleanup failed');
+    } } } : {});
+    f.deps.healStepId = '';
+    const actual = await vi.importActual<typeof import('node:fs')>('node:fs');
+    let renamed = 0;
+    vi.mocked(fs.renameSync).mockImplementation((source, destination) => {
+      actual.renameSync(source, destination);
+      if (publications.some(file => String(destination) === join(f.fixture, file)) && ++renamed === publications.length && fault === 'SIGINT') f.signals.emit('SIGINT');
+    });
+    expect(await run(f, ['--regenerate'])).toBe(fault === 'SIGINT' ? 130 : 1);
+    expectIdAfterPublication(f);
+  });
+  it('keeps whole-set success stderr unchanged when the settings id matches', async () => {
+    const f = createFakeDeps();
+    expect(await run(f, ['--regenerate'])).toBe(0);
+    expect(f.err().trimEnd().split('\n')).toEqual(['build output', `manifest: ${f.manifest}`,
+      'generated safely', 'generated safely', 'generated safely', reportText.trimEnd(), publishedNotice]);
+    expect(last(f)).toBe(passLine(''));
+  });
+
+  it.each([{ argv: [] }, { argv: ['--heal-check'] }])('guides a missing fourth grounding to its own regeneration ($argv)', async ({ argv }) => {
+    const f = createFakeDeps(); fs.unlinkSync(join(f.fixture, groundings[3]!));
+    expect(await run(f, argv)).toBe(1);
+    expect(last(f)).toBe(`verify-memos: FAIL stage=preflight reason=missing fixture ${groundings[3]}; npm run verify:memos -- --regenerate --case memos-search-memos (real AI provider, local only) aiCalls=n/a`);
+  });
+  it('guides a missing selected grounding to an earlier missing unselected plan', async () => {
+    const f = createFakeDeps(); fs.unlinkSync(join(f.fixture, plans[1]!)); fs.unlinkSync(join(f.fixture, groundings[4]!));
+    expect(await run(f, ['--case', tagId])).toBe(1);
+    expect(last(f)).toBe(`verify-memos: FAIL stage=preflight reason=missing fixture ${groundings[4]}; npm run verify:memos -- --regenerate --case ${editId} (real AI provider, local only) aiCalls=n/a`);
+  });
+  it('skips marked cases when recommending recovery for missing fixtures', async () => {
+    await withMarks({ 1: 632 }, async () => {
+      const f = createFakeDeps({ fixtureCases: without(caseIds, editId) }); fs.unlinkSync(join(f.fixture, plans[2]!));
+      expect(await run(f)).toBe(1);
+      expect(last(f)).toBe(`verify-memos: FAIL stage=preflight reason=missing fixture ${plans[2]}; npm run verify:memos -- --regenerate --case ${oneId} (real AI provider, local only) aiCalls=n/a`);
+    });
+  });
+  it.each([configFile, prompts[3]!])('keeps checkout advice for missing source file %s', async file => {
+    const f = createFakeDeps(); fs.unlinkSync(join(f.fixture, file));
+    expect(await run(f)).toBe(1);
+    expect(last(f)).toBe(`verify-memos: FAIL stage=preflight reason=missing fixture ${file}; git checkout -- test/verification/memos/fixture aiCalls=n/a`);
+    expect(last(f)).not.toContain('--regenerate');
+  });
+  it('keeps checkout advice for a missing context prompt during one-case regeneration', async () => {
+    const f = oneFake(); fs.unlinkSync(join(f.fixture, prompts[1]!));
+    expect(await run(f, oneArgv)).toBe(1);
+    expect(last(f)).toBe(`verify-memos: FAIL stage=preflight reason=missing fixture ${prompts[1]}; git checkout -- test/verification/memos/fixture aiCalls=n/a`);
+    expect(last(f)).not.toContain('regenerate earlier cases first');
+  });
+  it('rejects an unconfirmed grounding binding in a context row before reset or replay', async () => {
+    const f = oneFake(withResolved(envelope => {
+      envelope.results[0]!.steps = [{ id: 'context-click', binding: { provenance: 'grounding', confirmed: false } }];
+      envelope.results[0]!.aiCalls = 0;
+    }));
+    const before = snapshot(f.fixture);
+    expect(await run(f, oneArgv)).toBe(1);
+    expect(last(f)).toBe(`verify-memos: FAIL stage=replay reason=unconfirmed bindings after resolve: ${signInId}=context-click aiCalls=n/a`);
+    stoppedBeforeReplay(f, before);
+  });
+  it.each(['not-array', 'empty', 'missing', 'extra', 'duplicate', 'steps', 'wrong-file'])('rejects a malformed one-case resolve report before reset or replay (%s)', async mode => {
+    const f = oneFake((call, out, envelope) => {
+      if (call.kind !== 'resolve' || !envelope) return out;
+      const value = JSON.parse(out.stdout);
+      if (mode === 'not-array') value.results = {};
+      if (mode === 'empty') value.results = [];
+      if (mode === 'missing') value.results.pop();
+      if (mode === 'extra') value.results.push({ file: 'tests/ambercast/extra.test.md', steps: [] });
+      if (mode === 'duplicate') value.results[1] = value.results[0];
+      if (mode === 'steps') value.results[0].steps = {};
+      if (mode === 'wrong-file') value.results[0].file = 'elsewhere.test.md';
+      return result(0, JSON.stringify(value));
+    });
+    const before = snapshot(f.fixture);
+    expect(await run(f, oneArgv)).toBe(1);
+    expect(last(f)).toBe('verify-memos: FAIL stage=replay reason=cannot inspect resolve report aiCalls=n/a');
+    stoppedBeforeReplay(f, before);
+  });
+  it('preserves failed resolve stdout byte for byte in the saved report', async () => {
+    let raw = '';
+    const f = oneFake((call, out, envelope) => {
+      if (call.kind !== 'resolve' || !envelope) return out;
+      raw = ` \n${JSON.stringify(envelope, null, 3)}\n \n`;
+      return result(4, raw);
+    });
+    expect(await run(f, [...oneArgv, '--keep'])).toBe(1);
+    expect(raw).not.toBe('');
+    expect(fs.readFileSync(join(dirname(f.calls('resolve')[0]!.opts.cwd), 'resolve-report.json'), 'utf8')).toBe(raw);
+  });
+  it('keeps the resolve failure reason identical when candidate storage is unavailable', async () => {
+    const saved = oneFake(withResolved(() => {}, 4));
+    expect(await run(saved, oneArgv)).toBe(1);
+    expect(candidateNames(saved)).toHaveLength(1);
+    const refused = oneFake(withResolved(() => {}, 4)); fs.writeFileSync(candidateDir(refused), 'not a directory');
+    expect(await run(refused, oneArgv)).toBe(1);
+    expect(last(refused).split('reason=')[1]).toBe(last(saved).split('reason=')[1]);
+    expect(refused.err()).toContain('candidate plan not saved:');
+    expect(refused.err()).not.toContain('candidate plan: ');
+  });
+  it('replays every unmarked prompt and names both omitted known failures in order', async () => {
+    await withMarks({ 1: 632, 3: 700 }, async () => {
+      const selected = prompts.filter((_, i) => i !== 1 && i !== 3);
+      const f = createFakeDeps({ fixtureCases: caseIds.filter((_, i) => i !== 1 && i !== 3), runProcess: async call => {
+        const out = await f.successfulProcess(call);
+        return call.kind === 'replay' ? result(0, JSON.stringify(suiteReport(selected))) : out;
+      } });
+      expect(await run(f)).toBe(0);
+      expect(f.calls('replay')).toHaveLength(1);
+      expect(f.calls('replay')[0]!.argv.slice(4)).toEqual(selected);
+      expect(last(f)).toBe(passLine(' known=memos-edit-memo#632,memos-search-memos#700'));
+    });
+  });
+});
+
+describe('neighbor-name regeneration retry', () => {
+  const selected = prompts.slice(0, oneIdx + 1);
+  const retryNotice = `verify-memos: re-resolving ${oneId}: the text next to an element differed from the stored grounding\n`;
+  function stoppedReport(file = prompts[oneIdx]!, difference = 'neighbor-names', aiCalls = 0) {
+    const envelope = suiteReport(selected, aiCalls);
+    const row = envelope.results.find(entry => entry.file === file)!;
+    // File paths select rows, but error association must use the report identity.
+    row.id = `case:${file}`;
+    row.status = 'error';
+    envelope.summary = { total: selected.length, passed: selected.length - 1, failed: 0, errored: 1, skipped: 0 };
+    envelope.errors.push({ code: 'GROUNDING_UNRESOLVED', scope: 'case', kind: 'usage', caseId: row.id,
+      message: 'Stored grounding needs resolution', details: { stepId: 'editor', reason: 'recoverable-miss',
+        verification: 'fingerprint-mismatch', difference, ...(difference === 'neighbor-names' ? { changedNames: ['siblingBefore'] } : {}) } });
+    ReportEnvelope.parse(envelope);
+    return envelope;
+  }
+  function retryFake(options: { first?: ReturnType<typeof suiteReport>; second?: ReturnType<typeof suiteReport>;
+    resolveFailure?: boolean; resolveText?: string; judgeFailure?: boolean;
+    contextChange?: 'plan' | 'grounding' | 'binding' | 'aiCalls'; unconfirmed?: boolean } = {}) {
+    const f = oneFake((call, out, resolved) => {
+      if (call.kind === 'resolve' || call.kind === 'replay') {
+        fs.writeFileSync(join(f.starts.at(-1)!.data, 'previous-attempt'), call.kind);
+      }
+      if (call.kind === 'resolve' && f.calls('resolve').length === 2) {
+        expect(f.stderr.at(-1)).toBe(retryNotice);
+        if (resolved) resolved.results.at(-1)!.aiCalls = 12;
+        if (options.resolveText !== undefined) return result(0, options.resolveText);
+        if (options.resolveFailure) return result(1, JSON.stringify(resolved));
+        if (options.contextChange === 'plan' || options.contextChange === 'grounding') {
+          const path = join(call.opts.cwd, options.contextChange === 'plan' ? plans[0]! : groundings[0]!);
+          write(path, fs.readFileSync(path, 'utf8') + '\n');
+        }
+        if (resolved && (options.contextChange === 'binding' || options.contextChange === 'aiCalls')) {
+          resolved.results[0]!.aiCalls = options.contextChange === 'aiCalls' ? 1 : 0;
+          resolved.results[0]!.steps = [{ id: 'context-action', status: 'passed', binding: {
+            provenance: options.contextChange === 'binding' ? 'quoted-match' : 'grounding', confirmed: true } }];
+        }
+        if (resolved && options.unconfirmed) resolved.results.at(-1)!.steps = [
+          { id: 'editor', status: 'passed', binding: { provenance: 'ai-proposed', confirmed: false } },
+        ];
+        return result(0, JSON.stringify(resolved));
+      }
+      if (call.kind === 'replay') {
+        const envelope = f.calls('replay').length === 1 ? options.first ?? stoppedReport() : options.second ?? suiteReport(selected);
+        return result(envelope.results.every(row => row.status === 'passed') && !envelope.errors.length ? 0 : 4, JSON.stringify(envelope));
+      }
+      if (call.kind === 'judge' && options.judgeFailure) return result(1, '', 'judge failed');
+      return out;
+    });
+    return f;
+  }
+
+  it('TEST-HARNESS-1 retries once in the same project, preserves command policy, judges and publishes the target', async () => {
+    const f = retryFake({ first: stoppedReport(undefined, undefined, 1) });
+    expect(await run(f, [...oneArgv, '--keep'])).toBe(0);
+    expect(f.calls('resolve')).toHaveLength(2);
+    expect(f.calls('replay')).toHaveLength(2);
+    expect(f.calls('generate')).toHaveLength(1);
+    const [initial, repeated] = f.calls('resolve');
+    expect(repeated!.argv).toEqual(initial!.argv);
+    expect(repeated!.opts.cwd).toBe(initial!.opts.cwd);
+    expect(f.calls('replay').map(call => call.opts.cwd)).toEqual([initial!.opts.cwd, initial!.opts.cwd]);
+    expect(f.calls('replay')[1]!.argv).toEqual(f.calls('replay')[0]!.argv);
+    expect(f.calls('replay').every(call => !call.argv.includes('--resolve'))).toBe(true);
+    expect(f.stderr.filter(line => line === retryNotice)).toEqual([retryNotice]);
+    expect(last(f)).toContain(`regenerated=${oneId} reresolved=${oneId}`);
+    expect(last(f).match(/reresolved=/g)).toHaveLength(1);
+    expect(last(f)).toContain('PASS-PARTIAL');
+    expect(last(f)).toContain('aiCalls=0');
+    expect(f.calls('judge')).toHaveLength(1);
+    expect(publishedRenames(f).sort()).toEqual([plans[oneIdx], groundings[oneIdx]].sort());
+    const runRoot = dirname(initial!.opts.cwd);
+    expect(JSON.parse(fs.readFileSync(join(runRoot, 'report.json'), 'utf8'))).toEqual(suiteReport(selected));
+    const resolved = JSON.parse(fs.readFileSync(join(runRoot, 'resolve-report.json'), 'utf8')) as ResolveEnvelope;
+    expect(resolved.results.at(-1)!.aiCalls).toBe(12);
+  });
+
+  it('TEST-HARNESS-1 stops after a second neighbor miss and reports the last replay count', async () => {
+    const f = retryFake({ first: stoppedReport(undefined, undefined, 1), second: stoppedReport(undefined, undefined, 2) });
+    expect(await run(f, [...oneArgv, '--keep'])).toBe(1);
+    expect(f.calls('resolve')).toHaveLength(2);
+    expect(f.calls('replay')).toHaveLength(2);
+    expect(last(f)).toContain('FAIL stage=replay');
+    expect(last(f)).toMatch(new RegExp(`aiCalls=6 reresolved=${oneId}(?: |$)`));
+    expect(last(f).match(/reresolved=/g)).toHaveLength(1);
+    expect(f.stderr.filter(line => line === retryNotice)).toHaveLength(1);
+    expect(publishedRenames(f)).toEqual([]);
+    const project = f.calls('resolve')[0]!.opts.cwd;
+    const runRoot = dirname(project);
+    expect(JSON.parse(fs.readFileSync(join(runRoot, 'report.json'), 'utf8'))).toEqual(stoppedReport(undefined, undefined, 2));
+  });
+
+  it.each(['other reason', 'context miss', 'failed context and target miss', 'error context and target miss',
+    'skipped context and target miss', 'run error', 'wrong case id', 'wrong code', 'wrong scope',
+    'no error', 'no details', 'no difference', 'passed target'])(
+    'TEST-HARNESS-1 does not retry with %s', async condition => {
+      const envelope = stoppedReport(condition === 'context miss' ? prompts[0] : undefined, condition === 'other reason' ? 'structure' : undefined);
+      if (condition === 'failed context and target miss') envelope.results[0]!.status = 'failed';
+      if (condition === 'error context and target miss') envelope.results[0]!.status = 'error';
+      if (condition === 'skipped context and target miss') envelope.results[0]!.status = 'skipped';
+      if (condition === 'run error') envelope.errors.push({ scope: 'run', code: 'INTERNAL_ERROR', message: 'Run failed', kind: 'internal' });
+      if (condition === 'wrong case id') envelope.errors[0]!.caseId = 'another-case';
+      if (condition === 'wrong code') envelope.errors[0]!.code = 'INTERNAL_ERROR';
+      if (condition === 'wrong scope') envelope.errors[0]!.scope = 'step';
+      if (condition === 'no error') envelope.errors = [];
+      if (condition === 'no details') delete envelope.errors[0]!.details;
+      if (condition === 'no difference') delete (envelope.errors[0]!.details as Record<string, unknown>).difference;
+      if (condition === 'passed target') envelope.results.at(-1)!.status = 'passed';
+      const f = retryFake({ first: envelope });
+      expect(await run(f, oneArgv)).toBe(1);
+      expect(f.calls('resolve')).toHaveLength(1);
+      expect(f.calls('replay')).toHaveLength(1);
+      expect(last(f)).toContain('FAIL stage=replay');
+      expect(last(f)).not.toContain('reresolved=');
+      expect(f.err()).not.toContain(retryNotice);
+    },
+  );
+
+  it('finds eligible evidence after an unrelated error by target identity', async () => {
+    const envelope = stoppedReport();
+    envelope.errors.unshift({ ...envelope.errors[0], caseId: 'unrelated-case' });
+    const f = retryFake({ first: envelope });
+    expect(await run(f, oneArgv)).toBe(0);
+    expect(f.calls('resolve')).toHaveLength(2);
+    expect(f.calls('replay')).toHaveLength(2);
+  });
+
+  it.each([{ argv: [] }, { argv: ['--regenerate'] }])('does not retry outside single-case regeneration ($argv)', async ({ argv }) => {
+    const f: Fake = createFakeDeps({ runProcess: async call => call.kind === 'replay'
+      ? result(4, JSON.stringify(stoppedReport())) : f.successfulProcess(call) });
+    expect(await run(f, argv)).toBe(1);
+    expect(f.calls('resolve')).toHaveLength(argv.length ? 1 : 0);
+    expect(f.calls('replay')).toHaveLength(1);
+    expect(last(f)).not.toContain('reresolved=');
+  });
+
+  it.each(['judge', 'publication'] as const)('retains retry evidence after %s fails', async failure => {
+    const f = retryFake({ second: suiteReport(selected, 2), judgeFailure: failure === 'judge' });
+    if (failure === 'publication') {
+      const rename = vi.mocked(fs.renameSync).getMockImplementation()!;
+      vi.mocked(fs.renameSync).mockImplementation((source, destination) => {
+        if (String(destination) === join(f.fixture, plans[oneIdx]!)) throw new Error('publication failed');
+        return rename(source, destination);
+      });
+    }
+    expect(await run(f, [...oneArgv, '--keep'])).toBe(1);
+    expect(f.calls('replay')).toHaveLength(2);
+    expect(last(f)).toContain('FAIL stage=');
+    expect(last(f)).toMatch(new RegExp(`aiCalls=6 reresolved=${oneId}(?: |$)`));
+    expect(last(f).match(/reresolved=/g)).toHaveLength(1);
+    const root = dirname(f.calls('resolve')[0]!.opts.cwd);
+    expect(JSON.parse(fs.readFileSync(join(root, 'resolve-report.json'), 'utf8')).results.at(-1).aiCalls).toBe(12);
+  });
+
+  it.each(['failed', 'invalid JSON', 'uninspectable results'])('keeps the latest second resolve report (%s)', async mode => {
+    const resolveText = mode === 'invalid JSON' ? '{invalid' : mode === 'uninspectable results' ? '{"results":{}}' : undefined;
+    const f = retryFake({ resolveFailure: mode === 'failed', ...(resolveText === undefined ? {} : { resolveText }), first: stoppedReport(undefined, undefined, 1) });
+    expect(await run(f, [...oneArgv, '--keep'])).toBe(1);
+    expect(f.calls('resolve')).toHaveLength(2);
+    expect(f.calls('replay')).toHaveLength(1);
+    expect(last(f)).toContain('FAIL stage=replay');
+    expect(last(f)).toMatch(new RegExp(`aiCalls=3 reresolved=${oneId}(?: |$)`));
+    expect(last(f).match(/reresolved=/g)).toHaveLength(1);
+    const saved = fs.readFileSync(join(dirname(f.calls('resolve')[0]!.opts.cwd), 'resolve-report.json'), 'utf8');
+    if (resolveText !== undefined) expect(saved).toBe(resolveText);
+    else expect(JSON.parse(saved).results.at(-1).aiCalls).toBe(12);
+    expect(publishedRenames(f)).toEqual([]);
+  });
+
+  it('TEST-HARNESS-1 retains the retry marker and first replay count when re-resolution fails', async () => {
+    const f = retryFake({ resolveFailure: true, first: stoppedReport(undefined, undefined, 1) });
+    expect(await run(f, oneArgv)).toBe(1);
+    expect(f.calls('resolve')).toHaveLength(2);
+    expect(f.calls('replay')).toHaveLength(1);
+    expect(last(f)).toContain('FAIL stage=replay');
+    expect(last(f)).toMatch(new RegExp(`aiCalls=3 reresolved=${oneId}(?: |$)`));
+    expect(publishedRenames(f)).toEqual([]);
+  });
+
+  it('TEST-HARNESS-1 resets data exclusively into a distinct empty directory before each attempt', async () => {
+    const f = retryFake();
+    expect(await run(f, oneArgv)).toBe(0);
+    expect(f.events.filter(event => ['startContainer', 'resolve', 'replay'].includes(event)))
+      .toEqual(['startContainer', 'resolve', 'startContainer', 'replay', 'startContainer', 'resolve', 'startContainer', 'replay']);
+    expect(f.starts).toHaveLength(4);
+    const paths = f.starts.map(spec => spec.data);
+    expect(new Set(paths).size).toBe(4);
+    for (const path of paths.slice(1)) {
+      const creations = vi.mocked(fs.mkdirSync).mock.calls.filter(([created]) => created === path);
+      expect(creations).toHaveLength(1);
+      const options = creations[0]![1];
+      expect(typeof options === 'object' && options !== null && options.recursive === true).toBe(false);
+    }
+  });
+
+  it.each(['plan', 'grounding', 'binding', 'aiCalls'] as const)(
+    'TEST-HARNESS-1 rejects context %s changes in the second resolve', async contextChange => {
+      const f = retryFake({ contextChange });
+      const before = snapshot(f.fixture);
+      expect(await run(f, oneArgv)).toBe(1);
+      expect(f.calls('resolve')).toHaveLength(2);
+      expect(f.calls('replay')).toHaveLength(1);
+      expect(last(f)).toContain(`context case ${signInId} ${contextChange === 'plan' || contextChange === 'grounding' ? 'changed:' : 'was re-resolved:'}`);
+      expect(last(f)).toContain(`aiCalls=0 reresolved=${oneId}`);
+      expect(snapshot(f.fixture)).toEqual(before);
+      expect(publishedRenames(f)).toEqual([]);
+    },
+  );
+
+  it('TEST-HARNESS-1 requires confirmed bindings after the second resolve', async () => {
+    const f = retryFake({ unconfirmed: true });
+    expect(await run(f, oneArgv)).toBe(1);
+    expect(f.calls('resolve')).toHaveLength(2);
+    expect(f.calls('replay')).toHaveLength(1);
+    expect(last(f)).toContain(`unconfirmed bindings after resolve: ${oneId}=editor`);
+    expect(last(f)).toContain(`aiCalls=0 reresolved=${oneId}`);
+  });
+});
+
 describe('main one-case regeneration', () => {
   it.each([
     [['--regenerate', '--case', signInId, '--case', editId]], [['--plan', 'p']], [['--case', oneId, '--plan', 'p']],
@@ -1090,21 +1564,36 @@ describe('main one-case regeneration', () => {
       expect(last(f)).toContain(`known failure ${tagId} (#632) has a fixture`);
     });
   });
-  it('TEST-ONE-6 generates only the target once and inspects only its plan for coverage', async () => {
+  it('TEST-ONE-6 generates only the target once', async () => {
     const f = oneFake();
     write(join(f.fixture, plans[0]!), JSON.stringify({ steps: [{ id: 'uncovered', kind: 'capture' }] }));
     expect(await run(f, oneArgv)).toBe(0);
     expect(f.calls('generate')).toHaveLength(1);
     expectCommand(f.calls('generate')[0]!, ['generate', '--target', oneTarget, prompts[oneIdx]!], 900_000);
   });
-  it('TEST-ONE-6 fails on an uncovered target plan, naming only the target', async () => {
-    const f = oneFake((call, out) => {
-      if (call.kind === 'generate') write(join(call.opts.cwd, plans[oneIdx]!), JSON.stringify({ steps: [{ id: 'loose', kind: 'capture' }] }));
+  it.each([true, false])('TEST-HARNESS-1 reaches resolve after one-case generation and requires confirmed bindings (%s)', async confirmed => {
+    const f = oneFake((call, out, envelope) => {
+      if (call.kind === 'generate') {
+        const generated = navigationPlan(caseTable[oneIdx]!, true);
+        write(join(call.opts.cwd, plans[oneIdx]!), JSON.stringify({ ...generated, steps: [
+          ...generated.steps,
+          { id: 'loose', kind: 'action', action: 'click', target: oneTarget,
+            intent: { description: 'Open memo', roleHint: 'button', sourceSpan: fakeSourceSpan } },
+        ] }));
+      }
+      if (call.kind === 'resolve' && !confirmed && envelope) {
+        envelope.results.find(row => row.file === prompts[oneIdx])!.steps = [
+          { id: 'loose', status: 'passed', binding: { provenance: 'ai-proposed', confirmed: false } },
+        ];
+        return result(0, JSON.stringify(envelope));
+      }
       return out;
     });
-    expect(await run(f, oneArgv)).toBe(1); fail(f, 'fixture');
-    expect(last(f)).toContain(`unconfirmed steps: ${oneId}=loose`);
-    expect(f.starts).toEqual([]);
+    expect(await run(f, oneArgv)).toBe(confirmed ? 0 : 1);
+    expect(f.calls('resolve')).toHaveLength(1);
+    expect(f.calls('replay')).toHaveLength(confirmed ? 1 : 0);
+    expect(f.err()).not.toContain('unconfirmed steps:');
+    if (!confirmed) expect(last(f)).toContain(`unconfirmed bindings after resolve: ${oneId}=loose`);
   });
   it('TEST-ONE-7 resolves a carried-in plan without generating and publishes its bytes', async () => {
     const f = oneFake((call, out) => {
@@ -1260,8 +1749,8 @@ describe('main one-case regeneration', () => {
       expect(await run(f, argv)).toBe(1); fail(f, 'fixture', '0');
       expect(last(f)).toContain('HEAL_STEP_ID other-step not found; update the constant to settings-entry'); expect(publishedRenames(f)).toEqual([]);
     });
-    it('TEST-ONE-13 publishes and prints the detected id when HEAL_STEP_ID is undefined', async () => {
-      const f = heal(); (f.deps as { healStepId?: string | undefined }).healStepId = undefined;
+    it('TEST-ONE-13 publishes and prints the detected id when no step id is in effect', async () => {
+      const f = heal(); (f.deps as { healStepId?: string | undefined }).healStepId = '';
       expect(await run(f, argv)).toBe(0);
       expect(f.err()).toContain('verify-memos: settings-entry step id: settings-entry; set HEAL_STEP_ID');
       expect(publishedRenames(f)).toEqual([healPlan, healGrounding]);
@@ -1376,13 +1865,17 @@ describe('main one-case regeneration', () => {
       expect(await run(f, oneArgv)).toBe(1);
       expect(fs.readFileSync(join(candidateDir(f), files(f)[0]!), 'utf8')).not.toContain(password);
     });
-    it('TEST-ONE-18 keeps the plan after a coverage failure', async () => {
-      const f = oneFake((call, out) => {
-        if (call.kind === 'generate') write(join(call.opts.cwd, plans[oneIdx]!), JSON.stringify({ steps: [{ id: 'loose', kind: 'capture' }] }));
-        return out;
-      });
+    it('TEST-ONE-18 keeps the generated plan after the resolve binding check fails', async () => {
+      const f = oneFake(withResolved(envelope => {
+        envelope.results.find(row => row.file === prompts[oneIdx])!.steps = [
+          { id: 'loose', status: 'passed', binding: { provenance: 'ai-proposed', confirmed: false } },
+        ];
+      }));
       expect(await run(f, oneArgv)).toBe(1);
+      fail(f, 'replay');
+      expect(last(f)).toContain('unconfirmed bindings after resolve:');
       expect(files(f)).toHaveLength(1); expect(f.err()).toContain('candidate plan:');
+      expect(fs.readFileSync(join(candidateDir(f), files(f)[0]!), 'utf8')).toBe(JSON.stringify(navigationPlan(caseTable[oneIdx]!, true)));
     });
     it('TEST-ONE-18 keeps nothing after a generate failure', async () => {
       const f = oneFake((call, out) => call.kind === 'generate' ? result(1, '', 'rejected') : out);

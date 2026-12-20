@@ -321,7 +321,9 @@ export function createInteractiveSecretConsent(deps: {
         return { kind: 'declined' };
       }
 
-      return requestIndividualDecision(request, participants, reader, deps.output);
+      // Awaited so the outer finally cannot close the reader before the individual questions finish;
+      // without the await, input stops and answers typed after a prompt are never read.
+      return await requestIndividualDecision(request, participants, reader, deps.output);
     } finally {
       reader.close();
     }

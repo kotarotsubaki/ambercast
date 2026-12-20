@@ -99,6 +99,7 @@ import type {
   AccessibilityCapture,
   BoundElement,
   BrowserSession,
+  GroundedResolution,
   UiExecutor,
   GroundingMissReason,
   PerformableAction,
@@ -368,6 +369,8 @@ interface DispatchContext {
   readonly resolveAiExecutor: () => Promise<InstructionCoveredAiExecutor>;
   /** Permits AI fallback for unresolved AI-step grounding. */
   readonly resolve: boolean;
+  /** Carries heal's repair-only warning that the intended element's label may have changed. */
+  readonly labelDriftHint: boolean;
   readonly events: EventSink;
   readonly updateGroundingEntry: (stepId: Step['id'], entry: GroundingEntry) => void;
   readonly deleteGroundingEntry: (stepId: Step['id']) => void;
@@ -2871,20 +2874,46 @@ async function executeAiStep(
  * v3 element entry whose `intentDigest` equals `computeIntentDigest(step)`.
  * Absence, another kind, or a digest mismatch means no entry for this step;
  * none invalidates the whole grounding document. For a confirmed entry,
- * await its locator's presence with the remaining step budget and verify-bind
- * against its fingerprint. A hit returns the operation-ready element without
- * AI and reports `grounding` provenance. A missing entry with `--resolve` off
- * throws `GroundingUnresolvedError` with reason `missing`; a verify miss with
- * `--resolve` off uses reason `recoverable-miss`. Both exit 4 and perform no
+ * await its locator's presence once with the remaining step budget, then
+ * verify-bind against its fingerprint, repeating the verification until it
+ * hits or the step deadline is spent. A hit on any attempt returns the
+ * operation-ready element without AI and reports `grounding` provenance. A
+ * missing entry with `--resolve` off throws `GroundingUnresolvedError` with
+ * reason `missing`; a final verification that returns a miss, whatever its
+ * reason, with `--resolve` off uses reason `recoverable-miss`. Both exit 4 and perform no
  * operation for this step.
  *
+ * Repeating the verification is what lets a replay survive a page that is
+ * still switching when the step starts: the stored entry describes the page
+ * the step will act on, and a screen that is mid-transition can disagree with
+ * it for a moment without the entry being stale. The repetition uses the same
+ * bounded polling loop as the first-binding observations, so spacing, the
+ * unconditional final attempt, and the abort check before every attempt
+ * behave identically. The presence wait is not re-issued between attempts,
+ * and the query handed to the port is the stored entry's own values on every
+ * attempt. Whatever the miss reason was on an earlier attempt, only the last
+ * attempt decides the outcome: it alone supplies the diagnostics of a
+ * `recoverable-miss` and the reason that gates exclusion of drifting
+ * neighbor names. A port exception from either call propagates unchanged
+ * rather than being retried. An abort is also honored while waiting between
+ * attempts; once it is observed, no further verification, re-resolution, AI
+ * call, or operation happens. An abort that arrives while a verification is in
+ * flight is not re-checked after a hit, because the port takes no signal.
+ *
  * The sole waiting deadline is step start plus `resolveTimeoutMs`. Presence
- * waiting for the old locator and first-binding stage 1 share it. After a
- * verify miss, stage 1 receives only the remaining time. Its first snapshot
- * is always taken, including at zero remaining time. A matching observation
- * ends polling immediately; otherwise another wait occurs only while time
- * remains. When a wait consumes the remaining budget, one more snapshot is
- * taken unconditionally and judged even if the real timer overruns.
+ * waiting for the old locator, the repeated verification, and first-binding
+ * stage 1 share it; none of them re-counts time, and the deadline only
+ * decides whether another wait may start rather than capping real elapsed
+ * time. With `--resolve` on, re-resolution after the last verify miss starts
+ * from whatever time remains and does not inherit the repetition's "final
+ * wait taken" state, because that loop's termination applies only to its own
+ * attempts. Stage 1 therefore receives only the remaining time. Its first
+ * snapshot is always taken, including at zero remaining time. A matching
+ * observation ends polling immediately; otherwise another wait occurs only
+ * while time remains. When a wait consumes the remaining budget, one more
+ * snapshot is taken unconditionally and judged even if the real timer
+ * overruns. When the repetition has already spent the deadline, stage 1 is
+ * therefore a single observation.
  *
  * With `--resolve` on and no usable entry, first binding has four stages:
  *
@@ -2958,6 +2987,13 @@ export function buildRedactedAiProposalContext(
   return redacted;
 }
 
+/** Keeps binding proposals grounded in accessible evidence without inventing names. */
+const BINDING_PROPOSAL_BASE_INSTRUCTION = 'Identify the exact accessible element matching the supplied description, quote, and role hint in the accessibility tree. If that element has no accessible name, return its role with an empty name (""). Return one ElementBindingProposal outcome. Put it under the "proposal" key.';
+/**
+ * Preserves unchanged test intent when a repair replay encounters a renamed label.
+ */
+const LABEL_DRIFT_SENTENCE = ' This replay repairs a test after the application UI changed, so the visible label of the element may have been renamed. If exactly one element in the accessibility tree fulfils the described intent, return that element even when its name differs from the words in the description. Return the outcome "none" when no element fulfils the intent, and "ambiguous" when more than one does.';
+
 /** Preserves the AI's original answer when observed candidate names are normalized. */
 export function buildProposalDiagnostics(
   proposal: Extract<ElementBindingProposal, { outcome: 'found' }>,
@@ -2990,19 +3026,27 @@ async function groundedTarget(
   // rules. A hit retains the stored fingerprint, components, and exclusions
   // in BindingState for persistence, while its live handle uses current full
   // evidence. No hit refreshes an entry or backfills missing components.
-  // A stored miss reason survives to the re-resolution merge below;
-  // diagnostics from the earlier observation must not choose new exclusions.
+  // The reason of the last verify attempt survives to the re-resolution merge
+  // below; an earlier attempt's reason, taken mid-transition, must not choose
+  // new exclusions, and diagnostics from the replacement observation must not
+  // either.
   let storedMissReason: string | undefined;
   if (stored !== undefined) {
     await session.awaitElementPresence(stored.locator, Math.max(0, deadlineMs - context.clock.monotonicMs()));
-    const verified = await session.resolveGrounded(stored.locator, { mode: 'verify', fingerprint: stored.fingerprint, ...(stored.components === undefined ? {} : { components: stored.components }), ...(stored.ignoredNames === undefined ? {} : { ignoredNames: stored.ignoredNames }) });
+    const query = { mode: 'verify' as const, fingerprint: stored.fingerprint, ...(stored.components === undefined ? {} : { components: stored.components }), ...(stored.ignoredNames === undefined ? {} : { ignoredNames: stored.ignoredNames }) };
+    const verified = await pollUntilDeadline(context, deadlineMs, async () => {
+      const attempt = await session.resolveGrounded(stored.locator, query);
+      // Use type assertion because TypeScript cannot narrow the union across the conditional
+      return attempt.kind === 'hit' ? { done: true, value: attempt as GroundedResolution } : { done: false, last: attempt as GroundedResolution };
+    }) as GroundedResolution;
     if (verified.kind === 'hit') {
       context.bindingStates.set(step.id, { stage: 'acted', locator: stored.locator, fingerprint: stored.fingerprint, storedEntry: stored, ...(stored.components === undefined ? {} : { components: stored.components }), ...(stored.ignoredNames === undefined ? {} : { ignoredNames: stored.ignoredNames }), provenance: 'grounding' });
       context.resolvedVias.set(step.id, 'grounding');
       return verified.element;
     }
     storedMissReason = verified.reason;
-    // This stop point owns diagnostic combinations: only a known fingerprint
+    // Only the final verification supplies the failure diagnostics; earlier
+    // misses contribute no evidence to this result. This stop point owns diagnostic combinations: only a known fingerprint
     // difference justifies difference evidence. Closed slot identities explain
     // the miss without disclosing current screen text.
     if (!context.resolve) {
@@ -3053,10 +3097,14 @@ async function groundedTarget(
     if (jsonContainsResolvedSecret(proposalContext, context.resolvedSecrets)) throw groundingAbort('secret-contaminated');
     const executor = await context.resolveAiExecutor();
     const aiDeadline = composeAiDeadline(context.signal, context.aiTimeoutMs);
-    // The binding task permits an unnamed-element answer without inventing a
-    // name. It is outside the fingerprinted plan-producer bundle, so this
-    // instruction change does not invalidate existing plans.
-    const request = { prompt: buildGeneratorTask('Identify the exact accessible element matching the supplied description, quote, and role hint in the accessibility tree. If that element has no accessible name, return its role with an empty name (""). Return one ElementBindingProposal outcome. Put it under the "proposal" key.'), responseSchema: typedJsonSchema(ElementBindingProposalResponse), context: proposalContext as JsonValueT, signal: aiDeadline.signal };
+    // Repair replays can encounter a renamed label without a change in intent.
+    // Quoted intents are excluded because a quote is the author's exact wording;
+    // this exclusion introduces no additional exact-match enforcement.
+    // LABEL_DRIFT_SENTENCE belongs only to this binding proposal, never plan
+    // generation, stage-2 regeneration, or AI-step execution. It and
+    // BINDING_PROPOSAL_BASE_INSTRUCTION lie outside the fingerprinted
+    // plan-producer bundle, so changes to these strings keep existing plans fresh.
+    const request = { prompt: buildGeneratorTask(BINDING_PROPOSAL_BASE_INSTRUCTION + (context.labelDriftHint && intent.quote === undefined ? LABEL_DRIFT_SENTENCE : '')), responseSchema: typedJsonSchema(ElementBindingProposalResponse), context: proposalContext as JsonValueT, signal: aiDeadline.signal };
     const result = await callAiExecutor(context, step.id, aiDeadline, () => executor.execute(request), (durationMs) => { aiProposalMs = durationMs; });
     // Outcome evidence preserves the provider's distinction between absence
     // and ambiguity without changing failure classification or guidance.
@@ -3923,6 +3971,13 @@ export interface RunOptions {
   /** Whether AI may resolve grounding and trace misses. */
   readonly resolve: boolean;
 
+  /**
+   * Internal hint set only by heal's repair replays to warn the candidate query
+   * that a visible label may have been renamed after the UI changed.
+   * Omission behaves as false; CLI, configuration, and MCP do not expose it.
+   */
+  readonly labelDriftHint?: boolean;
+
   /*
    * Records the caller's explicit request to persist grounding changes when
    * the write-back posture would otherwise keep this invocation memory-only.
@@ -4550,6 +4605,7 @@ async function runCase(deps: RunDeps, options: RunOptions, file: string): Promis
         return aiExecutorPromise;
       },
       resolve: options.resolve,
+      labelDriftHint: options.labelDriftHint === true,
       events: deps.events,
       updateGroundingEntry: (stepId, entry) => {
         loadedGrounding.entries[stepId] = entry;

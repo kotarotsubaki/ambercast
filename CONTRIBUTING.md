@@ -11,7 +11,7 @@ ambercast is published on npm (pre-1.0; the exact version is in `package.json`).
 Requires Node.js >= 22.14.
 
 - `npm run build` — compile `src/` to `dist/` (tsdown) and regenerate the schemas and CLI/capabilities manifests
-- `npm test` — build then run the Vitest suite
+- `npm test` — build and sync the website's generated files, then run the Vitest suite
 - `npm run typecheck` / `npm run lint`
 - Docs site (Astro/Starlight): the website build reads the generated schemas and the CLI/capabilities manifests that the root build writes to `dist/`, so build the root package first, then the site:
   1. `npm ci && npm run build`
@@ -48,9 +48,7 @@ The middle verification layer, a pinned Memos instance driven by `npm run verify
 2. If either run fails, do not merge the release PR. Fix the cause through the normal issue flow first.
 3. After npm publication, run `npm run verify:memos -- --published <version>` against the published package and confirm it ends with `PASS`.
 
-`--case <id>` (repeatable) replays only the named cases, still with zero AI calls, and a selection narrower than the default makes the final line start with `PASS-PARTIAL` and carry `cases=<id>,<id>` (naming every case still selects the default set and keeps the plain `PASS` line). A `PASS-PARTIAL` line is not a whole-set pass. A trailing `known=<id>#<n>` lists a case that is left out because a product bug (issue `#<n>`) stops its fixture from being generated; it is never verified, and the release PR must name it with its issue.
-
-The middle-layer scenario fixture is generated in #624. Until the plan and grounding of every unmarked case are committed, `HEAL_STEP_ID` is set, and both the plain run and `--heal-check` pass, run the one-case smoke in place of steps 1 and 3: `npm run verify:memos -- --case memos-sign-in-create-memo` before merging, and `npm run verify:memos -- --published <version> --case memos-sign-in-create-memo` after publication. Paste each `PASS-PARTIAL` line into the release PR and list the case ids that were not run. This is an interim smoke, not a complete pre-release verification. If the smoke fails, do not merge the release PR, as in step 2. Do not run `--heal-check` until the whole fixture is committed: its heal case has no fixture yet and the settings-entry step id is unset.
+`--case <id>` (repeatable) replays only the named cases, still with zero AI calls, and a selection narrower than the default makes the final line start with `PASS-PARTIAL` and carry `cases=<id>,<id>` (naming every unmarked case still selects the default set and keeps the plain `PASS` line; naming a marked case for replay is a usage error). A `PASS-PARTIAL` line is not a whole-set pass. A trailing `known=<id>#<n>` lists a case that is left out because a product bug (issue `#<n>`) stops its fixture from being generated; it is never verified, and the release PR must name it with its issue.
 
 If `npm run verify:memos` reports stale plans, regenerate the fixture with `npm run verify:memos -- --regenerate` in a normal issue PR before the release. It calls a real AI provider and may ask for secret consent, so run it locally. To rebuild one case, run `npm run verify:memos -- --regenerate --case <id>`: the fixtures of the earlier cases must already exist and be fresh (otherwise the run names the case to regenerate first), and only that case's plan and grounding files are updated. If resolve fails, rerun it without generating again by passing the candidate plan that the failed run printed: `npm run verify:memos -- --regenerate --case <id> --plan <path>`. A one-case run ends with `PASS-PARTIAL`; run `npm run verify:memos` afterwards to replay the whole set.
 

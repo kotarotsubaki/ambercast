@@ -21,6 +21,7 @@ const expectedCases = [
 ];
 const expectedReplayIds = [
   'memos-sign-in-create-memo',
+  'memos-edit-memo',
   'memos-delete-memo',
   'memos-search-memos',
   'memos-tag-filter',
@@ -47,13 +48,10 @@ function fixturePairProblems(dir: URL, marked: readonly string[] = []): string[]
 const markedIds = ((await harnessExports()).CASES as { id: string; knownIssue?: number }[])
   .filter(c => c.knownIssue !== undefined).map(c => c.id);
 describe('committed Memos replay readiness', () => {
-  it('TEST-HARNESS-3 registers seven cases and selects six with only edit-memo marked #722', async () => {
+  it('TEST-MEMOS-1 registers seven cases, marks none, and selects all seven in order', async () => {
     const { CASES, parseArgs } = await harnessExports();
     expect((CASES as { id: string; target: string }[]).map(({ id, target }) => ({ id, target }))).toEqual(expectedCases);
-    expect((CASES as { id: string; target: string; knownIssue?: number }[])
-      .filter(c => c.knownIssue !== undefined)).toEqual([
-      { id: 'memos-edit-memo', target: 'memos', knownIssue: 722 },
-    ]);
+    expect((CASES as { id: string; knownIssue?: number }[]).filter(c => c.knownIssue !== undefined)).toEqual([]);
     expect((parseArgs as (args: string[]) => { cases: string[] })([]).cases).toEqual(expectedReplayIds);
   });
   for (const id of expectedReplayIds) {
@@ -68,12 +66,6 @@ describe('committed Memos replay readiness', () => {
       expect(readiness.status, `${id}: ${JSON.stringify(readiness)}`).toBe('ready');
     });
   }
-  it('TEST-HARNESS-3 leaves edit-memo without a plan or grounding', () => {
-    // Issue #722 covers the navigation-timing stop outside this change.
-    for (const suffix of planSuffixes) {
-      expect(existsSync(new URL(`tests/ambercast/memos-edit-memo${suffix}`, fixture))).toBe(false);
-    }
-  });
 });
 describe('regeneration documentation', () => {
   it('TEST-HARNESS-2 omits the pre-resolve confirms coverage check', () => {
@@ -220,6 +212,12 @@ describe('TEST-63 stable dependency baseline', () => {
 });
 
 describe('memos verification wiring', () => {
+  it('documents default-set selection and the marked-case replay usage error for issue #651', () => {
+    const text = readFileSync(new URL('CONTRIBUTING.md', root), 'utf8');
+    expect.soft(text).toContain('naming every unmarked case still selects the default set');
+    expect.soft(text).toContain('naming a marked case for replay is a usage error');
+    expect.soft(text).not.toContain('naming every case still selects');
+  });
   it('TEST-544-4 exports the frozen seven-case table in the specified id and target order', async () => {
     const { CASES } = await harnessExports();
     expect(Array.isArray(CASES)).toBe(true);
@@ -229,13 +227,15 @@ describe('memos verification wiring', () => {
     expect(Object.isFrozen(CASES)).toBe(true);
   });
 
-  it('TEST-SEL-12 documents --case, PASS-PARTIAL, known= and the interim smoke', () => {
+  it('TEST-SEL-12 documents case selection and release gates without the interim smoke', () => {
     const contributing = readFileSync(new URL('CONTRIBUTING.md', root), 'utf8');
-    for (const text of ['--case <id>', 'PASS-PARTIAL', 'cases=', 'known=',
-      'npm run verify:memos -- --case memos-sign-in-create-memo',
-      'npm run verify:memos -- --published <version> --case memos-sign-in-create-memo',
-      'interim', 'not a complete pre-release verification', 'do not merge the release PR', 'Do not run `--heal-check`']) {
+    for (const text of ['--case <id>', 'PASS-PARTIAL', 'cases=', 'known=', 'do not merge the release PR']) {
       expect(contributing, text).toContain(text);
+    }
+    for (const text of ['generated in #624', 'interim', 'not a complete pre-release verification', 'Do not run `--heal-check`',
+      'npm run verify:memos -- --case memos-sign-in-create-memo',
+      'npm run verify:memos -- --published <version> --case memos-sign-in-create-memo']) {
+      expect(contributing, text).not.toContain(text);
     }
     expect(readFileSync(new URL('AGENTS.md', root), 'utf8')).toContain('--case');
   });

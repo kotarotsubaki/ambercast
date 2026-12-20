@@ -693,7 +693,11 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 
 3. ## 设置元素等待时间 \{#set-resolve-timeout}
 
-   在目标上添加 `"resolveTimeoutMs":<ms>`，可设置解析时等待元素出现的时长。默认值为 `5000`，可接受的范围为 `0` 到 `60000`。
+   在目标上添加 `"resolveTimeoutMs":<ms>`，可设置单个步骤中解析元素的截止时间，单位为毫秒，从步骤开始时计时。默认值为 `5000`，可接受的范围为 `0` 到 `60000`。
+
+   等待一次已保存的定位器出现、重新比对已保存的条目，以及首次绑定的轮询，共用这个截止时间。它决定是否开始下一次等待，并不限制快照、AI 调度和操作的耗时。
+
+   调大该值，步骤停止前的等待也会变长。取 `0` 时只比对一次。
 
 4. ## 允许机密的发送源 \{#allow-secret-origins}
 
@@ -1431,6 +1435,8 @@ ambercast 按下面的顺序选择文件：
 
 这个设置的作用到此为止。它不设置时区、应用侧的语言 Cookie 或应用侧的偏好，也不规定与这些机制之间的优先顺序。
 
+`resolveTimeoutMs` 是单个步骤中解析元素的截止时间，单位为毫秒，从步骤开始时计时。等待一次已保存的定位器出现、重新比对已保存的条目，以及首次绑定的轮询，共用这个截止时间。它决定是否开始下一次等待，并不限制快照、AI 调度和操作的耗时。
+
 ## 配置键列表 {#key-table}
 
 | 键路径 | 类型 | 默认值 | 约束 | 使用方 |
@@ -1479,6 +1485,8 @@ ambercast 按下面的顺序选择文件：
 ## heal 配置 {#heal}
 
 `heal.maxStepRepairs` 限制增量的真实提供方调度次数。`heal.caseTimeoutMs` 是整个用例的准入期限。
+
+heal 回放中的等待会计入 `heal.caseTimeoutMs`。`heal.caseTimeoutMs` 小于 `resolveTimeoutMs` 时，仅修复前回放的等待就可能超过准入期限，此后不会准入任何修复。
 
 ## 定位缓存回写 {#grounding}
 
@@ -2304,6 +2312,7 @@ Source: https://kotarotsubaki.github.io/ambercast/zh-cn/reference/compatibility/
 | `0.8.0` | `5` | `3` | `a11y-neighborhood-v2` | `3.9` |
 | `0.9.0` | `5` | `3` | `a11y-neighborhood-v2` | `3.10` |
 | `0.10.0` | `5` | `4` | `a11y-neighborhood-v2` | `3.11` |
+| `0.11.0` | `5` | `5` | `a11y-neighborhood-v2` | `3.13` |
 
 表中列出 0.1.0、0.2.0、从 0.8.0 起的所有发布版本，以及每个变更了执行计划或定位缓存 schema 版本的发布版本。最新发布版本之后 `main` 上新增的 schema 版本，会在发布时加入此表。当前已发布的 schema 请参阅 [JSON Schema 规范](/ambercast/zh-cn/reference/json-schemas/#publication-metadata)。
 
@@ -2646,7 +2655,7 @@ Source: https://kotarotsubaki.github.io/ambercast/zh-cn/reference/glossary/
 | `.runs` | `.runs` 是默认 `runsDir` 的末尾路径段，并非独立解析的根目录。 | 配置 / [文件布局](/ambercast/zh-cn/reference/file-layout/#run-artifacts) | 伴生产物 |
 | `.test.md` | `.test.md` 是已发现 Prompt 路径获取布局映射所需的确切后缀。 | 布局解析器；[提示词文件格式](/ambercast/zh-cn/reference/prompt-format/#file-identity) | 任意 Markdown |
 | `0.1.0` | `0.1.0` 指代版本库更新日志中 2026-09-03 的发布版本。 | [变更日志](/ambercast/zh-cn/reference/changelog/#release-010) | 产物 Schema 版本 |
-| `0.10.0` | `0.10.0` 是本参考文档集所记录的当前软件包版本。 | package / [兼容性](/ambercast/zh-cn/reference/compatibility/#compatibility-table) | 报告 `3.11` |
+| `0.11.0` | `0.11.0` 是本参考文档集所记录的当前软件包版本。 | package / [兼容性](/ambercast/zh-cn/reference/compatibility/#compatibility-table) | 报告 `3.13` |
 | `2 > 3 > 4 > 1 > 5 > 0` | `2 > 3 > 4 > 1 > 5 > 0` 是进程退出码从强到弱的固定优先级顺序。 | 退出码选择器；[退出码](/ambercast/zh-cn/reference/exit-codes/#aggregation-priority) | 数值大小顺序 |
 | `@ambercast-secret` | `@ambercast-secret` 是被拒绝的旧式 Prompt 语法，必须在重新生成执行计划 v3 产物前移除。 | Prompt 解析器；[迁移机密授权](/ambercast/zh-cn/how-to/upgrade/#migrate-secret-grants) | 机密引用 |
 | `AMBERCAST_AI_PROVIDER` | `AMBERCAST_AI_PROVIDER` 提供环境变量级别的 Provider 覆盖。 | 配置环境变量；[环境变量](/ambercast/zh-cn/reference/environment-variables/#configuration) | CLI `--ai` |
@@ -2991,6 +3000,8 @@ Source: https://kotarotsubaki.github.io/ambercast/zh-cn/reference/cli/run/
 | 定位缓存未命中，未传入 `--resolve` | 无 | 以 `grounding-unresolved` 失败关闭（退出码 4） |
 | 定位缓存未命中，传入 `--resolve` | 解析器；`--ai` 可覆盖 | 实时 AI 解析并可能写回 |
 
+已保存的元素条目直到步骤截止时间仍不匹配，才算未命中。等待的方式和限制见[等待页面切换](/ambercast/zh-cn/explanation/replay-and-grounding/#stored-entry-wait)。
+
 运行时在加载配置或执行文件 I/O 之前，会直接拒绝 `--stale=regenerate`。
 
 运行时负责组装浏览器、由环境变量支持的机密、配置以及可供 `--resolve` 使用的提供商解析器。机密值仅在允许的浏览器接收端从 `AMBERCAST_SECRET_<NAME>` 解析；`run` 从不请求生成同意。
@@ -3035,7 +3046,7 @@ Source: https://kotarotsubaki.github.io/ambercast/zh-cn/reference/cli/run/
 
 ## 每次回放都变化的邻近文字 {#changing-neighbor-text}
 
-已有成分且目标和结构不变时，如果只有邻近文字在每次回放间变化，首次无 AI 回放会停止一次。再次运行 `ambercast run --resolve`，并成功写回定位缓存后，重新确定目标时发现不同的邻近文字，其变化不会再使该元素的回放停止。其他原因造成的停止不在此列，例如上一步引起的页面切换尚未完成。因此不保证该元素此后一定无需 AI 即可回放。目标是否有无障碍名称都适用。
+已有成分且目标和结构不变时，如果只有邻近文字在每次回放间变化，首次无 AI 回放会停止一次。再次运行 `ambercast run --resolve`，并成功写回定位缓存后，重新确定目标时发现不同的邻近文字，其变化不会再使该元素的回放停止。其他原因造成的停止不在此列。因此不保证该元素此后一定无需 AI 即可回放。目标是否有无障碍名称都适用。
 
 v5 之前写入的定位缓存没有成分，因此会多停止一次。第一次 resolve 只重建含成分的严格记录项。下一次 resolve 才添加忽略槽位。
 
@@ -3139,6 +3150,10 @@ heal 最多分三个阶段修复：
 
 第三阶段会解析 AI 执行器并调用生成，因此可能调用真实的提供商。
 
+在修复回放中，heal 解析没有引文的意图所对应的元素时，会向提供商追加一条指令：可见标签可能已被改名。提供商随后可以提议满足该意图的那一个元素，即使它的名称已不同。
+
+对带引文的意图，heal 不会追加这条指令，`run --resolve` 也从不追加。被提议的元素只有在获得授权后才会保存。
+
 heal 从不做新的机密同意决定。第二阶段的候选如果含有无效的机密名、违反允许列表或与环境变量冲突，heal 以 `secret-name-invalid` 拒绝它。第三阶段的候选如果改变了完整的逻辑机密名集合，heal 以 `stage3Rejection.reason: "secret-set-changed"` 拒绝它。这种拒绝不会写入任何执行计划或定位缓存更新。
 
 CLI 面向人的输出随后会打印 `hint: ` 和下面的提示，其中的 `<file>` 会被替换成实际的 prompt 路径。`--json` 输出包含 `stage3Rejection`，不含提示。
@@ -3161,6 +3176,8 @@ CLI 面向人的输出随后会打印 `hint: ` 和下面的提示，其中的 `<
 ## 前置条件与写入 {#preconditions}
 
 除 `--list` 外，加载某个 prompt 的执行计划之后，该执行计划引用的每个目标都必须设置 `healReplayIsolation: "idempotent"`，否则 heal 会让这个 prompt 以 `CONFIG_INVALID` 失败，退出码为 `2`。`healReplayIsolation` 的默认值是 `stateful`。执行计划没有引用的其他目标不会阻止 heal。
+
+第三阶段只在原执行计划引用的目标范围内重新生成执行计划。使用其他已配置目标的候选属于无效的 AI 响应，错误码为 `AI_RESPONSE_INVALID`；但如果原执行计划引用了多个目标，且响应同时报告了非空的 `ambiguities`，则结果为 `PROMPT_AMBIGUOUS`。heal 不会回放该候选。
 
 heal 会缓冲执行计划和定位缓存的写入，直到获得授权后才结算。不过每次测量仍可能通过 `runsDir` 内的存储写入尝试证据，这可能发生在授权之前，也可能发生在 `--dry-run` 期间。
 
@@ -3364,7 +3381,7 @@ Source: https://kotarotsubaki.github.io/ambercast/zh-cn/spec/overview/
 
 ## 状态 {#status}
 
-本规范描述了 ambercast 0.10.0 接受的工件。该实现接受执行计划模式版本 5 和定位缓存模式版本 5，且仍可读取 v4 定位缓存 (`src/core/ir/schema.ts:62`) (`src/core/ir/schema.ts:74`)。
+本规范描述了 ambercast 0.11.0 接受的工件。该实现接受执行计划模式版本 5 和定位缓存模式版本 5，且仍可读取 v4 定位缓存 (`src/core/ir/schema.ts:62`) (`src/core/ir/schema.ts:74`)。
 
 ## 规范性用语 {#normative-language}
 
@@ -3651,7 +3668,9 @@ Source: https://kotarotsubaki.github.io/ambercast/zh-cn/spec/steps/
 
 断言检查在观测失败后，以最多 100ms 的间隔轮询，直到步骤截止时间。`timeoutMs` 会覆盖目标的 `resolveTimeoutMs` 作为该截止时间；取值为零时仍会求值一次。
 
-轮询适用于首次绑定的第一阶段、执行计划中的断言，以及由 AI 指挥的断言工具。它也适用于轨迹回放的两种判定，即事件判定和验证判定。执行计划中的断言包括三种带引文元素的检查，以及 `text-visible` 和 `url-matches` 的浏览器检查路径。由 AI 指挥的断言工具和轨迹回放使用目标的 `resolveTimeoutMs`。这些位置在等待到达截止时间后，各自做最后一次观测，由这次观测决定结果。
+轮询适用于首次绑定的第一阶段、已保存元素条目的比对、执行计划中的断言，以及由 AI 指挥的断言工具。它也适用于轨迹回放的两种判定，即事件判定和验证判定。执行计划中的断言包括三种带引文元素的检查，以及 `text-visible` 和 `url-matches` 的浏览器检查路径。已保存元素条目的比对、由 AI 指挥的断言工具和轨迹回放使用目标的 `resolveTimeoutMs`。这些位置在等待到达截止时间后，各自做最后一次观测，由这次观测决定结果。
+
+单次等待已保存的定位器出现、重复比对已保存的元素条目，以及首次绑定，共用同一个步骤截止时间。截止时间从步骤开始时计时，在它们之间不会重新计时。
 
 `element-visible`、`text-equals` 和 `element-count` 从不查询或更新定位缓存，也不调用 AI：无论是否带 `--resolve`，它们都会轮询 `accessibilitySnapshot()` 和 `matchQuotedCandidates`，直到截止时间 (`src/usecases/run.ts:3071-3184`)。
 
@@ -4291,17 +4310,18 @@ Source: https://kotarotsubaki.github.io/ambercast/zh-cn/spec/changelog/
 
 | 变更 | 证据 | 迁移义务 |
 | --- | --- | --- |
+| 带截止时间的轮询也适用于已保存元素条目的比对。出现未命中后，ambercast 最多等待 100ms 后重新比对，直到条目匹配或步骤截止时间已过；比对本身另需时间。截止时间的最终观测匹配则回放继续，不匹配则停止或重新解析。定位缓存、执行计划、报告和配置的格式不变。 | `repo:src/usecases/run.ts` | 无需迁移。依赖已保存条目未命中后立即停止的测试，需要预留最长 `resolveTimeoutMs` 的等待。 |
 | report 3.12 → 3.13 新增步骤 `binding.ignoredNames`、`neighbor-name-ignored` 警告，以及 recoverable-miss 的 `verification`、`difference` 和 `changedNames`。 | `repo:src/report/schema.ts`, `repo:src/usecases/run.ts` | 已保存的 3.12 及更早报告仍可读取，不补充新字段。新输出和公开 Schema 只接受 3.13。 |
 | 定位缓存 v4 → v5 为元素记录项添加可选的 `components` 和 `ignoredNames`。跨次回放可使用已保存的邻近名称忽略槽位；同次回放的操作仍由完整指纹保护。 | `src/core/ir/schema.ts`、`src/core/ir/fingerprint.ts` | v4 仍可读取，无须重新生成。新写入的文档使用 v5；没有改动的运行保持文件不变。v5 Schema 仅接受 v5，v4 Schema 保持冻结。旧版 ambercast 无法读取 v5；回退时通过 `ambercast run --resolve --update-cache` 重新生成定位缓存。 |
-| report 3.11 → 3.12 新增可选的 `replayReadiness`。 | `repo:src/report/schema.ts:58` | 没有此字段的旧版报告仍可读取。执行计划 5 和定位缓存 4 不变，无需重新生成。 |
-| 用例的所有步骤都通过后，click、press、fill、fill-secret 和 capture 的定位缓存条目也会在允许回写时保存。定位缓存格式不变。 | `repo:src/usecases/run.ts:3490-3524`, `repo:src/usecases/run.ts:4431-4437` | 无需迁移。 |
+| report 3.11 → 3.12 新增可选的 `replayReadiness`。 | `repo:src/report/schema.ts:59` | 没有此字段的旧版报告仍可读取。执行计划 5 和定位缓存 4 不变，无需重新生成。 |
+| 用例的所有步骤都通过后，click、press、fill、fill-secret 和 capture 的定位缓存条目也会在允许回写时保存。定位缓存格式不变。 | `repo:src/usecases/run.ts:3744-3778`, `repo:src/usecases/run.ts:4731-4737` | 无需迁移。 |
 | provider 响应新增可选 `assumptions`；`ambiguities` 仅表示目标分配未确定。producer 指纹改变，已有执行计划过期。 | `repo:src/core/ir/schema.ts`, `repo:src/core/ai/plan-producer-bundle.ts` | 按[生成器变更后重新定位](/ambercast/zh-cn/how-to/upgrade/#reground-after-producer-change) 重新生成执行计划并重建定位缓存。 |
 | report 3.10 → 3.11 新增 `generator-assumption` 警告。Stage 3 接受的假设仅出现在 `healed` 行的可选 `warnings` 中。假设不会阻止 generate 或 heal。单目标响应的歧义变为可重试的 `AI_RESPONSE_INVALID`，退出码为 3。多目标分配未确定时仍为 `PROMPT_AMBIGUOUS`，退出码为 2。 | `repo:src/report/schema.ts`, `repo:src/usecases/generate.ts`, `repo:src/usecases/heal.ts` | 验证封闭 union 的使用者必须 (MUST) 使用 3.11 Schema。参见[升级步骤](/ambercast/zh-cn/how-to/upgrade/#reground-after-producer-change)。 |
 | 移除 CLI 的 `--strict` 及 MCP generate 输入 `strict`。 | `repo:src/core/cli/manifest.ts`, `repo:src/adapters/mcp/tool-schemas.ts` | 从调用中删除两者。`generate --strict` 因未知选项以退出码 2 结束，MCP 拒绝 `strict`。参见[升级步骤](/ambercast/zh-cn/how-to/upgrade/#reground-after-producer-change)。 |
 | 生成器的 confirms 指令不再让提供方排除前面的动作。它会列出那些其预期效果有已验证状态作为证据的前置 click、press、fill、fill-secret 或 capture 步骤，因此位于提交之前的 fill 也可以被确认并保存。producer bundle 指纹会变化。执行计划 5、定位缓存 4 和 report 3.10 保持不变。 | `repo:src/core/ai/prompt-envelope.ts` | 早期版本生成的所有执行计划都已过期。先运行 `ambercast generate`，再运行 `ambercast run --resolve --update-cache`。重新生成会把定位缓存替换为空缓存，因此每个元素步骤都会重新绑定。没有逐字引用的步骤会调用一次 AI。然后确认普通的 `ambercast run` 以零次 AI 调用通过。执行计划始终提交；只有 `grounding.repositoryPolicy` 为 `committed` 时才将定位缓存与执行计划一起提交，为 `uncommitted` 时保留在本地。 |
 | 定位缓存 v3 → v4 允许按 role 唯一的无名称元素的定位器携带空 accessible name。v2 和 v3 已废弃：check 报告 stale-grounding，不带 --resolve 的 run 以 GROUNDING_UNRESOLVED 失败，heal 在定位缓存重新生成前失败。 | `repo:src/core/ir/schema.ts` | 运行 ambercast run --resolve --update-cache 重新生成定位缓存；AI 步骤会重新执行。generate 将未改变执行计划的 v2 或 v3 定位缓存替换为空的 v4。旧版 ambercast 无法读取 v4，其 generate 会将 v4 替换为空的 v3。 回退后需要使用旧版本重新生成定位缓存。旧版本拒绝空名称，因此无法恢复无名称元素的绑定。不得用不同 ambercast 版本处理同一定位缓存。 |
 | report 3.9 → 3.10：新增 `CASE_ABORTED`（environment、case 作用域、退出码 3、`{reason, stepId}` details）和 `PROMPT_AMBIGUOUS`（usage、case 作用域、退出码 2、`{ambiguities}` details）。每个 `run` CaseAbort、agentic 目标拒绝和未分类异常结果行现在都携带对应的 case 错误，而不是没有错误；`heal` 将 Stage 3 和最终回放的失败作为 case 错误报告，涵盖所有 kind，而非仅限 agentic。generate 或 heal 的 Stage 3 因提示词歧义而失败时，会产生 `PROMPT_AMBIGUOUS`（退出码 2），而不是无错误代码的崩溃（退出码 3）。 | `repo:src/report/schema.ts`, `repo:src/usecases/run.ts`, `repo:src/usecases/heal-report.ts`, `repo:src/usecases/generate.ts` | Report 消费者必须 (MUST) 接受当前的 `3.10` 契约，包括携带 case 作用域 details 的 `CASE_ABORTED` 和 `PROMPT_AMBIGUOUS`。此 report 变更仅为新增内容，无需重新生成 执行计划 或 定位缓存。`heal` 报告中每个 case 的 `errors` 会增多，`summary` 中标记为 `errored` 的结果行也会增多；断言这些结果行的 `errors` 为空的测试必须考虑新的 case 错误。依赖提示词歧义时旧有无错误代码的退出码 3 崩溃的测试，必须改为期待退出码 2 和一条结果行 (`repo:src/report/schema.ts`)。 |
-| report 3.8 → 3.9：为 `AiResponseIssueCode` 新增四个确认引用 issue code，并为 case 范围的 environment 错误新增 `AGENTIC_STEP_FAILED`。同一版本中，AI 引导的断言工具和追踪回放的合格/不合格判定采用了带截止时间的轮询。 | `repo:src/report/schema.ts:98,169-174`, `repo:src/usecases/run.ts` | Report 消费者必须 (MUST) 接受当前的 `3.9` 契约，包括 `AiResponseIssueCode` 中的 `confirms-unknown-step`、`confirms-not-earlier`、`confirms-not-action` 和 `confirms-duplicate`，以及携带 case 范围 details 的 `AGENTIC_STEP_FAILED`。此 report 变更仅为新增内容，无需重新生成 执行计划 或 定位缓存。依赖 AI 引导的断言工具或追踪回放单次不合格观测的测试，需要考虑截止时间前的轮询 (`repo:src/report/schema.ts:98,169-174`)。 |
+| report 3.8 → 3.9：为 `AiResponseIssueCode` 新增四个确认引用 issue code，并为 case 范围的 environment 错误新增 `AGENTIC_STEP_FAILED`。同一版本中，AI 引导的断言工具和追踪回放的合格/不合格判定采用了带截止时间的轮询。 | `repo:src/report/schema.ts:99,170-175`, `repo:src/usecases/run.ts` | Report 消费者必须 (MUST) 接受当前的 `3.9` 契约，包括 `AiResponseIssueCode` 中的 `confirms-unknown-step`、`confirms-not-earlier`、`confirms-not-action` 和 `confirms-duplicate`，以及携带 case 范围 details 的 `AGENTIC_STEP_FAILED`。此 report 变更仅为新增内容，无需重新生成 执行计划 或 定位缓存。依赖 AI 引导的断言工具或追踪回放单次不合格观测的测试，需要考虑截止时间前的轮询 (`repo:src/report/schema.ts:99,170-175`)。 |
 | 带截止时间的轮询（`run.ts` 中的八个站点：首次绑定阶段 1、四个 执行计划 assert 循环（包括 `text-visible` / `url-matches` 的浏览器检查路径）、AI 引导的断言工具，以及追踪回放的两个合格/不合格判定（事件与验证））在到达截止时间的等待之后，总会再进行一次观测，并将该次观测判定为最终结果（即使真实计时器在截止时间之后才触发）。元素 assert 的 `expected` 文字在没有 `roleHint` 时不包含角色部分。 | `repo:src/usecases/run.ts` | 无需重新生成 执行计划、定位缓存 或 report。依赖截止前陈旧样本（或无 roleHint 时含双空格的 `expected` 文字）的测试需要更新期望值。 |
 | 执行计划 v4 → v5 为涉及元素的步骤新增有来源依据的 `intent`／`confirms` 字段及限定于 Target 的 `locale`；定位缓存 v2 → v3 将单独的指纹证据替换为 `{locator, fingerprint, intentDigest, provenance}`；report 3.7 → 3.8 新增 heal Stage 1 的 `binding` 诊断和原因词汇。 | `repo:src/core/ir/schema.ts`, `repo:src/report/schema.ts` | 重新生成 v4 执行计划；v5 是接受的 执行计划 格式。v2 定位缓存 伴生文档也已废弃，必须随对应 执行计划 一起重新生成。 |
 | TP3：通过完整的 registry 统一 executor 的 kind 词汇，并删除 TP2 引入但不可达的 `executor-unregistered` 原因。未启用 `--resolve` 时，element step 的 grounding 未命中统一报告 `GROUNDING_UNRESOLVED`：退出码由 3 变为 4，且从无错误代码变为有代码。Plan v4、grounding v2 和 config schema 保持不变；report 3.7 仅缩小 browser launch 的 reason 枚举。 | `repo:src/core/executor/kinds.ts`, `repo:src/adapters/browser/registry.ts`, `repo:src/usecases/run.ts`, `repo:src/report/schema.ts` | 报告使用方应移除 `executor-unregistered`，并接受 element step 的 `GROUNDING_UNRESOLVED`。无需重新生成执行计划或定位缓存。 |
@@ -4309,17 +4329,17 @@ Source: https://kotarotsubaki.github.io/ambercast/zh-cn/spec/changelog/
 | 执行计划 v3 → v4 为步骤新增必填的目标名称，重命名元素引用，并移除执行计划中的浏览器选择。 | `repo:src/core/ir/schema.ts` | 重新生成 v3 的执行计划；v4 是被接受的执行计划格式。 |
 | 定位缓存 v1 → v2 把追踪定位器的字段改名为 `element`。 | `repo:src/core/ir/schema.ts` | 与执行计划 v4 一起重新生成定位缓存。 |
 | report 3.6 → 3.7 新增步骤的目标名称和每个目标的会话。 | `repo:src/report/schema.ts` | 使用方必须 (MUST) 接受 report `3.7` 的字段。 |
-| 执行计划 v1 → v2 增加指令覆盖率 | `repo:src/core/ir/schema.ts:46-62`,, `repo:src/core/ir/schema.ts:902` | 生成者与消费者必须 (MUST) 拒绝 v1 并重新生成或报告其过时；不得 (MUST NOT) 对其进行就地迁移 (`repo:src/core/ir/schema.ts:1542`)。 |
-| fingerprint v1 → v2 | `repo:CHANGELOG.md:257` | v2 是唯一被接受的标签。带有覆盖声明的当前出处文档在随后的严格/规范验证失败时，完整性必须 (MUST) 判定为失败；未带有该声明的伴随文档在 `run` 中可能发生缓存未命中，而 `check` 定位缓存 检查将模式无效的内容归类为 `invalid`（公开状态依据 [新鲜度与摘要](/ambercast/zh-cn/spec/freshness/#freshness-consequences)） (`repo:src/usecases/run.ts:794-801`) (`repo:src/usecases/check-grounding.ts:62-63`)。 |
-| 生成者 bundle 指纹进入 `inputsDigest` | `repo:CHANGELOG.md:219` | 变更前生成的 执行计划 必须 (MUST) 重新生成，因为它们已过时 (`repo:CHANGELOG.md:219`)。 |
-| report 2.0 → 3.0 | `repo:CHANGELOG.md:237`,, `repo:CHANGELOG.md:234` | Report 消费者必须 (MUST) 接受当前的 `3.0` 契约，而不是从 执行计划 版本推断兼容性 (`repo:src/report/schema.ts:58`)。 |
-| report 3.0 → 3.1 | `repo:src/report/schema.ts:393-436` | Report 消费者必须 (MUST) 接受当前的 `3.1` 契约（包括可选的结构化错误诊断），而不是从 执行计划 版本推断兼容性 (`repo:src/report/schema.ts:393-436`)。 |
-| report 3.1 → 3.2 | `repo:src/report/schema.ts:243,397` | Report 消费者必须 (MUST) 接受当前的 `3.2` 契约（包括可选的 `PROMPT_PATH_INVALID` details 分支），而不是从 执行计划 版本推断兼容性 (`repo:src/report/schema.ts:243,397`)。 |
-| report 3.2 → 3.3 | `repo:src/report/schema.ts:614,1032` | Report 消费者必须 (MUST) 接受当前的 `3.3` 契约（包括可选的 AI 调用计量字段），而不是从 执行计划 版本推断兼容性 (`repo:src/report/schema.ts:614,1032`)。 |
-| report 3.3 → 3.4 | `repo:src/report/schema.ts:317,405,430` | Report 消费者必须 (MUST) 接受当前的 `3.4` 契约（包括可选的 `BROWSER_LAUNCH_FAILED` details 分支），而不是从 执行计划 版本推断兼容性 (`repo:src/report/schema.ts:317,405,430`)。 |
-| 执行计划 v2 → v3 删除 secret-grant provenance | `repo:src/core/ir/schema.ts:876-884`,, `repo:src/core/ir/schema.ts:682-698` | 生成者与消费者必须 (MUST) 拒绝 v2 并重新生成或报告其过时；不得 (MUST NOT) 对其进行就地迁移 (`repo:src/core/ir/schema.ts:1542`)。 |
-| report 3.4 → 3.5 | `repo:src/report/schema.ts:86-88,281,421-424,1029-1030` | Report 消费者必须 (MUST) 接受当前的 `3.5` 契约（包括三个新的 secret-policy error code：`SECRET_ENV_VAR_COLLISION`、`SECRET_CONSENT_REQUIRED`、`SECRET_SYNTAX_REJECTED`、可选的 `GROUNDING_UNRESOLVED` details 分支 (`stepId`) (`reason`)，以及可选的 `GenerateResult.secrets`/`warnings` fields），而不是从 执行计划 版本推断兼容性 (`repo:src/report/schema.ts:86-88,281,421-424,1029-1030`)。 |
-| report 3.5 → 3.6 | `repo:src/report/schema.ts:834,843,857,866` | Report 消费者必须 (MUST) 接受当前的 `3.6` 契约，包括所有四个 completed heal-result 分支新增的可选 `repairTrace` 诊断字段，而不是从 执行计划 版本推断兼容性。该字段投影每个案例的 Stage 1/2/3 尝试与结果历史（issue #383 / SPEC-9 至 SPEC-12）。admission-denied 阶段不会添加 `repairTrace` 条目，仅通过 `stopReason: "attempt-limit" \| "deadline"` 体现；被中断（interrupted）的工作完全不会产生 completed 结果（报告为 `skipped`），因此既没有 `repairTrace` 条目，也没有 `stopReason` (`repo:src/report/schema.ts:834,843,857,866`)。 |
+| 执行计划 v1 → v2 增加指令覆盖率 | `repo:src/core/ir/schema.ts:46-62`,, `repo:src/core/ir/schema.ts:906` | 生成者与消费者必须 (MUST) 拒绝 v1 并重新生成或报告其过时；不得 (MUST NOT) 对其进行就地迁移 (`repo:src/core/ir/schema.ts:1654`)。 |
+| fingerprint v1 → v2 | `repo:CHANGELOG.md:297` | v2 是唯一被接受的标签。带有覆盖声明的当前出处文档在随后的严格/规范验证失败时，完整性必须 (MUST) 判定为失败；未带有该声明的伴随文档在 `run` 中可能发生缓存未命中，而 `check` 定位缓存 检查将模式无效的内容归类为 `invalid`（公开状态依据 [新鲜度与摘要](/ambercast/zh-cn/spec/freshness/#freshness-consequences)） (`repo:src/usecases/run.ts:898-905`) (`repo:src/usecases/check-grounding.ts:62-63`)。 |
+| 生成者 bundle 指纹进入 `inputsDigest` | `repo:CHANGELOG.md:259` | 变更前生成的 执行计划 必须 (MUST) 重新生成，因为它们已过时 (`repo:CHANGELOG.md:259`)。 |
+| report 2.0 → 3.0 | `repo:CHANGELOG.md:277`,, `repo:CHANGELOG.md:274` | Report 消费者必须 (MUST) 接受当前的 `3.0` 契约，而不是从 执行计划 版本推断兼容性 (`repo:src/report/schema.ts:59`)。 |
+| report 3.0 → 3.1 | `repo:src/report/schema.ts:446-489` | Report 消费者必须 (MUST) 接受当前的 `3.1` 契约（包括可选的结构化错误诊断），而不是从 执行计划 版本推断兼容性 (`repo:src/report/schema.ts:446-489`)。 |
+| report 3.1 → 3.2 | `repo:src/report/schema.ts:244,450` | Report 消费者必须 (MUST) 接受当前的 `3.2` 契约（包括可选的 `PROMPT_PATH_INVALID` details 分支），而不是从 执行计划 版本推断兼容性 (`repo:src/report/schema.ts:244,450`)。 |
+| report 3.2 → 3.3 | `repo:src/report/schema.ts:735,1161` | Report 消费者必须 (MUST) 接受当前的 `3.3` 契约（包括可选的 AI 调用计量字段），而不是从 执行计划 版本推断兼容性 (`repo:src/report/schema.ts:735,1161`)。 |
+| report 3.3 → 3.4 | `repo:src/report/schema.ts:370,458,483` | Report 消费者必须 (MUST) 接受当前的 `3.4` 契约（包括可选的 `BROWSER_LAUNCH_FAILED` details 分支），而不是从 执行计划 版本推断兼容性 (`repo:src/report/schema.ts:370,458,483`)。 |
+| 执行计划 v2 → v3 删除 secret-grant provenance | `repo:src/core/ir/schema.ts:880-888`,, `repo:src/core/ir/schema.ts:686-702` | 生成者与消费者必须 (MUST) 拒绝 v2 并重新生成或报告其过时；不得 (MUST NOT) 对其进行就地迁移 (`repo:src/core/ir/schema.ts:1654`)。 |
+| report 3.4 → 3.5 | `repo:src/report/schema.ts:87-89,319,474-477,1158-1159` | Report 消费者必须 (MUST) 接受当前的 `3.5` 契约（包括三个新的 secret-policy error code：`SECRET_ENV_VAR_COLLISION`、`SECRET_CONSENT_REQUIRED`、`SECRET_SYNTAX_REJECTED`、可选的 `GROUNDING_UNRESOLVED` details 分支 (`stepId`) (`reason`)，以及可选的 `GenerateResult.secrets`/`warnings` fields），而不是从 执行计划 版本推断兼容性 (`repo:src/report/schema.ts:87-89,319,474-477,1158-1159`)。 |
+| report 3.5 → 3.6 | `repo:src/report/schema.ts:963,972,986,995` | Report 消费者必须 (MUST) 接受当前的 `3.6` 契约，包括所有四个 completed heal-result 分支新增的可选 `repairTrace` 诊断字段，而不是从 执行计划 版本推断兼容性。该字段投影每个案例的 Stage 1/2/3 尝试与结果历史（issue #383 / SPEC-9 至 SPEC-12）。admission-denied 阶段不会添加 `repairTrace` 条目，仅通过 `stopReason: "attempt-limit" \| "deadline"` 体现；被中断（interrupted）的工作完全不会产生 completed 结果（报告为 `skipped`），因此既没有 `repairTrace` 条目，也没有 `stopReason` (`repo:src/report/schema.ts:963,972,986,995`)。 |
 
 ## 兼容性策略 {#compatibility-policy}
 
@@ -4329,7 +4349,7 @@ Source: https://kotarotsubaki.github.io/ambercast/zh-cn/spec/changelog/
 
 变更日志在一个规范位置记录了兼容性变更及其重新生成后果，因此消费者无需从软件包版本控制中推断产物兼容性。
 
-被否决的备选方案是仅跟踪软件包发布。生成者契约指纹的变更，可能在执行计划的模式版本不变时使执行计划过期，所以该方案被否决 (`repo:CHANGELOG.md:219`) (`repo:src/core/ir/schema.ts:46-62`)。
+被否决的备选方案是仅跟踪软件包发布。生成者契约指纹的变更，可能在执行计划的模式版本不变时使执行计划过期，所以该方案被否决 (`repo:CHANGELOG.md:259`) (`repo:src/core/ir/schema.ts:46-62`)。
 
 ---
 
@@ -4407,7 +4427,7 @@ Source: https://kotarotsubaki.github.io/ambercast/zh-cn/explanation/replay-and-g
 
 元素条目保存定位器、指纹、意图摘要和出处。解析时使用保存的定位器并校验指纹。条目的结构见[定位缓存文档](/ambercast/zh-cn/spec/grounding-document/)。
 
-解析器会区分命中与 `fingerprint-mismatch`、`element-not-found`、`ambiguous-match`、`snapshot-invalid`、`secret-contaminated`。已保存的忽略槽位允许按下述有限规则匹配。`snapshot-invalid` 和 `secret-contaminated` 会中止该用例。
+解析器会区分命中与 `fingerprint-mismatch`、`element-not-found`、`ambiguous-match`、`snapshot-invalid`、`secret-contaminated`。已保存的忽略槽位允许按下述有限规则匹配。计算或重新解析元素时，`snapshot-invalid` 和 `secret-contaminated` 会中止该用例。在已保存条目的等待期间，`snapshot-invalid` 视为未命中，会重试到步骤截止时间。已保存条目的比对不会返回 `secret-contaminated`。
 
 回放随后走以下四条路径之一：
 
@@ -4415,6 +4435,8 @@ Source: https://kotarotsubaki.github.io/ambercast/zh-cn/explanation/replay-and-g
 - 完整性失败：无论是否传入 `--resolve`，都失败关闭。
 - 可恢复的未命中且带 `--resolve`：实时解析。
 - 可恢复的未命中且不带 `--resolve`：以 `GROUNDING_UNRESOLVED` 停止，退出码为 4。
+
+元素条目直到步骤截止时间仍不匹配，才算未命中。详见[等待页面切换](#stored-entry-wait)。
 
 相关链接：[定位缓存文档](/ambercast/zh-cn/spec/grounding-document/)、[元素指纹](/ambercast/zh-cn/spec/fingerprint/)、[ambercast run](/ambercast/zh-cn/reference/cli/run/#ai-calls)
 
@@ -4428,9 +4450,9 @@ Source: https://kotarotsubaki.github.io/ambercast/zh-cn/explanation/replay-and-g
 
 ## 显式解析下的未命中 {#miss-with-explicit-resolution}
 
-完整性校验失败的定位缓存，即使带 `--resolve` 也会失败关闭，例如 JSON 无效，或覆盖证明、校验证明失败。
+完整性校验失败的定位缓存，即使带 `--resolve` 也会失败关闭，例如覆盖证明或校验证明失败。JSON 无效不属于此类：它无法携带可读取的覆盖主张，因此算缓存未命中，`--resolve` 会解决它。
 
-`--resolve` 只处理两类情况：定位缓存不存在，以及结构有效但可恢复的条目。由已淘汰格式版本写入的定位缓存也属于可恢复情况。对含有元素绑定步骤的执行计划，不带 `--resolve` 时 `run` 会将其报告为 `GROUNDING_UNRESOLVED`，而 `run --resolve --update-cache` 会重新生成它。
+`--resolve` 只处理两类情况：定位缓存不存在，或整体不可用，例如 JSON 无效，或缺少该步骤的条目；以及结构有效但可恢复的条目。由已淘汰格式版本写入的定位缓存也属于可恢复情况。对含有元素绑定步骤的执行计划，不带 `--resolve` 时 `run` 会将其报告为 `GROUNDING_UNRESOLVED`。当实时解析找到元素且用例按下文方式保存时，`run --resolve --update-cache` 会重新生成它。
 
 带 `--resolve` 时，元素未命中会实时解析。要在用例运行过程中确认绑定，至少一个步骤必须在 `confirms` 中列出该操作。当这些步骤都以有效依据通过时，ambercast 将条目列为待保存内容。
 
@@ -4450,9 +4472,27 @@ Source: https://kotarotsubaki.github.io/ambercast/zh-cn/explanation/replay-and-g
 
 相关链接：[ambercast run](/ambercast/zh-cn/reference/cli/run/#resolve)、[读取结构化输出](/ambercast/zh-cn/agents/reading-structured-output/#decision-tree)
 
+## 等待页面切换 {#stored-entry-wait}
+
+已保存的元素条目与当前页面不一致时，ambercast 不会因为第一次比对失败就判定为未命中。出现不一致后，它最多等待 100 ms，然后重新比对，直到条目匹配或步骤截止时间已过。比对本身另外耗时。
+
+截止时间是步骤开始时刻加上目标的 `resolveTimeoutMs`。上一步的操作仍在切换页面时，只要页面切换完成后条目能够匹配，该步骤仍无需调用 AI 即可继续回放。
+
+等待不会改变匹配的判定标准。ambercast 沿用不等待时的同一套规则，包括已保存的忽略槽位，并且不会操作不匹配的元素。
+
+到截止时间条目仍不匹配，该步骤即为未命中。不带 `--resolve` 时，回放以 `GROUNDING_UNRESOLVED` 停止，退出码为 4。带 `--resolve` 时，ambercast 实时解析该元素。
+
+因此，页面确实已经变化的步骤，也会先等完截止时间的剩余部分，再停止或重新解析。调大 `resolveTimeoutMs` 会延长这段等待，上限为 `60000`。取 `0` 时只比对一次。
+
+这里有两个限制。第一，指纹按 role 和名称覆盖目标、它的父元素和相邻的兄弟元素。指纹不标识页面，也不标识记录。
+
+等待期间，如果正在离开的页面在同名元素周围显示相同的 role 和名称，且 locator 只匹配该元素，ambercast 会操作它。这个差别有影响时，请在操作之前添加 `assert` 步骤，检查只有新页面才有的内容，并添加 `element-count` 断言，要求只有旧页面才有的元素数量为 `0`。每个断言都会反复检查到步骤截止时间，因此操作只会在两者都成立之后执行。
+
+第二，不带 `--resolve` 的回放只在截止时间前没有任何比对匹配时才会停止，因此页面切换晚于截止时间的目标，请调大 `resolveTimeoutMs`。如果正在离开的页面已经匹配该条目，ambercast 会立即操作它，调大 `resolveTimeoutMs` 也没有作用。带 `--resolve` 时，ambercast 按截止时间那一刻的页面重新解析，而那一刻的页面可能仍是正在离开的页面。
+
 ## 每次回放都变化的邻近文字 {#changing-neighbor-text}
 
-已有成分且目标和结构不变时，如果只有邻近文字在每次回放间变化，首次无 AI 回放会停止一次。再次运行 `ambercast run --resolve`，并成功写回定位缓存后，重新确定目标时发现不同的邻近文字，其变化不会再使该元素的回放停止。其他原因造成的停止不在此列，例如上一步引起的页面切换尚未完成。因此不保证该元素此后一定无需 AI 即可回放。目标是否有无障碍名称都适用。
+已有成分且目标和结构不变时，如果只有邻近文字在每次回放间变化，首次无 AI 回放会停止一次。再次运行 `ambercast run --resolve`，并成功写回定位缓存后，重新确定目标时发现不同的邻近文字，其变化不会再使该元素的回放停止。其他原因造成的停止不在此列。因此不保证该元素此后一定无需 AI 即可回放。目标是否有无障碍名称都适用。
 
 v5 之前写入的定位缓存没有成分，因此会多停止一次。第一次 resolve 只重建含成分的严格记录项。下一次 resolve 才添加忽略槽位。
 

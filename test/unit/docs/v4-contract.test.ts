@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { RawConfig } from '../../../src/core/config/schema.js';
 // @ts-expect-error The website's .mjs script has no TypeScript declaration.
-import { main as syncSpec } from '../../../website/scripts/sync-spec.mjs';
+import { renderSpecPages } from '../../../website/scripts/sync-spec.mjs';
 
 const expected = JSON.parse(readFileSync(new URL('../../fixtures/docs-v4-expectations.json', import.meta.url), 'utf8')) as {
   versions: { plan: string; grounding: string; report: string };
@@ -47,23 +47,17 @@ function trackedMatches(pattern: string, paths: readonly string[]): string[] {
 
 describe('TP3 source vocabulary', () => {
   it('keeps the synced EN changelog page in sync with docs/spec/changelog.md (TEST-12)', async () => {
-    const enChangelogPath = new URL('../../../website/src/content/docs/spec/changelog.md', import.meta.url);
-    let before: string;
+    const { pages, diagnostics } = await renderSpecPages({ websiteRoot: fileURLToPath(new URL('../../../website/', import.meta.url)) });
+    expect(diagnostics).toEqual([]);
+    const changelog = pages.find((page: { file: string; output: string }) => page.file.endsWith('website/src/content/docs/spec/changelog.md'));
+    expect(changelog).toBeDefined();
+    let actual: string | undefined;
     try {
-      before = await readFile(enChangelogPath, 'utf8');
+      actual = await readFile(changelog!.file, 'utf8');
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
-      throw error;
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     }
-    const originalExitCode = process.exitCode;
-    try {
-      process.exitCode = undefined;
-      await syncSpec({ websiteRoot: fileURLToPath(new URL('../../../website/', import.meta.url)) });
-      expect(process.exitCode).toBeUndefined();
-      expect(await readFile(enChangelogPath, 'utf8')).toBe(before);
-    } finally {
-      process.exitCode = originalExitCode;
-    }
+    expect(actual, 'The synced spec page website/src/content/docs/spec/changelog.md is missing or stale. Run `npm --prefix website run sync` (`npm test` runs it through `pretest`).').toBe(changelog!.output);
   });
 
   it('records the TP3 contract and matching evidence in each specification changelog', () => {

@@ -11,7 +11,9 @@ import { rejectOnAbort } from '#core/ai/reject-on-abort.js';
 import { AiExecutorUnavailableError } from '#core/errors/ai-executor-unavailable-error.js';
 import { AiResponseInvalidError } from '#core/errors/ai-response-invalid-error.js';
 import { buildStructuredPrompt } from '#adapters/ai/shared/prompt-envelope.js';
-import { validateAiResponse } from '#adapters/ai/shared/response-validator.js';
+import { validateAiResponse, parseAiResponse, checkAiResponse, createAiResponseSchemaMismatchError } from '#adapters/ai/shared/response-validator.js';
+import { toCodexStrictSchema, restoreCodexStrictValue, CodexStrictRestoreError } from '#adapters/ai/codex-cli/strict-schema.js';
+import { redactDynamicPathSegments } from '#core/ai/response-issue-path.js';
 import {
   createSpawnCommandRunner,
   type CommandRunner,
@@ -57,10 +59,17 @@ import type {
  * at the first 1,000 UTF-16 code units; the field is omitted when stderr is
  * empty. `codex --version` probes never throw.
  *
-     * Its `executeAgentic` method delegates browser-directed work to the shared
-     * loopback-MCP executor. Runtime composition supplies the environment-filtered
-     * runner, while this adapter owns only Codex-specific invocation resources.
-     * Injected runners leave the protocol deterministic under test.
+ * Strict-output adaptation stays within this executor: the common schema and
+ * prompt remain authoritative. A deeply unchanged transport schema keeps the
+ * single-validation path. Otherwise the original text is parsed, checked in
+ * transport form, restored, and checked against the common schema before data
+ * crosses the port. The original raw text accompanies success and every
+ * response-validation failure, preserving evidence and retry classification.
+ *
+ * Its `executeAgentic` method delegates browser-directed work to the shared
+ * loopback-MCP executor. Runtime composition supplies the environment-filtered
+ * runner, while this adapter owns only Codex-specific invocation resources.
+ * Injected runners leave the protocol deterministic under test.
  */
 export function createCodexCliExecutor(
   deps: {
@@ -83,7 +92,15 @@ export function createCodexCliExecutor(
             const outputPath = join(directory, 'response.json');
 
             try {
-              await writeFile(schemaPath, JSON.stringify(request.responseSchema));
+              // Derive the strict transport schema here, inside preparation's
+              // error boundary and before invoking Codex. Unsupported schemas
+              // must fail as preparation errors rather than reach the provider;
+              // the common request schema must remain untouched.
+              const strictSchema = toCodexStrictSchema(request.responseSchema);
+
+              const strictSchemaText = JSON.stringify(strictSchema);
+              const schemaUnchanged = JSON.stringify(request.responseSchema) === strictSchemaText;
+              await writeFile(schemaPath, strictSchemaText);
 
               let result;
               try {
@@ -114,7 +131,24 @@ export function createCodexCliExecutor(
                 throw new AiExecutorUnavailableError('The Codex CLI did not produce a response file.', { provider: 'codex' }, { cause: error });
               }
 
-              return { data: validateAiResponse(raw, request.responseSchema), raw };
+              // The common schema remains authoritative after transport restrictions
+              // are relaxed; restoration failures retain wire coordinates as evidence.
+              if (schemaUnchanged) {
+                return { data: validateAiResponse(raw, request.responseSchema), raw };
+              }
+              const value = parseAiResponse(raw);
+              checkAiResponse(value, strictSchema, raw);
+              let restored: unknown;
+              try {
+                restored = restoreCodexStrictValue(request.responseSchema, value);
+              } catch (error) {
+                if (!(error instanceof CodexStrictRestoreError)) throw error;
+                throw createAiResponseSchemaMismatchError(raw, [{
+                  code: 'schema-mismatch',
+                  path: redactDynamicPathSegments(value, error.path),
+                }]);
+              }
+              return { data: checkAiResponse(restored, request.responseSchema, raw), raw };
             } finally {
               await rm(directory, { recursive: true, force: true }).catch(() => undefined);
             }

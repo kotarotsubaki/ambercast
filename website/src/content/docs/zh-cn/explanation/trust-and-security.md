@@ -63,4 +63,4 @@ ambercast 在发送或保存无障碍树的字符串和键之前，会隐去其�
 
 `targets.<name>.storageState` 使用保存的 Cookie 和 localStorage 启动 `run` 及非列表模式的 `heal`。文件验证和命令范围见[配置](/ambercast/zh-cn/reference/configuration/#saved-browser-state)。加载状态不代表验证了身份。
 
-ambercast 不将保存状态的内容复制到执行计划、定位缓存、跟踪记录、报告、标准输出、标准错误或提供商提示词中。状态值不注册为密钥。屏幕上显示的值和 `DEBUG=pw:*` 输出不在此保护范围内。命令使用 AI 时，提供商可能看到登录后的页面。提供商的子进程不会获得读取本地文件的工具。
+ambercast 不将保存状态的内容复制到执行计划、定位缓存、跟踪记录、报告、标准输出、标准错误或提供商提示词中。状态值不注册为密钥。屏幕上显示的值、`DEBUG=pw:*` 输出，以及你自己添加到 Codex 配置中的 MCP 工具不在此保护范围内。命令使用 AI 时，提供商可能看到登录后的页面。使用 Codex 作为提供商时，状态文件的内容不会通过 Codex 内置工具传给 AI。

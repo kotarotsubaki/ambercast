@@ -35,6 +35,72 @@ function paths(args: readonly string[]): { readonly schemaPath: string; readonly
 }
 
 describe('buildCodexInvocation', () => {
+  describe('per-tool MCP approval (#761)', () => {
+    // Independent of production code on purpose: a derived expectation would follow a regression.
+    const EXPECTED_TOOLS = ['ambercast_perform', 'ambercast_evaluate_assert', 'ambercast_snapshot'];
+
+    function overrides(args: readonly string[]): string[] {
+      return args.flatMap((arg, index) => (args[index - 1] === '-c' ? [arg] : []));
+    }
+
+    async function build(): Promise<{ args: readonly string[]; overrides: string[]; cleanup: () => Promise<void> }> {
+      const invocation = await buildCodexInvocation('http://127.0.0.1:4312/mcp', 'test-token');
+      return { args: invocation.args, overrides: overrides(invocation.args), cleanup: invocation.cleanup };
+    }
+
+    function enabledTools(list: readonly string[]): string[] {
+      const entries = list.filter((value) => value.startsWith('mcp_servers.ambercast.enabled_tools='));
+      expect(entries).toHaveLength(1);
+      return JSON.parse((entries[0] as string).slice('mcp_servers.ambercast.enabled_tools='.length)) as string[];
+    }
+
+    function approvedTools(list: readonly string[]): string[] {
+      return list.flatMap((value) => {
+        const match = /^mcp_servers\.ambercast\.tools\.([^.]+)\.approval_mode="approve"$/.exec(value);
+        return match === null ? [] : [match[1] as string];
+      });
+    }
+
+    it('approves exactly the enabled tools, one override each, with no duplicates', async () => {
+      const built = await build();
+      try {
+        const enabled = enabledTools(built.overrides);
+        const approved = approvedTools(built.overrides);
+        expect(enabled).toHaveLength(3);
+        expect(new Set(enabled).size).toBe(3);
+        expect(approved).toHaveLength(3);
+        expect(new Set(approved).size).toBe(3);
+        expect([...enabled].sort()).toEqual([...EXPECTED_TOOLS].sort());
+        expect([...approved].sort()).toEqual([...enabled].sort());
+      } finally { await built.cleanup(); }
+    });
+
+    it('touches no other server, tool, or approval setting', async () => {
+      const built = await build();
+      try {
+        const approvalRelated = built.overrides.filter((value) => /approval|annotation|read_only|readonly/i.test(value));
+        expect(approvalRelated.sort()).toEqual(EXPECTED_TOOLS.map(
+          (name) => `mcp_servers.ambercast.tools.${name}.approval_mode="approve"`,
+        ).sort());
+        expect(built.overrides.every((value) => value.startsWith('mcp_servers.ambercast.'))).toBe(true);
+        expect(built.overrides.some((value) => /^mcp_servers\.ambercast\.(default_tools_)?approval_mode=/.test(value))).toBe(false);
+        expect(built.overrides.some((value) => value.includes('ambercast_perform') && /read_?only/i.test(value))).toBe(false);
+      } finally { await built.cleanup(); }
+    });
+
+    it('keeps the sandbox and isolation flags and never puts the token in argv', async () => {
+      const built = await build();
+      try {
+        expect(built.args.slice(0, 7)).toEqual([
+          'exec', '--sandbox', 'read-only', '--skip-git-repo-check', '--ignore-user-config', '--strict-config', '-c',
+        ]);
+        expect(built.args.filter((arg) => arg === '--sandbox')).toHaveLength(1);
+        expect(built.args).not.toContain('--dangerously-bypass-approvals-and-sandbox');
+        expect(built.args.join(' ')).not.toContain('test-token');
+      } finally { await built.cleanup(); }
+    });
+  });
+
   it('TEST-B15 retains exit-zero stderr privately when the final-output file is unreadable', async () => {
     const invocation = await buildCodexInvocation('http://127.0.0.1:4312/mcp', 'test-token');
     try {
@@ -62,6 +128,9 @@ describe('buildCodexInvocation', () => {
         '-c', 'mcp_servers.ambercast.bearer_token_env_var=AMBERCAST_MCP_BEARER_TOKEN',
         '-c', 'mcp_servers.ambercast.required=true',
         '-c', 'mcp_servers.ambercast.enabled_tools=["ambercast_perform","ambercast_evaluate_assert","ambercast_snapshot"]',
+        '-c', 'mcp_servers.ambercast.tools.ambercast_perform.approval_mode="approve"',
+        '-c', 'mcp_servers.ambercast.tools.ambercast_evaluate_assert.approval_mode="approve"',
+        '-c', 'mcp_servers.ambercast.tools.ambercast_snapshot.approval_mode="approve"',
         '--output-schema', schemaPath, '-o', outputPath, '-',
       ]);
       expect(invocation.args.join(' ')).not.toContain(token);

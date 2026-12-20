@@ -52,6 +52,31 @@ description: "本章定义已提交的执行计划文件的顶层对象 `PlanDoc
 
 `GeneratedPlanResponseForPolicy` 把 AI 的 `verificationIntent` 断言放宽为 `JsonValue`。`GeneratedPlanResponseRequest` 允许空的 `verificationIntent`。两者都是瞬态形式，绝不会成为已提交的执行计划形式 (`src/core/ir/schema.ts:1636,1672`)。
 
+## 保存的浏览器状态 {#saved-browser-state}
+
+可选配置 `targets.<name>.storageState` 接受非空路径，例如 `auth/admin.json`。相对路径以配置文件所在目录为基准，也支持绝对路径。ambercast 不展开 `~` 或环境变量。`./`、`../` 等点路径段和重复分隔符会产生 `CONFIG_INVALID`。
+
+`run` 和非列表模式的 `heal` 在每次命令中只为每个引用的目标读取一次文件，包括读取失败。每个浏览器上下文接收首次内容的独立副本。未引用的目标、`generate`、`check`、列表模式及 `view` 均不读取该文件。
+
+文件必须采用 Playwright storage-state JSON 格式，包含 `cookies` 和 `origins` 数组。ambercast 应用所有来源的 Cookie 和 `origins[].localStorage`，不受 `secretSinkOrigins` 限制。顶层或 origin 的额外字段仅允许空数组、空对象或 null，随后会丢弃这些字段。非空 IndexedDB、OPFS 和未知额外数据会产生 `STORAGE_STATE_INVALID`。
+
+路径和内容均不进入执行计划或 `inputsDigest`。修改它们无需重新生成执行计划。
+
+保存状态失败时返回 `STORAGE_STATE_INVALID`，类型为 usage，作用域为用例，退出码为 2。details 仅包含 `{target, reason}`。不包含原始异常或文件内容。
+
+| reason | condition |
+| --- | --- |
+| `missing` | 文件不存在。 |
+| `unreadable` | 无法读取文件。 |
+| `invalid-json` | JSON 无效。 |
+| `invalid-shape` | 状态格式无效。 |
+| `unsupported-content` | 包含非空的不支持数据。 |
+| `apply-failed` | 浏览器无法应用状态。 |
+
+报告 3.14 新增 `STORAGE_STATE_INVALID` 和带有 `{target}` 的 run 警告 `storage-state-unverified`。当用例为 failed 或 error 时，已获取且应用保存状态的每个目标会按目标名称顺序获得一条警告。passed、未获取的会话及 heal 结果不产生此警告。警告不改变状态、汇总或退出码。
+
+加载状态不代表验证了身份。若需要登录，请重新创建状态文件并重新运行用例。仅 Cookie 过期不会触发警告。
+
 ## 设计理由 {#rationale}
 
 问题在于，既要保留经过评审的测试意图，又要让生成出的执行细节可以复现。执行计划是派生数据，所以它记录生成来源，但不会取代源提示词。

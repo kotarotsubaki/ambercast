@@ -11,6 +11,7 @@ ambercast 用一组固定的错误代码报告运行级和用例级的失败。�
 
 | 错误代码 | 类别 | 作用域 | 退出码 | 触发条件 |
 | --- | --- | --- | --- | --- |
+| STORAGE_STATE_INVALID | usage | case | 2 | saved browser state invalid |
 | CONFIG_INVALID | usage | run/case | 2 | 配置无效 |
 | PROMPT_PATH_INVALID | usage | run only | 2 | 所选提示词路径不符合要求 |
 | SECRET_UNRESOLVED | usage | run/case | 2 | 机密未解析 |
@@ -73,3 +74,16 @@ ambercast 用一组固定的错误代码报告运行级和用例级的失败。�
 - [报告](/ambercast/zh-cn/reference/reports/#errors)
 - [退出码](/ambercast/zh-cn/reference/exit-codes/#exit-code-table)
 - [常见故障排查](/ambercast/zh-cn/how-to/troubleshoot/)
+
+## 保存的浏览器状态 {#saved-browser-state}
+
+保存状态失败时返回 `STORAGE_STATE_INVALID`，类型为 usage，作用域为用例，退出码为 2。details 仅包含 `{target, reason}`。不包含原始异常或文件内容。
+
+| reason | condition | recovery |
+| --- | --- | --- |
+| `missing` | 文件不存在。 | 创建配置的文件；相对路径以配置目录为基准。 |
+| `unreadable` | 无法读取文件。 | 指定可读文件。 |
+| `invalid-json` | JSON 无效。 | 使用浏览器状态准备工具重新创建文件。 |
+| `invalid-shape` | 状态格式无效。 | 提供 Playwright 格式的 cookies 和 origins[].localStorage。 |
+| `unsupported-content` | 包含非空的不支持数据。 | 仅导出 Cookie 和 localStorage。 |
+| `apply-failed` | 浏览器无法应用状态。 | 使用浏览器状态准备工具重新创建文件。 |

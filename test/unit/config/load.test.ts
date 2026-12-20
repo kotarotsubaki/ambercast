@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { readFile } from 'node:fs/promises';
 import {
   RawConfig,
@@ -183,6 +183,94 @@ async function createDiscoveryConflictFixture(): Promise<StorageAdapter> {
 }
 
 describe('loadConfig', () => {
+  describe('saved browser state paths', () => {
+    it.each(['/workspace/unrelated', CWD, '/'])('anchors a relative state path to the selected config directory from cwd %s', async (cwd) => {
+      const storage = createInMemoryStorage();
+      await writeConfig(storage, ANCESTOR_CONFIG_PATH, {
+        targets: { app: { ...APP_TARGET, storageState: '.auth/member.json' } }, defaultTarget: 'app',
+      });
+      const config = await load(storage, { cwd, configPathOverride: ANCESTOR_CONFIG_PATH });
+      expect(config.targets.app).toHaveProperty('storageState', '/workspace/project/.auth/member.json');
+    });
+
+    it('preserves an absolute state path', async () => {
+      const storage = createInMemoryStorage();
+      await writeConfig(storage, ANCESTOR_CONFIG_PATH, {
+        targets: { app: { ...APP_TARGET, storageState: '/state/marker-member.json' } }, defaultTarget: 'app',
+      });
+      expect((await load(storage)).targets.app).toHaveProperty('storageState', '/state/marker-member.json');
+    });
+
+    it.each(['~/.auth/member.json', '$HOME/member.json', '${HOME}/member.json', '%X%/member.json'])(
+      'treats %s as literal relative path text', async (storageState) => {
+        const storage = createInMemoryStorage();
+        await writeConfig(storage, ANCESTOR_CONFIG_PATH, { targets: { app: { ...APP_TARGET, storageState } }, defaultTarget: 'app' });
+        expect((await load(storage)).targets.app).toHaveProperty('storageState', `/workspace/project/${storageState}`);
+      },
+    );
+
+    it('rejects an empty state path at the configuration key', async () => {
+      const storage = createInMemoryStorage();
+      await writeConfig(storage, ANCESTOR_CONFIG_PATH, { targets: { app: { ...APP_TARGET, storageState: '' } }, defaultTarget: 'app' });
+      const error = await expectConfigInvalid(load(storage));
+      expect(error.message).toContain('targets.app.storageState');
+    });
+
+    it.each([
+      './marker-state.json', '../marker-state.json', '.auth/./marker-state.json', '.auth/../marker-state.json',
+      '.auth//marker-state.json', '/state/./marker-state.json', '/state/../marker-state.json', '/state//marker-state.json',
+    ])('rejects non-normalized state path %s without disclosing its value', async (storageState) => {
+      const storage = createInMemoryStorage();
+      await writeConfig(storage, ANCESTOR_CONFIG_PATH, { targets: { app: { ...APP_TARGET, storageState } }, defaultTarget: 'app' });
+      const error = await expectConfigInvalid(load(storage));
+      expect(error.message).toContain('targets.app.storageState');
+      expect(`${error.message} ${JSON.stringify(error.details)} ${String(error.cause)}`).not.toContain(storageState);
+      expect(`${error.message} ${JSON.stringify(error.details)} ${String(error.cause)}`).not.toContain('marker-state');
+    });
+
+    it('does not inspect the state file while loading configuration', async () => {
+      const backing = createInMemoryStorage();
+      await writeConfig(backing, ANCESTOR_CONFIG_PATH, {
+        targets: { app: { ...APP_TARGET, storageState: '.auth/absent.json' } }, defaultTarget: 'app',
+      });
+      const readText = vi.fn(backing.readText);
+      const exists = vi.fn(backing.exists);
+      const readTextSnapshot = vi.fn(backing.readTextSnapshot);
+      const readTextSnapshotIfExists = vi.fn(backing.readTextSnapshotIfExists);
+      const config = await load({ ...backing, readText, exists, readTextSnapshot, readTextSnapshotIfExists });
+      expect(config.targets.app).toHaveProperty('storageState', '/workspace/project/.auth/absent.json');
+      for (const reader of [readText, exists, readTextSnapshot, readTextSnapshotIfExists]) {
+        expect(reader.mock.calls.flat()).not.toContain('/workspace/project/.auth/absent.json');
+      }
+    });
+
+    it.each(['add', 'change', 'rewrite'] as const)('keeps the target projection and inputsDigest unchanged after state %s', async (operation) => {
+      const storage = createInMemoryStorage();
+      const firstPath = '/state/marker-first.json';
+      const secondPath = '/state/marker-second.json';
+      await storage.writeText(firstPath, '{"marker":"original-content"}');
+      await writeConfig(storage, ANCESTOR_CONFIG_PATH, {
+        targets: { app: { ...APP_TARGET, ...(operation === 'add' ? {} : { storageState: firstPath }) } }, defaultTarget: 'app',
+      });
+      const first = await load(storage);
+      if (operation === 'rewrite') {
+        await storage.writeText(firstPath, '{"marker":"changed-content"}');
+      } else {
+        await writeConfig(storage, ANCESTOR_CONFIG_PATH, { targets: { app: { ...APP_TARGET, storageState: secondPath } }, defaultTarget: 'app' });
+      }
+      const second = await load(storage);
+      const before = toTargetDefinition(first.targets.app!);
+      const after = toTargetDefinition(second.targets.app!);
+      expect(before).toEqual({ surface: 'web', baseUrl: APP_TARGET.baseUrl });
+      expect(after).toStrictEqual(before);
+      const digest = (targetDefinitions: ReturnType<typeof toTargetDefinition>) => computeInputsDigest({
+        normalizedTestMd: normalizeTestMd('# Saved-state fixture\n'), schemaVersion: 5,
+        generatorPromptTemplateFingerprint: promptTemplateFingerprint(),
+        planProducerBundleFingerprint: planProducerBundleFingerprint(), targetDefinitions: { app: targetDefinitions },
+      });
+      expect(digest(after)).toBe(digest(before));
+    });
+  });
   describe('TEST-L1 target locale', () => {
     it.each([
       ['ja-jp', 'ja-JP'],

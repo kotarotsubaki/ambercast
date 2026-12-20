@@ -52,11 +52,12 @@ description: コマンドごとに、実行前に満たすべき条件、書き�
 
 ## レポートのエラーごとの次の行動 {#next-action-by-report-error}
 
-レポートスキーマは、15個の使用方法コードと8個の環境コードを定義している。`INTERRUPTED`は実行単位のエラーで、影響を受けたケースは`skipped`の行に表れる。生成されうるコードは、次のどれか1行に当てはまる。レガシーの`SECRET_GRANT_UNATTRIBUTABLE`は生成されず、行を持たない。
+レポートスキーマは、16個の使用方法コードと8個の環境コードを定義している。`INTERRUPTED`は実行単位のエラーで、影響を受けたケースは`skipped`の行に表れる。生成されうるコードは、次のどれか1行に当てはまる。レガシーの`SECRET_GRANT_UNATTRIBUTABLE`は生成されず、行を持たない。
 
 | コード | 次の安全な行動 |
 | --- | --- |
 | `CONFIG_INVALID`、`PROMPT_PATH_INVALID`、`TARGET_UNRESOLVED`、`EXECUTOR_UNSUPPORTED`、`PROMPT_AMBIGUOUS` | 該当するリファレンスを読み、値を推測せずに境界を直す |
+| `STORAGE_STATE_INVALID` | `details.reason` を確認し、保存状態のファイルを修正または再作成する。 |
 | `SECRET_UNRESOLVED`、`SECRET_LITERAL_REJECTED`、`SECRET_ENV_VAR_COLLISION`、`SECRET_SYNTAX_REJECTED` | シークレットの参照と環境変数を直す。値をプロンプトへ書かない |
 | `SECRET_CONSENT_REQUIRED` | 対話で承認を得るか、レビュー済みの名前を`secrets.allow`へ加える。同意済みとして再試行しない |
 | `MISSING_PLAN`、`STALE_PLAN`、`INTEGRITY_VIOLATION` | 成果物を信頼せず、古い成果物の復旧手順に従う |
@@ -66,3 +67,9 @@ description: コマンドごとに、実行前に満たすべき条件、書き�
 | `INTERRUPTED` | 残りの作業を未完了として扱い、ケースの結果を推測しない |
 
 関連リンク: [エラーコード](/ambercast/ja/reference/error-codes/)、[構造化出力の読み取り](/ambercast/ja/agents/reading-structured-output/#decision-tree)、[一般的な障害のトラブルシューティング](/ambercast/ja/how-to/troubleshoot/)
+
+## 保存したブラウザー状態 {#saved-browser-state}
+
+`targets.<name>.storageState` は保存した Cookie と localStorage から `run` と一覧表示以外の `heal` を開始する。ファイルの検証と対象コマンドは[設定](/ambercast/ja/reference/configuration/#saved-browser-state)を参照する。状態の読み込みは認証の確認ではない。
+
+ambercast は保存状態の内容を計画、グラウンディング、トレース、レポート、標準出力、標準エラー、プロバイダーへのプロンプトにコピーしない。状態の値はシークレットとして登録しない。画面に表示された値と `DEBUG=pw:*` の出力は保護の対象外である。AI を使うコマンドではプロバイダーがサインイン後の画面を見る場合がある。プロバイダーの子プロセスにはローカルファイルを読むツールを渡さない。

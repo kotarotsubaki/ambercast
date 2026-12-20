@@ -42,6 +42,7 @@ ambercast は、次の順でファイルを選ぶ。
 | `testMatch` | string[] | `["**/*.test.md"]` | `*`/`**` に限った一致規則。すべてのパターンは `.test.md` で終わる必要があり、そうでなければ読み込みは `CONFIG_INVALID` で失敗する | generate、run、check、heal（検出） |
 | `testIgnore` | string[] | `["**/.runs/**","**/*.ambercast.plan.json","**/*.ambercast.grounding.json"]` | 包含の判定のあとで除外する | generate、run、check、heal（検出） |
 | `secrets.allow` | `SecretName[] \| "*"` | `[]` | 空配列は、すべてのシークレット名に同意を求める。`"*"` は同意なしですべての名前を許可する（非推奨）。空でない配列は、列挙した名前だけを許可する | generate、run、heal |
+| `targets.<name>.storageState` | string | なし | 空でないパス。[保存状態](#saved-browser-state)を参照 | run, heal |
 | `targets.<name>.baseUrl` | string | `web-user` では `http://localhost:3000` | 自分で書くすべてのターゲットで必須。リテラルの `{{secrets.` を含まない http(s) URL。ターゲットのレコード全体を置き換える | generate（入力）、run、check、heal（計画が参照するターゲット） |
 | `targets.<name>.surface` | `web` | — | TP1 では `web` だけである。省略可能なフィールドで、スキーマの既定値ではなく、使用時に `web` に解決される | generate、計画のターゲット定義 |
 | `targets.<name>.description` | string | — | 任意の生成コンテキスト | generate |
@@ -99,3 +100,13 @@ heal の再生の中の待ちは、`heal.caseTimeoutMs` の経過に数える。
 - [ディスカバリーパターン](/ambercast/ja/reference/discovery-patterns/#pattern-language)
 - [環境変数](/ambercast/ja/reference/environment-variables/#configuration)
 - [ambercast run](/ambercast/ja/reference/cli/run/#grounding-write-back)
+
+## 保存したブラウザー状態 {#saved-browser-state}
+
+任意の `targets.<name>.storageState` に `auth/admin.json` などの空でないパスを指定する。相対パスの基準は設定ファイルのディレクトリであり、絶対パスも指定できる。`~` や環境変数は展開しない。`./`、`../` などのドット区間と重複した区切り文字は `CONFIG_INVALID` になる。
+
+`run` と一覧表示以外の `heal` は、参照するターゲットごとにコマンド内で一度だけファイルを読む。失敗した読み取りも共有する。各ブラウザーコンテキストには最初の内容の独立したコピーを渡す。未参照のターゲット、`generate`、`check`、一覧表示、`view` はファイルを読まない。
+
+ファイルには Playwright の storage-state 形式で `cookies` と `origins` の配列を指定する。`secretSinkOrigins` に関係なく、全オリジンの Cookie と `origins[].localStorage` を適用する。トップレベルと各 origin の追加フィールドは空配列、空オブジェクト、null の場合だけ許可し、破棄する。空でない IndexedDB、OPFS、未知の追加データは `STORAGE_STATE_INVALID` になる。
+
+パスと内容は計画や `inputsDigest` に含まれない。変更しても計画の再生成は不要である。

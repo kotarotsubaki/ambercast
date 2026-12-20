@@ -46,6 +46,7 @@ export const VIEW_COPY = {
     },
   },
   detail: {
+    storageStateUnverified: 'Saved browser state was loaded for target "{target}"; authentication was not verified. If sign-in is required, recreate the state file and rerun the case.',
     header: {
       started: 'Started',
       duration: 'Duration',

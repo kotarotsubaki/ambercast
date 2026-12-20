@@ -59,3 +59,7 @@ description: 計画とグラウンディングの鮮度を調べる ambercast ch
 
 - 信頼できない成果物は、終了コード `4` に寄与する。
 - 許可されていない空の選択は、終了コード `5` に寄与する。
+
+## 保存したブラウザー状態 {#saved-browser-state}
+
+`targets.<name>.storageState` は保存した Cookie と localStorage から `run` と一覧表示以外の `heal` を開始する。ファイルの検証と対象コマンドは[設定](/ambercast/ja/reference/configuration/#saved-browser-state)を参照する。状態の読み込みは認証の確認ではない。

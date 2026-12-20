@@ -176,7 +176,7 @@ export async function loadConfig(options: LoadConfigOptions): Promise<LoadedConf
   }
 
   const targetsReplaced = overrides.targets !== undefined;
-  const targets = copyTargets(overrides.targets ?? DEFAULT_RAW_CONFIG.targets);
+  const targets = copyTargets(overrides.targets ?? DEFAULT_RAW_CONFIG.targets, configRoot);
 
   if (Object.keys(targets).length === 0) {
     throw new ConfigInvalidError('Configuration must define at least one target.', { configPath: selectedPath });
@@ -393,12 +393,26 @@ function rejectLegacyBrowserKey(document: unknown, configPath: string): void {
  * outside the separate digest-projection boundary for the same live-only
  * reason. An optional locale is canonicalized for each target during this copy.
  */
-function copyTargets(source: NonNullable<RawConfigShape['targets']> | ResolvedConfig['targets']): ResolvedConfig['targets'] {
+// Resolve storageState against the configuration directory with the existing
+// POSIX isAbsolutePath/joinPath helpers, preserving absolute paths. Dot segments
+// and duplicate separators reject with CONFIG_INVALID naming only
+// targets.<name>.storageState, never the configured value. Tilde and environment
+// expressions remain literal path text. No file is read at this boundary.
+function copyTargets(source: NonNullable<RawConfigShape['targets']> | ResolvedConfig['targets'], configRoot: string): ResolvedConfig['targets'] {
   return Object.fromEntries(
     Object.entries(source).map(([name, target]) => {
       const locale = canonicalizeLocale(target.locale, name);
+      let storageState: string | undefined;
+      if (target.storageState !== undefined) {
+        try {
+          storageState = isAbsolutePath(target.storageState) ? target.storageState : joinPath(configRoot, target.storageState);
+        } catch {
+          throw new ConfigInvalidError(`targets.${name}.storageState is not a valid path.`);
+        }
+      }
       return [name, {
         ...target,
+        ...(storageState === undefined ? {} : { storageState }),
         surface: target.surface ?? 'web',
         executor: {
           kind: target.executor?.kind ?? 'playwright',

@@ -1,4 +1,51 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { StorageStateInvalidError } from '#core/errors/storage-state-invalid-error.js';
+import { STORAGE_STATE_DIAGNOSTICS, STORAGE_STATE_MARKERS } from '../../support/storage-state-report-contract.js';
+import { assertNoSecretDisclosure } from '../../support/report-assertions.js';
+
+describe('issue 754 safe storage-state diagnostics', () => {
+  it.each(STORAGE_STATE_DIAGNOSTICS)('constructs the fixed $reason message without a cause', ({ reason, message }) => {
+    const error = new StorageStateInvalidError('member', reason);
+    expect(error.message).toBe(message);
+    expect(error.cause).toBeUndefined();
+  });
+  it.each(STORAGE_STATE_DIAGNOSTICS)('selects the fixed $reason hint independently of the message', ({ reason, hint }) => {
+    const error = new ClassifiedError('storage-state-invalid' as ErrorKind, 'Safe synthetic diagnostic.', { target: 'member', reason });
+    expect(errorMapping.projectReportErrorDetails(error, { scope: 'case', caseId: 'case-a' })).toEqual({
+      ok: true, details: { target: 'member', reason }, hint,
+    });
+  });
+  it.each(STORAGE_STATE_DIAGNOSTICS)('discards additional sensitive details for $reason even in debug mode', ({ reason }) => {
+    vi.stubEnv('AMBERCAST_DEBUG', '1');
+    try {
+      // Projection is a disclosure boundary even when an upstream adapter adds diagnostics.
+      const error = new ClassifiedError('storage-state-invalid' as ErrorKind, 'Saved state could not be loaded.',
+        { target: 'member', reason, ...STORAGE_STATE_MARKERS, cause: Object.values(STORAGE_STATE_MARKERS).join(' ') });
+      const mapped = errorMapping.reportError(error, { scope: 'case', caseId: 'case-a' });
+      expect(mapped).toHaveProperty('details', { target: 'member', reason });
+      assertNoSecretDisclosure({ secrets: STORAGE_STATE_MARKERS, report: mapped });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+  it.each(STORAGE_STATE_DIAGNOSTICS)('maps $reason to fixed message and hint', ({ reason, message, hint }) => {
+    const error = new StorageStateInvalidError('member', reason);
+    expect(error.kind).toBe('storage-state-invalid');
+    expect(error.message).toBe(message);
+    expect(error.details).toEqual({ target: 'member', reason });
+    expect(error.cause).toBeUndefined();
+    const mapped = errorMapping.reportError(error as unknown as AmbercastError, { scope: 'case', caseId: 'case-a' });
+    expect(mapped).toEqual({ scope: 'case', caseId: 'case-a', kind: 'usage', code: 'STORAGE_STATE_INVALID',
+      message, hint, details: { target: 'member', reason } });
+    expect(ReportError.parse(mapped)).toEqual(mapped);
+    assertNoSecretDisclosure({ secrets: STORAGE_STATE_MARKERS, report: mapped });
+  });
+  it.each(STORAGE_STATE_DIAGNOSTICS)('rejects run-scope projection for $reason', ({ reason }) => {
+    const error = new StorageStateInvalidError('member', reason) as unknown as AmbercastError;
+    expect(() => errorMapping.projectReportErrorDetails(error, { scope: 'run' })).toThrow();
+    expect(() => errorMapping.reportError(error, { scope: 'run' })).toThrow();
+  });
+});
 import { AmbercastError, type ErrorKind } from '#core/errors/types.js';
 import * as errorMapping from '#report/error-mapping.js';
 import { InterruptedError } from '#core/errors/interrupted-error.js';
@@ -47,6 +94,7 @@ describe('grounding diagnostics mapping', () => {
 });
 
 const EXPECTED_REPORT_ERROR_DETAILS = {
+  'storage-state-invalid': { kind: 'usage', code: 'STORAGE_STATE_INVALID' },
   'config-invalid': { kind: 'usage', code: 'CONFIG_INVALID' },
   'secret-unresolved': { kind: 'usage', code: 'SECRET_UNRESOLVED' },
   'target-unresolved': { kind: 'usage', code: 'TARGET_UNRESOLVED' },
@@ -225,7 +273,7 @@ describe('reportError', () => {
       details: { stepId: 'sign-in', reason: 'recoverable-miss' },
     });
   });
-  it.each(REPORTABLE_ERROR_DETAILS.filter(([kind]) => kind !== 'interrupted' && kind !== 'prompt-path-invalid'))('serializes a %s classified error at case scope', (kind, details) => {
+  it.each(REPORTABLE_ERROR_DETAILS.filter(([kind]) => kind !== 'interrupted' && kind !== 'prompt-path-invalid' && kind !== 'storage-state-invalid'))('serializes a %s classified error at case scope', (kind, details) => {
     const error = new ClassifiedError(kind as ErrorKind, `The ${kind} failure occurred.`);
 
     expect(errorMapping.reportError(error, { scope: 'case', caseId: 'login-succeeds' })).toEqual({
@@ -348,8 +396,8 @@ describe('reportError', () => {
     });
   });
 
-  it.each(REPORTABLE_ERROR_DETAILS)('copies a string hint for every reportable %s scope and code', (kind) => {
-    const error = new ClassifiedError(kind, 'failed', { hint: 'Use the documented remediation.' });
+  it.each(REPORTABLE_ERROR_DETAILS.filter(([kind]) => kind !== 'storage-state-invalid'))('copies a string hint for every reportable %s scope and code', (kind) => {
+    const error = new ClassifiedError(kind as ErrorKind, 'failed', { hint: 'Use the documented remediation.' });
     const location = kind === 'interrupted' || kind === 'prompt-path-invalid' ? { scope: 'run' as const } : { scope: 'case' as const, caseId: 'case-a' };
 
     expect(errorMapping.reportError(error, location as never)).toMatchObject({

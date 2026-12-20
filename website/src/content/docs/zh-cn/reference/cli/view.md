@@ -55,3 +55,7 @@ view requires --allow-headless when no interactive terminal is attached.
 `view` 是 ambercast 中唯一使用网络端口的命令。MCP 服务器使用 stdio。
 
 相关页面：[CLI 概览](/ambercast/zh-cn/reference/cli/overview/#command-surface)、[报告](/ambercast/zh-cn/reference/reports/#envelope)、[配置](/ambercast/zh-cn/reference/configuration/#key-table)、[ambercast mcp](/ambercast/zh-cn/reference/cli/mcp/#usage)
+
+## 保存的浏览器状态 {#saved-browser-state}
+
+`targets.<name>.storageState` 使用保存的 Cookie 和 localStorage 启动 `run` 及非列表模式的 `heal`。文件验证和命令范围见[配置](/ambercast/zh-cn/reference/configuration/#saved-browser-state)。加载状态不代表验证了身份。

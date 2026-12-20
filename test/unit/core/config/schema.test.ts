@@ -18,6 +18,21 @@ function expectRejected(schema: SchemaUnderTest, value: unknown): void {
 }
 
 describe('RawConfig', () => {
+  it.each(['.auth/member.json', '/state/member.json', '~/.auth/member.json', '$HOME/member.json', '%X%/member.json'])(
+    'accepts an optional nonempty storageState string %s without expanding it', (storageState) => {
+      const parsed = RawConfig.parse({ $schema: CONFIG_SCHEMA_URL, targets: { app: { ...TARGET, storageState } } });
+      expect(parsed.targets?.app).toHaveProperty('storageState', storageState);
+    },
+  );
+
+  it.each(['', null, false, 42, [], {}])('rejects an invalid storageState value %j', (storageState) => {
+    expectRejected(RawConfig, { $schema: CONFIG_SCHEMA_URL, targets: { app: { ...TARGET, storageState } } });
+  });
+
+  it('keeps storageState absent when it is not configured', () => {
+    const parsed = RawConfig.parse({ $schema: CONFIG_SCHEMA_URL, targets: { app: TARGET } });
+    expect(parsed.targets?.app).not.toHaveProperty('storageState');
+  });
   it('derives the resolved executor kind from the shared vocabulary', () => {
     expect(UiExecutorKind.options).toEqual(UI_EXECUTOR_KINDS);
     expectTypeOf<ResolvedUiExecutorConfig['kind']>().toEqualTypeOf<CoreUiExecutorKind>();

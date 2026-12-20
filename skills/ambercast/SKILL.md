@@ -37,6 +37,7 @@ Never assume paths or names from memory or from this skill. Read them from the p
 | Run evidence directory (`runsDir`) | `ambercast.config.json` | `tests/ambercast/.runs` |
 | Targets and their `baseUrl` | `targets.<name>.baseUrl` in `ambercast.config.json` (an object keyed by target name) | one target named `web-user` at `http://localhost:3000` |
 | Default target | `defaultTarget` in `ambercast.config.json` | `web-user` |
+| Saved browser state | Optional `targets.<name>.storageState`, for example `auth/admin.json` | none |
 | Which prompts exist | `npx ambercast generate --list --json` | |
 
 Rules:
@@ -121,6 +122,18 @@ A dry run changes nothing and needs no approval. Before running `heal` without `
 For MCP heal, show the preview to the user and get explicit approval for that exact repair before calling `ambercast_heal` with `dryRun: false` and `applyToken`; the token is not approval, even when the client has no confirmation form.
 
 ## Reading results
+
+- Add saved-state files to `.gitignore`; treat them as credentials and never paste their contents into prompts, reports, or chat.
+- Use least-privilege test accounts, not real personal or administrator accounts. For an administrator role, use a dedicated test account.
+- For identity-dependent tests, define one target per role (for example `admin`, `member`, `guest`) with the same `baseUrl` and different state files. In authorization tests, explicitly assert that the page shows the expected user or role: stale or wrong state can cause a pass or failure for the wrong reason.
+- Keep at least one target without `storageState` for sign-in-flow tests, since saved state skips sign-in.
+- When state expires, recreate it with the user's own tool and rerun `run` before `heal`. Treat `storage-state-unverified` on a failing case as a hint to check sign-in; never use `heal` to hide expired sign-in.
+
+`run` and `heal` can start from the saved browser state configured by `targets.<name>.storageState`. Relative paths resolve from the config directory. Dot segments and duplicate separators are rejected; tilde and environment variables are not expanded. Export cookies and localStorage only. Keep state files private and never paste their contents into prompts, reports, or chat.
+
+For `STORAGE_STATE_INVALID` (case-scoped usage error, exit 2), read `details.target` and `details.reason`, then recreate or fix that target's state file. Reasons are `missing`, `unreadable`, `invalid-json`, `invalid-shape`, `unsupported-content`, and `apply-failed`. Heal does not repair these failures.
+
+The run warning `storage-state-unverified` means saved state was applied to an acquired target session but the case finished failed or error. Authentication was not verified. If sign-in is required, recreate the file and rerun. The warning does not change the case outcome or exit code.
 
 Take the exit code from the process exit status. It is not inside the JSON envelope. Then read the envelope: `summary` for counts, `results[]` for per-case status and steps, `errors[].code` for machine-readable failure reasons.
 

@@ -50,3 +50,17 @@ Secret validation, generator policy, and report redaction each have their own ro
 Secret values resolve only at runtime, from `AMBERCAST_SECRET_<NAME>`. Providers see names, never values. A descriptive name is still not harmless, so review each proposed name before you approve it.
 
 Related: [Manage secrets](/ambercast/how-to/manage-secrets/), [Environment variables](/ambercast/reference/environment-variables/), [Security policy](/ambercast/reference/security-policy/)
+
+## Saved browser state {#saved-browser-state}
+
+Add saved-state files such as `auth/admin.json` to `.gitignore`. Treat these files as credentials. Never paste their contents into prompts, reports, or chat. Use test accounts with only the privileges the test needs. Avoid real personal accounts and administrator accounts; use a dedicated test account when testing an administrator role.
+
+For tests that depend on identity, define one target per role, such as `admin`, `member`, and `guest`. Point them at the same `baseUrl` with different state files. In authorization tests, explicitly assert that the page shows the expected user or role. Stale or incorrect state can make a test pass or fail for the wrong reason.
+
+Keep at least one target without `storageState` for the sign-in flow itself. Saved state skips sign-in.
+
+When state expires, recreate the file with your own tool, then rerun `run` before considering `heal`. A `storage-state-unverified` warning on a failing case is a hint to check sign-in. Do not use `heal` to hide an expired sign-in.
+
+`targets.<name>.storageState` starts `run` and non-list `heal` contexts with saved cookies and localStorage. See [Configuration](/ambercast/reference/configuration/#saved-browser-state) for file validation and command scope. Loading state does not verify authentication.
+
+ambercast does not copy saved-state file content into plans, grounding, traces, reports, stdout, stderr, or provider prompts. State values are not registered as secrets. Values displayed on the screen and `DEBUG=pw:*` output are outside this protection. An AI provider can see the signed-in page when the command uses AI. The provider's child process is not given tools that read local files.

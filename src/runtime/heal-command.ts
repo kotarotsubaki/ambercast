@@ -31,6 +31,7 @@ import { isAbsolutePath, joinPath } from '#core/paths.js';
 import { AmbercastError, type ExitCode } from '#core/errors/types.js';
 import { UnexpectedCrashError } from '#core/errors/unexpected-crash-error.js';
 import { heal, type HealBatchResult } from '#usecases/heal.js';
+import { createStorageStateStore } from '#usecases/storage-state.js';
 import { buildHealReport, type SettledHealOutcome } from '#usecases/heal-report.js';
 import type { FinalizedReportEnvelope } from '#usecases/report-finalization.js';
 import { finalizeReportEnvelope, isEmergencyFinalizedEnvelope } from '#usecases/report-finalization.js';
@@ -539,6 +540,11 @@ export async function prepareHeal(input: HealCommandInput): Promise<HealPreparat
     const events = input.events === undefined ? stderrSink : createFanOutEventSink([stderrSink, input.events]);
     const allocateCallId = createCallIdAllocator();
     try {
+      // Create one storage-state store from ambercast.storage for this command
+      // and inject it into HealDeps, which inherits RunDeps. Forward that same
+      // instance through every case and replay to their session pools so file
+      // replacement cannot change the repair baseline. Without configured
+      // referenced state nothing is read; the next command creates a new store.
       const ambercast = createAmbercast({
         config,
         aiProvider: 'claude',
@@ -547,6 +553,7 @@ export async function prepareHeal(input: HealCommandInput): Promise<HealPreparat
         events,
       });
       const deps: HealDeps = {
+        storageStates: createStorageStateStore(ambercast.storage),
         storage: ambercast.storage,
         containWrites: createRunsDirContainedStorage(ambercast.storage),
         layout: ambercast.layout,

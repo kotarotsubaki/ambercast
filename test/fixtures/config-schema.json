@@ -31,6 +31,10 @@
       "additionalProperties": {
         "type": "object",
         "properties": {
+          "storageState": {
+            "type": "string",
+            "minLength": 1
+          },
           "surface": {
             "type": "string",
             "const": "web"

@@ -11,6 +11,7 @@ import type {
   CaptureMode,
   GroundedResolution,
   GroundingQuery,
+  LoadedStorageState,
   PageSnapshot,
   PerformableAction,
 } from '../../../src/ports/browser.js';
@@ -89,7 +90,12 @@ describe('browser port shapes', () => {
     expectTypeOf<UiExecutor['kind']>().toEqualTypeOf<'playwright'>();
     expectTypeOf<UiExecutor['surface']>().toEqualTypeOf<'web'>();
     expectTypeOf<UiExecutor['capabilities']>().toEqualTypeOf<ReadonlySet<import('../../../src/core/ir/capabilities.js').UiCapability>>();
-    expectTypeOf<UiExecutor['launch']>().toEqualTypeOf<(target: TargetDefinition) => Promise<BrowserSession>>();
+    expectTypeOf<UiExecutor['launch']>().toEqualTypeOf<
+      (
+        target: TargetDefinition,
+        options?: { readonly targetName: string; readonly storageState: LoadedStorageState },
+      ) => Promise<BrowserSession>
+    >();
   });
 
   it('keeps resolveGrounded required', () => {

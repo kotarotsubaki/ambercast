@@ -130,6 +130,11 @@ export interface Ambercast {
  * visibly converge toward `Ports` for consumers that do need them.
  */
 export function createAmbercast(options: CreateAmbercastOptions): Ambercast {
+  // This composer supplies storage but does not create a storage-state store:
+  // run-command and heal-command each create one from the returned storage
+  // and inject it into their dependencies for all cases and heal replays.
+  // Other commands receive no store and never read saved browser state.
+  // Keeping the store command-owned also discards its cache between commands.
   return {
     storage: createFsStorage(),
     layout: createLayoutResolver(options.config),

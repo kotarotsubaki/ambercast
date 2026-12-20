@@ -42,6 +42,7 @@ ambercast 按下面的顺序选择文件：
 | `testMatch` | string[] | `["**/*.test.md"]` | 受限的 `*`/`**` 匹配器。每个模式都必须以 `.test.md` 结尾，否则加载会以 `CONFIG_INVALID` 失败 | generate、run、check、heal（发现） |
 | `testIgnore` | string[] | `["**/.runs/**","**/*.ambercast.plan.json","**/*.ambercast.grounding.json"]` | 在包含匹配之后排除 | generate、run、check、heal（发现） |
 | `secrets.allow` | `SecretName[] \| "*"` | `[]` | 空数组表示每个机密名称都需要同意。`"*"` 不经同意就允许所有名称（不推荐）。非空数组只允许其中列出的名称 | generate、run、heal |
+| `targets.<name>.storageState` | string | 无 | 非空路径，见[保存状态](#saved-browser-state) | run, heal |
 | `targets.<name>.baseUrl` | string | `web-user` 上为 `http://localhost:3000` | 你写的每个目标都必须有；是不含字面量 `{{secrets.` 的 http(s) URL。替换整个目标记录 | generate（输入）；run、check、heal（执行计划引用的目标） |
 | `targets.<name>.surface` | `web` | — | TP1 中只有 `web`。这个可选字段在使用时解析为 `web`，而不是通过 schema 默认值 | generate；执行计划中的目标定义 |
 | `targets.<name>.description` | string | — | 可选的生成上下文 | generate |
@@ -99,3 +100,13 @@ heal 回放中的等待会计入 `heal.caseTimeoutMs`。`heal.caseTimeoutMs` 小
 - [发现模式](/ambercast/zh-cn/reference/discovery-patterns/#pattern-language)
 - [环境变量](/ambercast/zh-cn/reference/environment-variables/#configuration)
 - [ambercast run](/ambercast/zh-cn/reference/cli/run/#grounding-write-back)
+
+## 保存的浏览器状态 {#saved-browser-state}
+
+可选配置 `targets.<name>.storageState` 接受非空路径，例如 `auth/admin.json`。相对路径以配置文件所在目录为基准，也支持绝对路径。ambercast 不展开 `~` 或环境变量。`./`、`../` 等点路径段和重复分隔符会产生 `CONFIG_INVALID`。
+
+`run` 和非列表模式的 `heal` 在每次命令中只为每个引用的目标读取一次文件，包括读取失败。每个浏览器上下文接收首次内容的独立副本。未引用的目标、`generate`、`check`、列表模式及 `view` 均不读取该文件。
+
+文件必须采用 Playwright storage-state JSON 格式，包含 `cookies` 和 `origins` 数组。ambercast 应用所有来源的 Cookie 和 `origins[].localStorage`，不受 `secretSinkOrigins` 限制。顶层或 origin 的额外字段仅允许空数组、空对象或 null，随后会丢弃这些字段。非空 IndexedDB、OPFS 和未知额外数据会产生 `STORAGE_STATE_INVALID`。
+
+路径和内容均不进入执行计划或 `inputsDigest`。修改它们无需重新生成执行计划。

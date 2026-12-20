@@ -57,6 +57,26 @@ function inheritedTarget(name: string, definition: Readonly<TargetDefinition> = 
 }
 
 describe('resolveTarget', () => {
+  it.each(['/state/member.json', '/state/replacement.json'])(
+    'excludes saved-state path %s from the target definition', (storageState) => {
+      const configured = { ...WEB, storageState };
+      expect(toTargetDefinition(configured)).toStrictEqual({ surface: 'web', baseUrl: WEB.baseUrl });
+      expect(toTargetDefinition(configured)).toStrictEqual(toTargetDefinition(WEB));
+      expect(projectPlanTargets(['web'], { web: configured })).toStrictEqual({ web: WEB_DEFINITION });
+    },
+  );
+
+  it.each(['/state/member.json', '/state/replacement.json'])(
+    'keeps inputsDigest identical when saved-state path %s is added or changed', (storageState) => {
+      const digest = (target: ResolvedTargetConfigEntry) => computeInputsDigest({
+        normalizedTestMd: normalizeTestMd('# test\n'), schemaVersion: 5,
+        generatorPromptTemplateFingerprint: 'generator-template-fixture',
+        planProducerBundleFingerprint: planProducerBundleFingerprint(),
+        targetDefinitions: projectPlanTargets(['web'], { web: target }),
+      });
+      expect(digest({ ...WEB, ...{ storageState } })).toBe(digest(WEB));
+    },
+  );
   it('TEST-L2 projects locale only when configured and preserves the no-locale golden bytes', () => {
     const without = projectPlanTargets(['web'], { web: WEB });
     const japanese = projectPlanTargets(['web'], { web: { ...WEB, locale: 'ja-JP' } });

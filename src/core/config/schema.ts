@@ -74,7 +74,12 @@ export type UiExecutorConfig = z.infer<typeof UiExecutorConfig>;
  * The Plan projection omits description and executor; the optional surface
  * resolves to web before the strict Plan definition is formed.
  */
+// storageState accepts an optional nonempty path string. It is runtime-only:
+// neither path nor content enters TargetDefinition, plans, or inputsDigest.
+// Configuration validation never reads the file; case preflight owns that
+// check so commands which only inspect artifacts need no state file.
 export const TargetConfigEntry = z.strictObject({
+  storageState: z.string().min(1).optional(),
   surface: z.literal('web').optional(),
   description: z.string().optional(),
   baseUrl: TargetDefinition.shape.baseUrl,
@@ -97,6 +102,8 @@ export const TargetConfigEntry = z.strictObject({
  * `healReplayIsolation`, it stays outside `toTargetDefinition`'s three-field
  * projection, so no plan or input digest carries the live-only timeout.
  */
+// Resolved storageState retains an optional config-directory absolute path,
+// without exposing authentication content to the plan projection.
 export type ResolvedTargetConfigEntry =
   Omit<z.infer<typeof TargetConfigEntry>, 'healReplayIsolation' | 'resolveTimeoutMs'> & {
     readonly healReplayIsolation: 'idempotent' | 'stateful';

@@ -2,6 +2,54 @@ import { Ajv2020 } from 'ajv/dist/2020.js';
 import { describe, expect, it } from 'vitest';
 import { getReportJsonSchema } from '#report/json-schema.js';
 import { AiResponseIssueCode, ReportEnvelope } from '#report/schema.js';
+import { STORAGE_STATE_DIAGNOSTICS, storageStateReportError } from '../../support/storage-state-report-contract.js';
+
+describe('issue 754 public schema parity', () => {
+  const validate = new Ajv2020({ strict: true }).compile(getReportJsonSchema());
+  function document(error: unknown) {
+    return { ...reportEnvelopeFields, command: 'run', reportPersistence: 'not-attempted',
+      summary: { total: 1, passed: 0, failed: 0, errored: 1, skipped: 0 }, errors: [error],
+      results: [{ id: 'case-a', file: 'case.test.md', planFile: 'case.ambercast.plan.json',
+        status: 'error', durationMs: 1, aiCalls: 0, steps: [], sessions: {}, explanation: 'State unavailable.' }] };
+  }
+  it.each(STORAGE_STATE_DIAGNOSTICS)('accepts case-scoped $reason in both schemas', ({ reason }) => {
+    const value = document(storageStateReportError(reason));
+    expect.soft(ReportEnvelope.safeParse(value).success).toBe(true);
+    expect.soft(validate(value), JSON.stringify(validate.errors)).toBe(true);
+  });
+  it.each([
+    { reason: 'expired', target: 'member' }, { reason: 'missing' },
+    { reason: 'missing', target: 'member', path: '/marker-state-path-xyz' },
+    { reason: 'missing', target: 'member', contents: 'marker-cookie-value-xyz' },
+  ])('rejects invalid details independently: %j', details => {
+    const value = document({ ...storageStateReportError('missing'), details });
+    expect(ReportEnvelope.safeParse(value).success).toBe(false);
+    expect(validate(value)).toBe(false);
+  });
+  it('rejects run scope in both schemas', () => {
+    const { caseId: _caseId, ...error } = storageStateReportError('missing');
+    const value = document({ ...error, scope: 'run' });
+    expect(ReportEnvelope.safeParse(value).success).toBe(false);
+    expect(validate(value)).toBe(false);
+  });
+  it('accepts the target-only run warning in the public schema', () => {
+    const value = document(storageStateReportError('missing'));
+    const warning = { kind: 'storage-state-unverified', target: 'member' };
+    const withWarning = { ...value, errors: [], results: [{ ...value.results[0], warnings: [warning] }] };
+    expect.soft(ReportEnvelope.safeParse(withWarning).success).toBe(true);
+    expect.soft(validate(withWarning), JSON.stringify(validate.errors)).toBe(true);
+  });
+  it.each([
+    { kind: 'storage-state-unverified' },
+    { kind: 'storage-state-unverified', target: 'member', path: '/marker-state-path-xyz' },
+    { kind: 'storage-state-unverified', target: 'member', reason: 'expired' },
+  ])('rejects malformed public warning %j', warning => {
+    const value = document(storageStateReportError('missing'));
+    const withWarning = { ...value, errors: [], results: [{ ...value.results[0], warnings: [warning] }] };
+    expect(ReportEnvelope.safeParse(withWarning).success).toBe(false);
+    expect(validate(withWarning)).toBe(false);
+  });
+});
 
 const REPORT_METADATA = {
   $id: 'https://kotarotsubaki.github.io/ambercast/schemas/report.v3.schema.json',
@@ -10,7 +58,7 @@ const REPORT_METADATA = {
 } as const;
 
 const reportEnvelopeFields = {
-  schemaVersion: '3.13',
+  schemaVersion: '3.14',
   startedAt: '2026-09-08T12:34:56Z',
   durationMs: 1,
   summary: { total: 1, passed: 1, failed: 0, errored: 0, skipped: 0 },

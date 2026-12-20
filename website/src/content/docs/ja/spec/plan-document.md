@@ -52,6 +52,31 @@ description: "この章は、コミットする計画ファイルの最上位オ
 
 `GeneratedPlanResponseForPolicy` は、AI の `verificationIntent` のアサーションを `JsonValue` に緩める。`GeneratedPlanResponseRequest` は、空の `verificationIntent` を許す。どちらも一時的な形式であり、コミットする計画の形式にはならない（`src/core/ir/schema.ts:1636,1672`）。
 
+## 保存したブラウザー状態 {#saved-browser-state}
+
+任意の `targets.<name>.storageState` に `auth/admin.json` などの空でないパスを指定する。相対パスの基準は設定ファイルのディレクトリであり、絶対パスも指定できる。`~` や環境変数は展開しない。`./`、`../` などのドット区間と重複した区切り文字は `CONFIG_INVALID` になる。
+
+`run` と一覧表示以外の `heal` は、参照するターゲットごとにコマンド内で一度だけファイルを読む。失敗した読み取りも共有する。各ブラウザーコンテキストには最初の内容の独立したコピーを渡す。未参照のターゲット、`generate`、`check`、一覧表示、`view` はファイルを読まない。
+
+ファイルには Playwright の storage-state 形式で `cookies` と `origins` の配列を指定する。`secretSinkOrigins` に関係なく、全オリジンの Cookie と `origins[].localStorage` を適用する。トップレベルと各 origin の追加フィールドは空配列、空オブジェクト、null の場合だけ許可し、破棄する。空でない IndexedDB、OPFS、未知の追加データは `STORAGE_STATE_INVALID` になる。
+
+パスと内容は計画や `inputsDigest` に含まれない。変更しても計画の再生成は不要である。
+
+保存状態の失敗は `STORAGE_STATE_INVALID`（usage、ケース単位、終了コード 2）になる。details は `{target, reason}` のみである。元の例外とファイルの内容は含めない。
+
+| reason | condition |
+| --- | --- |
+| `missing` | ファイルがない。 |
+| `unreadable` | ファイルを読めない。 |
+| `invalid-json` | JSON が不正である。 |
+| `invalid-shape` | 形式が不正である。 |
+| `unsupported-content` | 空でない未対応データがある。 |
+| `apply-failed` | ブラウザーへの適用に失敗した。 |
+
+レポート 3.14 は `STORAGE_STATE_INVALID` と、`{target}` を持つ run の警告 `storage-state-unverified` を追加する。ケースが failed または error の場合、保存状態を適用した取得済みセッションごとに一件をターゲット名順で付ける。passed、未取得のセッション、heal の結果には付けない。警告はステータス、集計、終了コードを変えない。
+
+状態の読み込みは認証の確認ではない。サインインが必要なら状態ファイルを作り直してケースを再実行する。Cookie の期限切れだけでは警告を出さない。
+
 ## 設計根拠 {#rationale}
 
 課題は、レビュー済みのテストの意図を保ちながら、生成する実行の詳細を再現できるようにすることである。計画は派生データなので、ソースのプロンプトの代わりにはならず、生成の来歴だけを示す。

@@ -194,3 +194,11 @@ description: ambercast の各リリースにおける、ユーザーから見え
 - [再生成の境界](/ambercast/ja/reference/compatibility/#regeneration-boundary)
 - [バージョン間のアップグレード](/ambercast/ja/how-to/upgrade/)
 - [仕様変更履歴](/ambercast/ja/spec/changelog/)
+
+## 保存したブラウザー状態 {#saved-browser-state}
+
+`targets.<name>.storageState` は保存した Cookie と localStorage から `run` と一覧表示以外の `heal` を開始する。ファイルの検証と対象コマンドは[設定](/ambercast/ja/reference/configuration/#saved-browser-state)を参照する。状態の読み込みは認証の確認ではない。
+
+レポート 3.14 は `STORAGE_STATE_INVALID` と、`{target}` を持つ run の警告 `storage-state-unverified` を追加する。ケースが failed または error の場合、保存状態を適用した取得済みセッションごとに一件をターゲット名順で付ける。passed、未取得のセッション、heal の結果には付けない。警告はステータス、集計、終了コードを変えない。
+
+状態の読み込みは認証の確認ではない。サインインが必要なら状態ファイルを作り直してケースを再実行する。Cookie の期限切れだけでは警告を出さない。

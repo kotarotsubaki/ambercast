@@ -3,6 +3,7 @@ import { ERROR_EXIT_CODES, type ErrorExitCode } from '../../../src/core/errors/e
 import type { ErrorKind } from '../../../src/core/errors/types.js';
 import { REPORT_ERROR_DETAILS } from '../../../src/report/error-mapping.js';
 import { ReportError, ReportErrorCode } from '../../../src/report/schema.js';
+import { STORAGE_STATE_DIAGNOSTICS, storageStateReportError } from '../../support/storage-state-report-contract.js';
 
 interface SchemaUnderTest {
   safeParse(value: unknown): { success: boolean };
@@ -11,13 +12,14 @@ interface SchemaUnderTest {
 type ReportErrorKind = 'usage' | 'environment';
 
 interface ErrorCodeCorrespondence {
-  readonly errorKind: ErrorKind | 'interrupted';
+  readonly errorKind: ErrorKind | 'interrupted' | 'storage-state-invalid';
   readonly reportCode: string;
   readonly exitCode: ErrorExitCode;
   readonly reportKind: ReportErrorKind;
 }
 
 const ERROR_CODE_CORRESPONDENCE = [
+  { errorKind: 'storage-state-invalid', reportCode: 'STORAGE_STATE_INVALID', exitCode: 2, reportKind: 'usage' },
   { errorKind: 'config-invalid', reportCode: 'CONFIG_INVALID', exitCode: 2, reportKind: 'usage' },
   { errorKind: 'secret-unresolved', reportCode: 'SECRET_UNRESOLVED', exitCode: 2, reportKind: 'usage' },
   { errorKind: 'target-unresolved', reportCode: 'TARGET_UNRESOLVED', exitCode: 2, reportKind: 'usage' },
@@ -43,9 +45,10 @@ const ERROR_CODE_CORRESPONDENCE = [
 ] as const satisfies readonly ErrorCodeCorrespondence[];
 
 const LEGACY_ERROR_CODES_WITHOUT_KIND = ['SECRET_GRANT_UNATTRIBUTABLE'] as const;
-const CASE_SCOPE_ONLY_CODES = ['SECRET_ENV_VAR_COLLISION', 'SECRET_CONSENT_REQUIRED', 'SECRET_SYNTAX_REJECTED', 'GROUNDING_UNRESOLVED', 'EXECUTOR_UNSUPPORTED', 'CASE_ABORTED', 'PROMPT_AMBIGUOUS'] as const;
+const CASE_SCOPE_ONLY_CODES = ['SECRET_ENV_VAR_COLLISION', 'SECRET_CONSENT_REQUIRED', 'SECRET_SYNTAX_REJECTED', 'GROUNDING_UNRESOLVED', 'EXECUTOR_UNSUPPORTED', 'CASE_ABORTED', 'PROMPT_AMBIGUOUS', 'STORAGE_STATE_INVALID'] as const;
 
 const REPORTABLE_ERROR_KINDS = [
+  'storage-state-invalid',
   'config-invalid',
   'secret-unresolved',
   'target-unresolved',
@@ -75,6 +78,17 @@ function expectAccepted(schema: SchemaUnderTest, value: unknown): void {
 }
 
 describe('ErrorKind and ReportErrorCode correspondence', () => {
+  it.each(STORAGE_STATE_DIAGNOSTICS)('accepts STORAGE_STATE_INVALID/$reason only at case scope', ({ reason }) => {
+    const error = storageStateReportError(reason);
+    expect(ReportError.parse(error)).toEqual(error);
+    const { caseId: _caseId, ...runError } = error;
+    expect(ReportError.safeParse({ ...runError, scope: 'run' }).success).toBe(false);
+  });
+  it('issue 754 registers the saved-state usage code and exit status', () => {
+    expect(ReportErrorCode.options).toContain('STORAGE_STATE_INVALID');
+    expect((REPORT_ERROR_DETAILS as Record<string, unknown>)['storage-state-invalid']).toEqual({ kind: 'usage', code: 'STORAGE_STATE_INVALID' });
+    expect((ERROR_EXIT_CODES as Record<string, number>)['storage-state-invalid']).toBe(2);
+  });
   it.each(ERROR_CODE_CORRESPONDENCE)('maps $errorKind to $reportCode with its documented exit code', ({ errorKind, exitCode }) => {
     expect((ERROR_EXIT_CODES as Record<string, ErrorExitCode>)[errorKind]).toBe(exitCode);
   });
@@ -104,7 +118,7 @@ describe('ErrorKind and ReportErrorCode correspondence', () => {
     expect(new Set(mappedKinds)).toStrictEqual(new Set(REPORTABLE_ERROR_KINDS));
   });
 
-  it.each(ERROR_CODE_CORRESPONDENCE.filter(({ errorKind, reportCode }) => errorKind !== 'interrupted' && errorKind !== 'prompt-path-invalid' && reportCode !== 'AGENTIC_STEP_FAILED' && !CASE_SCOPE_ONLY_CODES.includes(reportCode as (typeof CASE_SCOPE_ONLY_CODES)[number])))('accepts $reportCode through both ReportError scopes', ({ reportCode, reportKind }) => {
+  it.each(ERROR_CODE_CORRESPONDENCE.filter(({ errorKind, reportCode }) => errorKind !== 'interrupted' && errorKind !== 'prompt-path-invalid' && reportCode !== 'STORAGE_STATE_INVALID' && reportCode !== 'AGENTIC_STEP_FAILED' && !CASE_SCOPE_ONLY_CODES.includes(reportCode as (typeof CASE_SCOPE_ONLY_CODES)[number])))('accepts $reportCode through both ReportError scopes', ({ reportCode, reportKind }) => {
     expectAccepted(ReportError, {
       scope: 'run',
       kind: reportKind,
@@ -157,7 +171,7 @@ describe('ErrorKind and ReportErrorCode correspondence', () => {
     }).success).toBe(false);
   });
 
-  it.each(CASE_SCOPE_ONLY_CODES.filter((code) => code !== 'CASE_ABORTED' && code !== 'PROMPT_AMBIGUOUS'))('accepts %s only as a case-scoped usage error', (code) => {
+  it.each(CASE_SCOPE_ONLY_CODES.filter((code) => code !== 'CASE_ABORTED' && code !== 'PROMPT_AMBIGUOUS' && code !== 'STORAGE_STATE_INVALID'))('accepts %s only as a case-scoped usage error', (code) => {
     expectAccepted(ReportError, {
       scope: 'case', kind: 'usage', code, message: 'The test case encountered a secret-policy error.', caseId: 'case-a',
     });

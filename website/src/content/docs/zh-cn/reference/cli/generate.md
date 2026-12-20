@@ -39,3 +39,7 @@ description: ambercast generate 的标志、提供商解析、机密同意、伴
 结果状态有 `generated`、`would-generate`、`skipped-fresh`、`listed`、`failed` 和 `skipped`，详见[报告](/ambercast/zh-cn/reference/reports/#generate-results)。`would-generate` 是需要生成的目标在 dry-run 下的状态，`skipped-fresh` 在 dry-run 模式下同样会出现。
 
 进程退出码的取值及其优先级由[退出码](/ambercast/zh-cn/reference/exit-codes/#aggregation-priority)规定，各个退出码列在[退出码表](/ambercast/zh-cn/reference/exit-codes/#exit-code-table)中。`--allow-empty` 决定空选择是否贡献退出码 `5`，详见[配置](/ambercast/zh-cn/reference/configuration/#file-selection)。
+
+## 保存的浏览器状态 {#saved-browser-state}
+
+`targets.<name>.storageState` 使用保存的 Cookie 和 localStorage 启动 `run` 及非列表模式的 `heal`。文件验证和命令范围见[配置](/ambercast/zh-cn/reference/configuration/#saved-browser-state)。加载状态不代表验证了身份。

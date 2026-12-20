@@ -173,6 +173,10 @@ export function renderRunDetail(listing: RunListing): string {
   const cases = report.results.length ? report.results.map((result) => {
     if (result.status === 'listed' || result.status === 'skipped') return `<p>${statusBadge(result.status)} ${escapeHtml(result.file)}</p>`;
     const calls = result.aiCalls ?? 0;
+    const warnings = (Array.isArray(result.warnings) ? result.warnings : []).flatMap((warning: unknown) =>
+      warning !== null && typeof warning === 'object' && 'kind' in warning && warning.kind === 'storage-state-unverified'
+        && 'target' in warning && typeof warning.target === 'string'
+        ? [`<p>${escapeHtml(copy.storageStateUnverified.replace('{target}', warning.target))}</p>`] : []).join('');
     const auxiliary = `<p>${copy.caseAuxiliary.plan} ${escapeHtml(result.planFile)}${result.id === result.file ? '' : ` · ${copy.caseAuxiliary.id} ${escapeHtml(result.id)}`}</p><p><span>${copy.caseAuxiliary.explanation}</span> ${escapeHtml(result.explanation)}</p>`;
     const columns = Object.entries(copy.stepTable).map(([key, label]) => `<th${key === 'columnHeaderNumber' ? ' class="num"' : ''}>${label}</th>`).join('');
     const steps = result.steps.map((step, index) => {
@@ -191,7 +195,7 @@ export function renderRunDetail(listing: RunListing): string {
       const observed = step.observed ? `<details><summary>${copy.snapshotDetails.summary}</summary><p>${escapeHtml(step.observed.note)}</p><pre>${escapeHtml(step.observed.accessibilitySnapshot)}</pre></details>` : '';
       return `<tr><td class="num">${index + 1}</td><td>${escapeHtml(step.id)}</td><td>${escapeHtml(step.type)}</td><td>${statusBadge(step.status)}</td></tr>${diagnostics || screenshot || observed ? `<tr><td colspan="4">${diagnostics}${screenshot}${observed}</td></tr>` : step.status === 'failed' || step.status === 'error' ? '<tr><td colspan="4">—</td></tr>' : ''}`;
     }).join('');
-    return `<section><h2>${statusBadge(result.status)} · ${escapeHtml(result.file)} · <span class="${calls === 0 ? 'verdigris' : 'amber'}">${calls}${copy.case.aiCallsSuffix}</span> · ${duration(result.durationMs)}</h2>${auxiliary}<table>${STEP_COLGROUP}<thead><tr>${columns}</tr></thead><tbody>${steps}</tbody></table></section>`;
+    return `<section><h2>${statusBadge(result.status)} · ${escapeHtml(result.file)} · <span class="${calls === 0 ? 'verdigris' : 'amber'}">${calls}${copy.case.aiCallsSuffix}</span> · ${duration(result.durationMs)}</h2>${auxiliary}${warnings}<table>${STEP_COLGROUP}<thead><tr>${columns}</tr></thead><tbody>${steps}</tbody></table></section>`;
   }).join('') : `<p>${copy.emptyCases}</p>`;
   return page(escapeHtml(runId), header + errors + cases);
 }

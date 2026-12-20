@@ -11,6 +11,7 @@ Usage errors and environment errors have separate vocabularies. `SECRET_GRANT_UN
 
 | code | kind | scope | exit | condition |
 | --- | --- | --- | --- | --- |
+| STORAGE_STATE_INVALID | usage | case | 2 | saved browser state invalid |
 | CONFIG_INVALID | usage | run/case | 2 | invalid configuration |
 | PROMPT_PATH_INVALID | usage | run only | 2 | selected prompt path ineligible |
 | SECRET_UNRESOLVED | usage | run/case | 2 | unresolved secret |
@@ -73,3 +74,16 @@ Only the codes below carry `details`. See [Reports](/ambercast/reference/reports
 - [Reports](/ambercast/reference/reports/#errors)
 - [Exit codes](/ambercast/reference/exit-codes/#exit-code-table)
 - [Troubleshoot common failures](/ambercast/how-to/troubleshoot/)
+
+## Saved browser state {#saved-browser-state}
+
+Saved-state failures use `STORAGE_STATE_INVALID` (usage, case scope, exit 2). Details contain only `{target, reason}`. The original exception and file content are omitted.
+
+| reason | condition | recovery |
+| --- | --- | --- |
+| `missing` | File not found. | Create the configured file; resolve relative paths from the configuration directory. |
+| `unreadable` | File cannot be read. | Point the setting to a readable file. |
+| `invalid-json` | Invalid JSON. | Recreate the file with your browser-state setup tool. |
+| `invalid-shape` | Invalid storage-state format. | Provide Playwright cookies and origins[].localStorage. |
+| `unsupported-content` | Non-empty unsupported data. | Export only cookies and localStorage. |
+| `apply-failed` | Browser rejected the state. | Recreate the file with your browser-state setup tool. |

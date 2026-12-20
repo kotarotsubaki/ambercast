@@ -28,6 +28,8 @@ import {
 import { captureRejection } from '../../../doubles/capture-rejection.js';
 import { expectSecretSinkOriginViolation } from '../../../doubles/expect-secret-sink-origin-violation.js';
 import { registerUiExecutorContract } from '../../../contracts/ui-executor.contract.js';
+import { StorageStateInvalidError } from '#core/errors/storage-state-invalid-error.js';
+import { savedState, type StateLaunch } from '../../../support/storage-state-scenario.js';
 import {
   registerBrowserSessionContract,
   type BrowserSessionContractSetup,
@@ -1806,6 +1808,50 @@ describe('ChromiumBrowserSession evidence capture', () => {
       expect(launcher.page.locatorCalls).toEqual(['body']);
       expect(launcher.page.bodyLocator.ariaSnapshotCalls).toHaveLength(1);
     });
+  });
+});
+
+describe('Chromium saved-state application boundary', () => {
+  it('passes content rather than a path and retains origins independently of secret sinks', async () => {
+    const launcher = new FakePlaywrightLauncher();
+    const executor = createPlaywrightUiExecutor(EXECUTOR_CONFIG, { launcher });
+    const content = savedState();
+    const session = await (executor.launch as StateLaunch).call(executor, { ...TARGET, secretSinkOrigins: { '{{secrets.synthetic}}': ['https://example.test'] } }, { targetName: 'member', storageState: content });
+    try {
+      expect(launcher.browser.newContextOptions).toEqual([{ baseURL: TARGET.baseUrl, storageState: content }]);
+      expect((launcher.browser.newContextOptions[0] as { storageState?: unknown }).storageState).not.toEqual(expect.any(String));
+    } finally { await session.close(); }
+  });
+
+  for (const oracle of ['classification', 'message', 'cause', 'cleanup'] as const) {
+    it(`rebuilds a context rejection with safe ${oracle}`, async () => {
+      const launcher = new FakePlaywrightLauncher();
+      const original = new Error('marker-cookie-name-xyz marker-cookie-value-xyz marker-local-key-xyz marker-local-value-xyz');
+      vi.spyOn(launcher.browser, 'newContext').mockRejectedValue(original);
+      const executor = createPlaywrightUiExecutor(EXECUTOR_CONFIG, { launcher });
+      const error = await captureRejection((executor.launch as StateLaunch).call(executor, TARGET, { targetName: 'member', storageState: savedState() }));
+      switch (oracle) {
+        case 'classification': expect(error).toBeInstanceOf(StorageStateInvalidError); expect(error).toMatchObject({ kind: 'storage-state-invalid', details: { target: 'member', reason: 'apply-failed' } }); break;
+        case 'message': expect(error).toHaveProperty('message', 'Saved browser state for target "member" could not be applied to the browser.'); break;
+        case 'cause': expect(error).not.toHaveProperty('cause'); expect(safelySerializeErrorSurface(error)).not.toContain('marker-'); break;
+        case 'cleanup': expect(launcher.browser.closeCalls).toHaveLength(1); expect(launcher.context.newPageCalls).toHaveLength(0); break;
+      }
+    });
+  }
+
+  it.each(['launch', 'newPage', 'newContext without state'] as const)('preserves the original %s error for ordinary launch classification', async stage => {
+    const launcher = new FakePlaywrightLauncher();
+    const failure = new Error(`Synthetic ${stage} failure.`);
+    if (stage === 'launch') launcher.launchFailure = failure;
+    if (stage === 'newPage') vi.spyOn(launcher.context, 'newPage').mockRejectedValue(failure);
+    if (stage === 'newContext without state') vi.spyOn(launcher.browser, 'newContext').mockRejectedValue(failure);
+    const executor = createPlaywrightUiExecutor(EXECUTOR_CONFIG, { launcher });
+    const launch = executor.launch.bind(executor) as StateLaunch;
+    const error = await captureRejection(stage === 'newContext without state' ? launch(TARGET) : launch(TARGET, { targetName: 'member', storageState: savedState() }));
+    expect(error).toBe(failure);
+    expect(error).not.toBeInstanceOf(StorageStateInvalidError);
+    if (stage !== 'launch') expect(launcher.browser.closeCalls).toHaveLength(1);
+    if (stage === 'newPage') expect(launcher.context.closeCalls).toHaveLength(1);
   });
 });
 

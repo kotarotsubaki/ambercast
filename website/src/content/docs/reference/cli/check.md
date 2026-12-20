@@ -59,3 +59,7 @@ When the reason is `steps-unresolved`, human output prints one line below the re
 
 - Untrustworthy artifacts contribute exit `4`.
 - An unallowed empty selection contributes exit `5`.
+
+## Saved browser state {#saved-browser-state}
+
+`targets.<name>.storageState` starts `run` and non-list `heal` contexts with saved cookies and localStorage. See [Configuration](/ambercast/reference/configuration/#saved-browser-state) for file validation and command scope. Loading state does not verify authentication.

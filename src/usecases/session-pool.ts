@@ -1,6 +1,7 @@
 import type { BrowserSession, UiExecutor } from '#ports/browser.js';
 import type { ResolvedTargetConfigEntry } from '#core/config/schema.js';
 import type { TargetDefinition } from '#core/ir/schema.js';
+import type { StorageStateStore } from './storage-state.js';
 
 /**
  * Manages per-target browser sessions with lazy launch and collective close.
@@ -69,10 +70,17 @@ export interface SessionPool {
  * @remarks
  * Each session launches from its Target's pre-resolved `UiExecutor` instance;
  * preflight resolves every instance once before this pool exists.
+ * The caller supplies its command-owned store after state preflight. Acquire
+ * loads a fresh detached copy for a referenced target with configured state
+ * and passes the port's LoadedStorageState with the target name to launch.
+ * All case pools and heal replay pools share that store's first observation;
+ * none creates another store. Omission, or a target without configured state,
+ * performs no state read and preserves ordinary context creation.
  */
 export function createSessionPool(
   targets: Readonly<Record<string, { readonly definition: TargetDefinition; readonly config: ResolvedTargetConfigEntry }>>,
   executors: Readonly<Record<string, UiExecutor>>,
+  storageStates?: StorageStateStore,
 ): SessionPool {
   const sessions = new Map<string, BrowserSession>();
   const closeResults: Record<string, 'closed' | 'close-failed'> = {};
@@ -85,7 +93,15 @@ export function createSessionPool(
       if (existing !== undefined) return existing;
       const target = targets[name];
       if (target === undefined) throw new Error(`Unknown target: ${name}`);
-      const session = await executors[name]!.launch(target.definition);
+      // Supply the command store's fresh validated copy and target name to
+      // launch when state is configured. The pool never parses or persists
+      // state, and leaves application-failure classification to the adapter.
+      // Each pool starts from the cached source, never a previous context.
+      const path = target.config.storageState;
+      const options: [] | [NonNullable<Parameters<UiExecutor['launch']>[1]>] = storageStates !== undefined && path !== undefined
+        ? [{ targetName: name, storageState: await storageStates.load(name, path) }]
+        : [];
+      const session = await executors[name]!.launch(target.definition, ...options);
       sessions.set(name, session);
       return session;
     },

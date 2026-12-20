@@ -35,7 +35,7 @@ A Plan records its `inputsDigest`, and `planDigest` is computed from the Plan. A
 | Plan `schemaVersion` | `5` | repo:src/core/ir/schema.ts:62 |
 | Grounding `schemaVersion` | `5`, `4` | repo:src/core/ir/schema.ts:75 |
 | Fingerprint algorithm | `a11y-neighborhood-v2` | repo:src/core/ir/schema.ts:307 |
-| Report `schemaVersion` | `3.13` | repo:src/report/schema.ts:59 |
+| Report `schemaVersion` | `3.14` | repo:src/report/schema.ts:59 |
 
 ## Reading order {#reading-order}
 

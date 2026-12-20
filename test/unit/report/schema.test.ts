@@ -1,4 +1,53 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
+import { STORAGE_STATE_DIAGNOSTICS, storageStateReportError } from '../../support/storage-state-report-contract.js';
+
+describe('issue 754 storage-state report contract', () => {
+  it.each(STORAGE_STATE_DIAGNOSTICS)('accepts exactly the safe details for $reason', ({ reason }) => {
+    const error = storageStateReportError(reason);
+    expect(ReportError.parse(error)).toEqual(error);
+  });
+  it.each(STORAGE_STATE_DIAGNOSTICS)('rejects run scope for $reason', ({ reason }) => {
+    const { caseId: _caseId, ...error } = storageStateReportError(reason);
+    expect(ReportError.safeParse({ ...error, scope: 'run' }).success).toBe(false);
+  });
+  it.each([
+    undefined, null, {}, { target: 'member' }, { reason: 'missing' },
+    { target: 1, reason: 'missing' }, { target: 'member', reason: 'expired' },
+    { target: 'member', reason: '' }, { target: 'member', reason: null },
+    { target: 'member', reason: 'missing', path: '/marker-state-path-xyz' },
+    { target: 'member', reason: 'missing', cause: 'marker-cookie-value-xyz' },
+    { target: 'member', reason: 'missing', cookies: [] },
+  ])('rejects missing, malformed, or additional details: %j', details => {
+    expect(ReportError.safeParse({ ...storageStateReportError('missing'), details }).success).toBe(false);
+  });
+  it('rejects environment classification', () => {
+    expect(ReportError.safeParse({ ...storageStateReportError('missing'), kind: 'environment' }).success).toBe(false);
+  });
+  const row = { id: 'case-a', file: 'case.test.md', planFile: 'case.ambercast.plan.json',
+    status: 'failed', durationMs: 1, aiCalls: 0, steps: [], sessions: {}, explanation: 'Assertion failed.' };
+  it('preserves the target-only warning on an executed run', () => {
+    const warning = { kind: 'storage-state-unverified', target: 'member' };
+    expect(RunResult.parse({ ...row, warnings: [warning] })).toEqual({ ...row, warnings: [warning] });
+  });
+  it.each([
+    { kind: 'storage-state-unverified' }, { kind: 'storage-state-unverified', target: 1 },
+    { kind: 'storage-state-unverified', target: 'member', reason: 'expired' },
+    { kind: 'storage-state-unverified', target: 'member', path: '/marker-state-path-xyz' },
+  ])('rejects malformed warning %j', warning => {
+    expect(RunResult.safeParse({ ...row, warnings: [warning] }).success).toBe(false);
+  });
+  it('rejects storage-state warnings on heal and generate rows', () => {
+    const warnings = [{ kind: 'storage-state-unverified', target: 'member' }];
+    const healed = { ...row, status: 'completed', repairOutcome: 'healed', application: 'applied', stopReason: 'settled' };
+    const generated = { id: 'case-a', file: 'case.test.md', status: 'generated',
+      planFile: 'case.ambercast.plan.json', dryRun: false, secrets: [], ambiguities: [],
+      durationMs: 1, aiCalls: 0 };
+    expect(HealResult.safeParse(healed).success).toBe(true);
+    expect(GenerateResult.safeParse(generated).success).toBe(true);
+    expect(HealResult.safeParse({ ...healed, warnings }).success).toBe(false);
+    expect(GenerateResult.safeParse({ ...generated, warnings }).success).toBe(false);
+  });
+});
 import { GROUNDING_SCHEMA_VERSION, PLAN_SCHEMA_VERSION, SecretName as CoreSecretName, SecretRef as CoreSecretRef, StepId as CoreStepId } from '#core/ir/schema.js';
 import { promptTemplateFingerprint } from '#core/ai/prompt-envelope.js';
 import { PLAN_PRODUCER_SEMANTIC_REVISIONS, planProducerBundleFingerprint } from '#core/ai/plan-producer-bundle.js';
@@ -189,7 +238,7 @@ const CHECK_RESULT = {
 };
 
 describe('replay readiness report compatibility', () => {
-  it('TEST-READY-5 accepts run and check rows with the 3.13 field set', () => {
+  it('TEST-READY-5 accepts run and check rows with the 3.14 field set', () => {
     expect(RunResult.parse(RUN_RESULT)).toEqual(RUN_RESULT);
     expect(CheckResult.parse(CHECK_RESULT)).toEqual(CHECK_RESULT);
   });
@@ -232,29 +281,29 @@ describe('replay readiness report compatibility', () => {
     expectRejected(ReplayReadiness, replayReadiness);
     expectRejected(RunResult, { ...RUN_RESULT, replayReadiness });
   });
-  it('TEST-READY-5 publishes report 3.13 while plan and grounding versions stay fixed', () => {
-    expect.soft(REPORT_SCHEMA_VERSION).toBe('3.13');
+  it('TEST-READY-5 publishes report 3.14 while plan and grounding versions stay fixed', () => {
+    expect.soft(REPORT_SCHEMA_VERSION).toBe('3.14');
     expect(PLAN_SCHEMA_VERSION).toBe(5);
     expect(GROUNDING_SCHEMA_VERSION).toBe(5);
   });
-  it('TEST-READY-5 generates JSON Schema accepting 3.13 reports', () => {
+  it('TEST-READY-5 generates JSON Schema accepting 3.14 reports', () => {
     const writes = new Map<string, string>();
     writeGeneratedArtifacts({ outDir: '/dist-output', writeFile: (path, content) => { writes.set(path, content); } });
     const schema = JSON.parse(writes.get('/dist-output/schema/report.schema.json')!) as { oneOf: { properties: { schemaVersion: { const: string } } }[] };
     expect(schema.oneOf).toHaveLength(5);
-    expect(schema.oneOf.map(branch => branch.properties.schemaVersion.const)).toEqual(Array(5).fill('3.13'));
+    expect(schema.oneOf.map(branch => branch.properties.schemaVersion.const)).toEqual(Array(5).fill('3.14'));
   });
-  it('TEST-READY-5 generates capabilities with report 3.13 and unchanged plan and grounding versions', () => {
+  it('TEST-READY-5 generates capabilities with report 3.14 and unchanged plan and grounding versions', () => {
     const writes = new Map<string, string>();
     writeGeneratedArtifacts({ outDir: '/dist-output', writeFile: (path, content) => { writes.set(path, content); } });
     const capabilities = JSON.parse(writes.get('/dist-output/manifest/capabilities.json')!);
-    expect(capabilities.schemaVersions).toEqual({ plan: 5, grounding: 5, report: '3.13' });
+    expect(capabilities.schemaVersions).toEqual({ plan: 5, grounding: 5, report: '3.14' });
   });
   it.each([
     ['capabilities.json', 'schemaVersions'], ['docs-v4-expectations.json', 'versions'],
-  ])('TEST-READY-5 pins report 3.13 in %s', (file, key) => {
+  ])('TEST-READY-5 pins report 3.14 in %s', (file, key) => {
     const fixture = JSON.parse(readFileSync(new URL(`../../fixtures/${file}`, import.meta.url), 'utf8'));
-    expect.soft(fixture[key].report).toBe('3.13');
+    expect.soft(fixture[key].report).toBe('3.14');
     expect(fixture[key].plan).toBe(file === 'capabilities.json' ? 5 : '5');
     expect(fixture[key].grounding).toBe(file === 'capabilities.json' ? 5 : '5');
   });
@@ -299,10 +348,10 @@ const CASE_FS_IO_ERROR = {
 describe('TEST-5 generator assumption report contract (SPEC-5)', () => {
   const warning = { kind: 'generator-assumption', message: 'A' };
 
-  it('pins report 3.13 at the documented source line 59', () => {
-    expect(REPORT_SCHEMA_VERSION).toBe('3.13');
+  it('pins report 3.14 at the documented source line 59', () => {
+    expect(REPORT_SCHEMA_VERSION).toBe('3.14');
     const source = readFileSync(new URL('../../../src/report/schema.ts', import.meta.url), 'utf8');
-    expect(source.split('\n')[58]).toBe("export const REPORT_SCHEMA_VERSION = '3.13' as const;");
+    expect(source.split('\n')[58]).toBe("export const REPORT_SCHEMA_VERSION = '3.14' as const;");
   });
 
   it.each([
@@ -345,7 +394,7 @@ describe('TEST-5 generator assumption report contract (SPEC-5)', () => {
   });
 });
 
-describe('TEST-20 report schema 3.13', () => {
+describe('TEST-20 report schema 3.14', () => {
   const session = { surface: 'web', executor: { kind: 'playwright', browser: 'chromium' }, state: 'closed' };
   const step = { id: 'capture-name', type: 'capture', status: 'passed', target: 'A', variable: 'name' };
   const executed = { ...RUN_RESULT, steps: [step], sessions: { A: session } };
@@ -369,9 +418,9 @@ describe('TEST-20 report schema 3.13', () => {
     expectRejected(HealResult, without({ ...HEAL_RESULT, steps: [step] }, 'sessions'));
   });
 
-  it('pins the shared report version to 3.13', () => {
-    expect(REPORT_SCHEMA_VERSION).toBe('3.13');
-    expectAccepted(ReportEnvelope, reportEnvelope('run', [executed], { schemaVersion: '3.13' }));
+  it('pins the shared report version to 3.14', () => {
+    expect(REPORT_SCHEMA_VERSION).toBe('3.14');
+    expectAccepted(ReportEnvelope, reportEnvelope('run', [executed], { schemaVersion: '3.14' }));
     expectRejected(ReportEnvelope, reportEnvelope('run', [executed], { schemaVersion: '3.9' }));
     expectRejected(ReportEnvelope, reportEnvelope('run', [executed], { schemaVersion: '3.6' }));
   });
@@ -379,7 +428,7 @@ describe('TEST-20 report schema 3.13', () => {
 
 describe('TEST-V1 report-only version change', () => {
   it('pins Plan and Grounding schema versions while preserving the producer contract', () => {
-    expect(REPORT_SCHEMA_VERSION).toBe('3.13');
+    expect(REPORT_SCHEMA_VERSION).toBe('3.14');
     expect(PLAN_SCHEMA_VERSION).toBe(5);
     expect(GROUNDING_SCHEMA_VERSION).toBe(5);
     expect(PLAN_PRODUCER_SEMANTIC_REVISIONS).toMatchObject({ instructionCoveragePolicy: 3, generatorSecretPolicy: 5, elementIntentPolicy: 1 });
@@ -414,7 +463,7 @@ function without(value: Record<string, unknown>, key: string): Record<string, un
 
 function reportEnvelope(command: string, results: unknown[], overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    schemaVersion: '3.13',
+    schemaVersion: '3.14',
     command,
     startedAt: STARTED_AT,
     durationMs: 42,
@@ -645,11 +694,11 @@ describe('heal schema 3.0 outcome and application matrix', () => {
     expectRejected(HealResult, legacyHealResult);
   });
 
-  it('requires schema version 3.13', () => {
+  it('requires schema version 3.14', () => {
     const version2Envelope = reportEnvelope('heal', [HEAL_RESULT], { schemaVersion: '2.0' });
 
     expectRejected(ReportEnvelope, version2Envelope);
-    expectAccepted(ReportEnvelope, { ...version2Envelope, schemaVersion: '3.13' });
+    expectAccepted(ReportEnvelope, { ...version2Envelope, schemaVersion: '3.14' });
   });
 });
 
@@ -657,8 +706,8 @@ describe('repair trace schema 3.6 contract', () => {
   const stage1 = { stage: 'stage1', stepId: 'click-submit' } as const;
   const stage2 = { stage: 'stage2', stepId: 'click-submit' } as const;
 
-  it('exports schema version 3.13', () => {
-    expect(REPORT_SCHEMA_VERSION).toBe('3.13');
+  it('exports schema version 3.14', () => {
+    expect(REPORT_SCHEMA_VERSION).toBe('3.14');
   });
 
   it.each(['accepted', 'no-advance', 'not-eligible'] as const)('accepts stage1 %s', (outcome) => {
@@ -1209,7 +1258,7 @@ describe('report schema 3.6 AI accounting fields', () => {
   ];
 
   it('exports the exact schema version used by every report envelope', () => {
-    expect(REPORT_SCHEMA_VERSION).toBe('3.13');
+    expect(REPORT_SCHEMA_VERSION).toBe('3.14');
   });
 
   it.each(generateBranches)(

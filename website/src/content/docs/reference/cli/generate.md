@@ -39,3 +39,7 @@ A prompt named `<name>.test.md` maps to plan and grounding companions beside it 
 The result statuses are `generated`, `would-generate`, `skipped-fresh`, `listed`, `failed`, and `skipped` (see [Reports](/ambercast/reference/reports/#generate-results)). `would-generate` is the dry-run status for a target that needs generation, and `skipped-fresh` also appears in dry-run mode.
 
 [Exit codes](/ambercast/reference/exit-codes/#aggregation-priority) owns the process-code values and their priority, and the [exit code table](/ambercast/reference/exit-codes/#exit-code-table) lists each code. The `--allow-empty` flag decides whether an empty selection contributes exit `5` (see [Configuration](/ambercast/reference/configuration/#file-selection)).
+
+## Saved browser state {#saved-browser-state}
+
+`targets.<name>.storageState` starts `run` and non-list `heal` contexts with saved cookies and localStorage. See [Configuration](/ambercast/reference/configuration/#saved-browser-state) for file validation and command scope. Loading state does not verify authentication.

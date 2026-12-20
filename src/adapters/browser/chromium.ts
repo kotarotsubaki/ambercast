@@ -35,6 +35,7 @@ import type {
   CaptureMode,
   GroundedResolution,
   GroundingQuery,
+  LoadedStorageState,
   PageSnapshot,
   PerformableAction,
   UiExecutor,
@@ -42,6 +43,7 @@ import type {
 import { UI_CAPABILITIES, type UiCapability } from '#core/ir/capabilities.js';
 import { BoundElementRejectedError } from '#core/errors/bound-element-rejected-error.js';
 import { IntegrityViolationError } from '#core/errors/integrity-violation-error.js';
+import { StorageStateInvalidError } from '#core/errors/storage-state-invalid-error.js';
 import { extractDiscardedScalarValues, parseAriaSnapshot } from '#core/ir/aria-snapshot.js';
 import {
   assertLegalGroundingQuery,
@@ -144,7 +146,7 @@ export interface PlaywrightContextHandle {
  * The browser operation Chromium replay needs after launch.
  */
 export interface PlaywrightBrowserHandle {
-  newContext(options: { readonly baseURL: string; readonly locale?: string }): Promise<PlaywrightContextHandle>;
+  newContext(options: { readonly baseURL: string; readonly locale?: string; readonly storageState?: LoadedStorageState }): Promise<PlaywrightContextHandle>;
   close(): Promise<void>;
 }
 
@@ -832,16 +834,29 @@ class PlaywrightUiExecutor implements UiExecutor {
    * the run step that requested it.
    *
    * If the target-provided `locale` is present, it is passed
-   * through to `newContext`; otherwise only `baseURL` is passed.
+   * through to `newContext` alongside the base URL and any supplied saved state.
    *
    * @throws If Playwright cannot start a browser session for the target.
    */
-  async launch(target: TargetDefinition): Promise<BrowserSession> {
+  async launch(target: TargetDefinition, options?: { readonly targetName: string; readonly storageState: LoadedStorageState }): Promise<BrowserSession> {
     const browser = await this.launcher.launch({ headless: !this.headed });
     let context: PlaywrightContextHandle | undefined;
 
     try {
-      context = await browser.newContext({ baseURL: target.baseUrl, ...(target.locale === undefined ? {} : { locale: target.locale }) });
+      // The optional launch argument uses LoadedStorageState from the browser
+      // port, shared with validation and session orchestration.
+      // Pass validated storage-state content to newContext, never a file path,
+      // so Playwright cannot reread a changed file. Only rejection of this
+      // operation with supplied state becomes StorageStateInvalidError with
+      // apply-failed and the supplied target name; discard its message/cause.
+      // Browser launch and newPage errors retain ordinary launch semantics,
+      // and cleanup must preserve the classified primary failure.
+      try {
+        context = await browser.newContext({ baseURL: target.baseUrl, ...(target.locale === undefined ? {} : { locale: target.locale }), ...(options === undefined ? {} : { storageState: options.storageState }) });
+      } catch (error) {
+        if (options !== undefined) throw new StorageStateInvalidError(options.targetName, 'apply-failed');
+        throw error;
+      }
       const page = await context.newPage();
       return new ChromiumBrowserSession(page, context, browser);
     } catch (error) {

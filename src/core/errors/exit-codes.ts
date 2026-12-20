@@ -64,4 +64,5 @@ export const ERROR_EXIT_CODES = {
   'no-tests-found': 5,
   'port-unavailable': 3,
   'prompt-ambiguous': 2,
+  'storage-state-invalid': 2,
 } as const satisfies Record<ErrorKind, ErrorExitCode>;

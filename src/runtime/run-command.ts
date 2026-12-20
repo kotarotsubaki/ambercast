@@ -29,6 +29,7 @@ import { buildRunReport } from '#usecases/run-report.js';
 import type { FinalizedReportEnvelope } from '#usecases/report-finalization.js';
 import { finalizeReportEnvelope, isEmergencyFinalizedEnvelope } from '#usecases/report-finalization.js';
 import { run } from '#usecases/run.js';
+import { createStorageStateStore } from '#usecases/storage-state.js';
 import { createAmbercast } from './create-ambercast.js';
 import { resolveAiProvider } from './resolve-ai-provider.js';
 
@@ -242,6 +243,10 @@ export async function runRunCommand(input: RunCommandInput): Promise<RunCommandO
       : createFanOutEventSink([stderrSink, input.events]);
     const allocateCallId = createCallIdAllocator();
     try {
+      // Create one storage-state store from ambercast.storage for this command
+      // and inject it into RunDeps so every case and session pool shares the
+      // same first observation. No configured referenced target means no read.
+      // The next command creates a new store rather than reusing this cache.
       const ambercast = createAmbercast({
         config,
         aiProvider: 'claude',
@@ -250,6 +255,7 @@ export async function runRunCommand(input: RunCommandInput): Promise<RunCommandO
         events,
       });
       const outcome = await run({
+        storageStates: createStorageStateStore(ambercast.storage),
         storage: ambercast.storage,
         layout: ambercast.layout,
         clock: ambercast.clock,

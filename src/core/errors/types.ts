@@ -55,7 +55,8 @@ export type ErrorKind =
   | 'interrupted'
   | 'no-tests-found'
   | 'port-unavailable'
-  | 'prompt-ambiguous';
+  | 'prompt-ambiguous'
+  | 'storage-state-invalid';
 
 /** Error kinds with a case or run report representation. */
 export type ReportableErrorKind = Exclude<ErrorKind, 'assertion-failed' | 'no-tests-found' | 'port-unavailable'>;

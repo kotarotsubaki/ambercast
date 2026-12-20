@@ -3,6 +3,7 @@ import { ERROR_EXIT_CODES, type ErrorExitCode } from '../../../../src/core/error
 import type { ErrorKind } from '../../../../src/core/errors/types.js';
 
 const ALL_ERROR_KINDS = [
+  'storage-state-invalid',
   'assertion-failed',
   'case-aborted',
   'config-invalid',
@@ -38,11 +39,12 @@ function assertNever(value: never): never {
  * Deliberately independent from the production table so a future weakening of
  * its `satisfies` clause cannot also weaken this exhaustiveness check.
  */
-function exitCodeFor(kind: ErrorKind | 'interrupted'): ErrorExitCode {
+function exitCodeFor(kind: ErrorKind | 'interrupted' | 'storage-state-invalid'): ErrorExitCode {
   switch (kind) {
     case 'assertion-failed':
       return 1;
     case 'config-invalid':
+    case 'storage-state-invalid':
     case 'executor-unsupported':
     case 'prompt-ambiguous':
     case 'secret-unresolved':
@@ -76,6 +78,9 @@ function exitCodeFor(kind: ErrorKind | 'interrupted'): ErrorExitCode {
 }
 
 describe('ERROR_EXIT_CODES', () => {
+  it('issue 754 assigns saved-state failures usage exit 2', () => {
+    expect((ERROR_EXIT_CODES as Record<string, number>)['storage-state-invalid']).toBe(2);
+  });
   it('matches the independently authored exhaustive exit-code switch for every error kind', () => {
     for (const kind of ALL_ERROR_KINDS) {
       expect((ERROR_EXIT_CODES as Record<string, ErrorExitCode>)[kind]).toBe(exitCodeFor(kind));

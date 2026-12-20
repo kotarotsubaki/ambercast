@@ -94,3 +94,7 @@ A `fingerprint-mismatch` means the current fingerprint of the matched element di
 Healing starts with a fail-closed baseline replay. It attempts a repair only when a failure remains.
 
 Related: [Healing model](/ambercast/explanation/healing-model/#three-stages), [Healing a test after a UI change](/ambercast/tutorials/repair-your-first-drift/)
+
+## Saved browser state {#saved-browser-state}
+
+`targets.<name>.storageState` starts `run` and non-list `heal` contexts with saved cookies and localStorage. See [Configuration](/ambercast/reference/configuration/#saved-browser-state) for file validation and command scope. Loading state does not verify authentication.

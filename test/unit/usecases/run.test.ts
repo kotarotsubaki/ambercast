@@ -80,6 +80,7 @@ import {
 import { createFakeSecretsProvider } from '../../doubles/fake-secrets-provider.js';
 import { createFakeAiExecutor } from '../../doubles/fake-ai-executor.js';
 import { assertDiagnosable, assertNoSecretDisclosure, assertZeroAiCalls, collectStorageArtifacts } from '../../support/report-assertions.js';
+import { savedState, STATE_PATH, stateStorage } from '../../support/storage-state-scenario.js';
 import { TEST_DIR, RUNS_DIR, TARGETS, RESOLVED_TARGETS, PROMPT, DEFAULT_INSTRUCTION_COVERAGE, FINGERPRINT, EMAIL, PASSWORD, SUBMIT, DEFAULT_OPTIONS, createFakeBrowserSession, createScenario, elementGrounding, intentDigestsFor, liveEntries, writePrompt, createFreshPlan, seedFreshArtifacts, aiStep, expectStopgapOutcome, type TestStep } from '../../support/run-scenario.js';
 
 const groundingModeAccesses = vi.hoisted(() => ({ accesses: [] as string[] }));
@@ -428,8 +429,8 @@ describe('TEST-R11 report and event vocabulary', () => {
   const stepEvents = (events: ReturnType<typeof createRecordingEventSink>) =>
     events.emitted().filter((event): event is Extract<RunEvent, { type: 'step-result' }> => event.type === 'step-result');
 
-  it('accepts report 3.13 bindings and all four new unresolved reasons', () => {
-    expect(REPORT_SCHEMA_VERSION).toBe('3.13');
+  it('accepts report 3.14 bindings and all four new unresolved reasons', () => {
+    expect(REPORT_SCHEMA_VERSION).toBe('3.14');
     expect(StepResult.parse({
       id: 'click-submit', type: 'action', target: 'web', status: 'passed',
       binding: { provenance: 'grounding', confirmed: true },
@@ -442,7 +443,7 @@ describe('TEST-R11 report and event vocabulary', () => {
   it('advances grounding to v5 while preserving plan and report versions', () => {
     expect(PLAN_SCHEMA_VERSION).toBe(5);
     expect(GROUNDING_SCHEMA_VERSION).toBe(5);
-    expect(REPORT_SCHEMA_VERSION).toBe('3.13');
+    expect(REPORT_SCHEMA_VERSION).toBe('3.14');
   });
 
   it.each(['no-candidate', 'ambiguous', 'proposal-rejected', 'candidate-changed'] as const)(
@@ -8561,7 +8562,7 @@ describe('run agentic materialization boundary', () => {
 });
 
 describe('run per-case grounding flush and dispatch wiring', () => {
-  it('surfaces a grounding flush failure as FsIoError after an otherwise-clean agentic case', async () => {
+  it.each([false, true])('surfaces a grounding flush failure after an otherwise-clean agentic case (saved state: %s)', async withState => {
     const session = createFakeBrowserSession(new Map());
     const executor = createFakeAiExecutor({
       async executeAgentic(request) {
@@ -8575,9 +8576,16 @@ describe('run per-case grounding flush and dispatch wiring', () => {
     });
     const testPath = await writePrompt(recordingStorage.storage);
     await seedFreshArtifacts(recordingStorage.storage, testPath, [aiStep()]);
+    await recordingStorage.storage.writeText(STATE_PATH, JSON.stringify(savedState()));
     const writeText = vi.spyOn(recordingStorage.storage, 'writeText').mockRejectedValueOnce(new Error('disk full'));
-
-    const outcome = await run(deps, DEFAULT_OPTIONS);
+    const state = stateStorage(recordingStorage.storage);
+    const launch = vi.fn(async () => session);
+    const configuredDeps = withState ? {
+      ...deps, ...state,
+      config: { ...deps.config, targets: { web: { ...deps.config.targets.web!, storageState: STATE_PATH } } },
+      uiExecutor: () => ({ ...createFakeUiExecutor(() => session), launch }),
+    } : deps;
+    const outcome = await run(configuredDeps, DEFAULT_OPTIONS);
 
     expect(writeText).toHaveBeenCalledTimes(1);
     expect(outcome.results[0]?.error).toBeInstanceOf(FsIoError);
@@ -8590,6 +8598,17 @@ describe('run per-case grounding flush and dispatch wiring', () => {
     expect(outcome.results[0]?.result.steps[0]).not.toHaveProperty('screenshot');
     expect(outcome.results[0]?.result.steps[0]).not.toHaveProperty('screenshotOmitted');
     expect(outcome.results[0]?.result.steps[0]).not.toHaveProperty('observed');
+    const built = buildRunReport({ startedAt: '2026-08-09T00:00:00Z', durationMs: 0, options: DEFAULT_OPTIONS, outcome });
+    expect(built.exitCode).toBe(3);
+    expect(built.envelope.errors).toHaveLength(1);
+    expect(built.envelope.errors[0]).toMatchObject({ code: 'FS_IO_ERROR', kind: 'environment', scope: 'case' });
+    expect(built.envelope.summary).toEqual({ total: 1, passed: 0, failed: 0, errored: 1, skipped: 0 });
+    expect((built.envelope.results[0] as { warnings?: unknown[] }).warnings ?? []).toEqual(withState
+      ? [{ kind: 'storage-state-unverified', target: 'web' }] : []);
+    if (withState) expect(launch).toHaveBeenCalledWith(
+      expect.anything(), { targetName: 'web', storageState: savedState() },
+    );
+    assertDiagnosable(built.envelope);
   });
 
   it('redacts a resolved secret and drops the cause when a grounding flush fails', async () => {

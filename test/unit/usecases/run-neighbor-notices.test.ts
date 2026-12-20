@@ -114,10 +114,10 @@ async function fixture(options: {
 }
 
 describe('neighbor-name binding evidence', () => {
-  it('emits a fresh run report at version 3.13', async () => {
+  it('emits a fresh run report at version 3.14', async () => {
     const f = await fixture({ change: {} });
     const { built } = await f.execute(false);
-    expect(built.envelope.schemaVersion).toBe('3.13');
+    expect(built.envelope.schemaVersion).toBe('3.14');
   });
 
   it('projects stored exclusions on every zero-AI replay without repeating the notice', async () => {

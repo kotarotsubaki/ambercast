@@ -18,6 +18,30 @@ import type { SecretSinkPolicy } from '#core/secrets/sink-policy.js';
 import type { GroundingMissReason } from '#core/errors/grounding-miss-reason.js';
 
 /**
+ * Validated browser-state content detached from its source file and other loads.
+ *
+ * Every origin is retained independently of baseUrl and secretSinkOrigins.
+ * This port owns the shared shape so validation and adapters agree without
+ * depending on Playwright types or importing use cases into adapters.
+ */
+export interface LoadedStorageState {
+  readonly cookies: {
+    readonly name: string;
+    readonly value: string;
+    readonly domain: string;
+    readonly path: string;
+    readonly expires: number;
+    readonly httpOnly: boolean;
+    readonly secure: boolean;
+    readonly sameSite: 'Strict' | 'Lax' | 'None';
+  }[];
+  readonly origins: {
+    readonly origin: string;
+    readonly localStorage: { readonly name: string; readonly value: string }[];
+  }[];
+}
+
+/**
  * Paired browser evidence captured at the same point in a session.
  */
 export type PageSnapshot = {
@@ -547,8 +571,12 @@ export interface UiExecutor {
    * Starts a session for a target that selects this executor.
    *
    * @param target - The target that supplies the base URL.
+   * @param options - Optional saved-state content to apply, never a file path,
+   * and its target name, which distinguishes targets with the same URL.
    * @returns A session the caller must later close.
+   * @throws {@link StorageStateInvalidError} with reason `apply-failed` when
+   * the browser rejects the saved state; the original error is discarded.
    * @throws If the target cannot be launched.
    */
-  launch(target: TargetDefinition): Promise<BrowserSession>;
+  launch(target: TargetDefinition, options?: { readonly targetName: string; readonly storageState: LoadedStorageState }): Promise<BrowserSession>;
 }

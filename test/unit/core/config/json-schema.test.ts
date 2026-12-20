@@ -7,6 +7,22 @@ const CONFIG_SCHEMA_URL = 'https://ambercast.dev/schema/config.json';
 const TARGET = { baseUrl: 'https://example.test' } as const;
 
 describe('config JSON Schema document', () => {
+  it('publishes optional nonempty targets.*.storageState', () => {
+    const schema = getConfigJsonSchema() as unknown as { properties: { targets: { additionalProperties: { required?: string[]; properties: Record<string, unknown> } } } };
+    const target = schema.properties.targets.additionalProperties;
+    expect(target.properties).toHaveProperty('storageState', expect.objectContaining({ type: 'string', minLength: 1 }));
+    expect(target.required ?? []).not.toContain('storageState');
+  });
+
+  it.each([
+    ['.auth/member.json', true], ['/state/member.json', true], ['~/.auth/member.json', true],
+    ['$HOME/member.json', true], ['%X%/member.json', true], ['', false], [null, false], [42, false], [false, false], [[], false], [{}, false],
+  ] as const)('validates storageState %j consistently at both schema boundaries', (storageState, accepted) => {
+    const document = { $schema: CONFIG_SCHEMA_URL, targets: { app: { ...TARGET, storageState } } };
+    const validator = new Ajv2020({ strict: true }).compile(getConfigJsonSchema());
+    expect.soft(RawConfig.safeParse(document).success).toBe(accepted);
+    expect(validator(document)).toBe(accepted);
+  });
   it('TEST-L6 publishes optional string targets.*.locale', () => {
     const schema = getConfigJsonSchema() as unknown as { properties: { targets: { additionalProperties: { required?: string[]; properties: { locale: { type: string } } } } } };
     const target = schema.properties.targets.additionalProperties;

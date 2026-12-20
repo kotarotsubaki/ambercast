@@ -52,11 +52,12 @@ Related: [Exit codes](/ambercast/reference/exit-codes/#aggregation-priority)
 
 ## Next action by report error {#next-action-by-report-error}
 
-The report schema defines fifteen usage codes and eight environment codes. `INTERRUPTED` is run-scoped, and `skipped` rows mark the cases it affected. Each producible code belongs to exactly one row. The legacy `SECRET_GRANT_UNATTRIBUTABLE` is never produced and has no row.
+The report schema defines sixteen usage codes and eight environment codes. `INTERRUPTED` is run-scoped, and `skipped` rows mark the cases it affected. Each producible code belongs to exactly one row. The legacy `SECRET_GRANT_UNATTRIBUTABLE` is never produced and has no row.
 
 | Codes | Next safe action |
 | --- | --- |
 | `CONFIG_INVALID`, `PROMPT_PATH_INVALID`, `TARGET_UNRESOLVED`, `EXECUTOR_UNSUPPORTED`, `PROMPT_AMBIGUOUS` | Read the named Reference page and fix the boundary without guessing values. |
+| `STORAGE_STATE_INVALID` | Recreate or correct the saved browser-state file; inspect `details.reason`. |
 | `SECRET_UNRESOLVED`, `SECRET_LITERAL_REJECTED`, `SECRET_ENV_VAR_COLLISION`, `SECRET_SYNTAX_REJECTED` | Fix the secret reference or environment variable. Never write the value into the prompt. |
 | `SECRET_CONSENT_REQUIRED` | Get approval interactively or add reviewed names to `secrets.allow`. Do not retry as if consent were granted. |
 | `MISSING_PLAN`, `STALE_PLAN`, `INTEGRITY_VIOLATION` | Treat the artifacts as untrusted and use stale-artifact recovery. |
@@ -66,3 +67,9 @@ The report schema defines fifteen usage codes and eight environment codes. `INTE
 | `INTERRUPTED` | Treat the remaining work as incomplete and infer no case result. |
 
 Related: [Error codes](/ambercast/reference/error-codes/), [Reading structured output](/ambercast/agents/reading-structured-output/#decision-tree), [Troubleshoot common failures](/ambercast/how-to/troubleshoot/)
+
+## Saved browser state {#saved-browser-state}
+
+`targets.<name>.storageState` starts `run` and non-list `heal` contexts with saved cookies and localStorage. See [Configuration](/ambercast/reference/configuration/#saved-browser-state) for file validation and command scope. Loading state does not verify authentication.
+
+ambercast does not copy saved-state file content into plans, grounding, traces, reports, stdout, stderr, or provider prompts. State values are not registered as secrets. Values displayed on the screen and `DEBUG=pw:*` output are outside this protection. An AI provider can see the signed-in page when the command uses AI. The provider's child process is not given tools that read local files.

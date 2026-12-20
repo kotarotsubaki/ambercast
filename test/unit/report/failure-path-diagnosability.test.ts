@@ -1,4 +1,24 @@
 import { describe, expect, it, vi } from 'vitest';
+import { StorageStateInvalidError } from '#core/errors/storage-state-invalid-error.js';
+import { STORAGE_STATE_DIAGNOSTICS, STORAGE_STATE_MARKERS } from '../../support/storage-state-report-contract.js';
+import { assertNoSecretDisclosure, assertZeroAiCalls } from '../../support/report-assertions.js';
+
+describe('issue 754 storage-state failure report evidence', () => {
+  it.each(STORAGE_STATE_DIAGNOSTICS)('diagnoses $reason with no browser or AI evidence', ({ reason }) => {
+    const error = new StorageStateInvalidError('member', reason) as unknown as AmbercastError;
+    const output = buildRunReport({ startedAt: STARTED_AT, durationMs: 1,
+      options: { allowEmpty: false, list: false }, outcome: { noTestsFound: false,
+        listed: [], skipped: [], interrupted: false, results: [{ result: runRow('error'), error }] } } as never);
+    expect(output.exitCode).toBe(2);
+    expect(output.envelope.errors).toEqual([expect.objectContaining({ scope: 'case', kind: 'usage',
+      code: 'STORAGE_STATE_INVALID', caseId: CASE_ID, details: { target: 'member', reason } })]);
+    expect(output.envelope.results[0]).not.toHaveProperty('warnings');
+    expect(output.envelope.summary).toEqual({ total: 1, passed: 0, failed: 0, errored: 1, skipped: 0 });
+    assertDiagnosable(output.envelope);
+    assertZeroAiCalls(output.envelope);
+    assertNoSecretDisclosure({ secrets: STORAGE_STATE_MARKERS, report: output.envelope });
+  });
+});
 import { AmbercastError, type ErrorKind, type ReportableErrorKind } from '#core/errors/types.js';
 import { ERROR_EXIT_CODES } from '#core/errors/exit-codes.js';
 import { CaseAbortedError } from '#core/errors/case-aborted-error.js';
@@ -55,6 +75,7 @@ const REPORTABLE_KIND_ORACLE = Object.keys(ERROR_EXIT_CODES).filter(
 );
 
 function representativeError(kind: ReportableErrorKind): AmbercastError {
+  if (String(kind) === 'storage-state-invalid') return new StorageStateInvalidError('member', 'missing') as unknown as AmbercastError;
   if (kind === 'case-aborted') return new CaseAbortedError('Case stopped at step-a.', 'run-value-missing', 'step-a');
   if (kind === 'prompt-ambiguous') return new PromptAmbiguousError('Prompt has unresolved choices.', 2);
   return new ClassifiedError(kind, `A classified ${kind} failure occurred.`,

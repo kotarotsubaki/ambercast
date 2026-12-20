@@ -130,6 +130,8 @@ import { validateCommittedElementIntent } from './element-intent-policy.js';
 import { BatchInterruptionTracker } from './batch-interruption.js';
 import { assertPromptPathsEligible } from './prompt-path-eligibility.js';
 import { createSessionPool, type SessionPool } from './session-pool.js';
+import { assertStorageStatesReady, type StorageStateStore } from './storage-state.js';
+import { StorageStateInvalidError } from '#core/errors/storage-state-invalid-error.js';
 
 /**
  * Execution evidence while a case is still in progress.
@@ -2200,6 +2202,13 @@ function redactedError(
     runState,
   );
 
+  // Rebuild StorageStateInvalidError separately with its original target and
+  // reason. Generic JSON redaction rewrites both keys and values, so collisions
+  // with captured or secret text must not corrupt this safe diagnostic shape.
+  // The rebuilt error retains neither source content nor an original cause.
+  if (error instanceof StorageStateInvalidError) {
+    return new StorageStateInvalidError(error.details.target, error.details.reason);
+  }
   if (error instanceof AgenticTargetRejection) {
     return new AgenticTargetRejection(error.tool, error.reason, error.exhausted);
   }
@@ -4031,6 +4040,14 @@ export type InstructionCoveredAiExecutorResolver = (
  * separate so plan trust can be established before a browser process exists.
  */
 export interface RunDeps {
+  /**
+   * Command-owned state store shared by all cases and inherited by HealDeps.
+   * Heal forwards the same instance to every replay. Omission performs no
+   * state reads; configured state is inspected only for referenced targets.
+   * Runtime creates a new store for the next command, never for each case.
+   */
+  readonly storageStates?: StorageStateStore;
+
   /** Reads the source prompt and generated plan/grounding artifacts. */
   readonly storage: StorageAdapter;
 
@@ -4409,7 +4426,7 @@ async function runCase(deps: RunDeps, options: RunOptions, file: string): Promis
   // Existing warnings retain their accumulation order. Notices about newly
   // ignored names are appended only after write-back is decided, in plan
   // step order, so confirmation cannot prematurely promise persistence.
-  const warnings: (AssertHeldBeforeActionsWarning | NeighborNameIgnoredWarning)[] = [];
+  const warnings: (AssertHeldBeforeActionsWarning | NeighborNameIgnoredWarning | { kind: 'storage-state-unverified'; target: string })[] = [];
   const writeBackAllowed = groundingWriteBackAllowed({
     localWriteBack: deps.config.grounding.localWriteBack,
     updateCache: options.updateCache,
@@ -4518,7 +4535,12 @@ async function runCase(deps: RunDeps, options: RunOptions, file: string): Promis
         });
       }
     }
-    sessions = createSessionPool(sessionTargets, executors);
+    // Validate state for every referenced target after executor-support checks
+    // and before creating the pool or resolving AI. Share the command-owned
+    // store with sessions and heal replays so every context uses the same first
+    // observation, while unreferenced targets cause no file access.
+    if (deps.storageStates !== undefined) await assertStorageStatesReady(deps.storageStates, plan.targets, deps.config);
+    sessions = createSessionPool(sessionTargets, executors, deps.storageStates);
     resolvedSecrets = new Map<string, Set<string>>();
     const preflightAllowedRunRefs = new Set<RunVariableName>();
     const preflightRunState = new Map<RunVariableName, string>();
@@ -4652,7 +4674,10 @@ async function runCase(deps: RunDeps, options: RunOptions, file: string): Promis
       try {
         session = await sessions.acquire(originalStep.target);
       } catch (error) {
-        if (error instanceof BrowserLaunchFailedError) throw error;
+        // Preserve StorageStateInvalidError unchanged here: wrapping an apply
+        // rejection as a launch failure would erase its safe reason and give
+        // the user an unrelated Chromium-installation remedy.
+        if (error instanceof BrowserLaunchFailedError || error instanceof StorageStateInvalidError) throw error;
         throw new BrowserLaunchFailedError('The browser session could not be launched.', classifyBrowserLaunchFailure(error, sessionTargets[originalStep.target]!.config.executor), { cause: error });
       }
       signal?.throwIfAborted();
@@ -4889,8 +4914,22 @@ async function runCase(deps: RunDeps, options: RunOptions, file: string): Promis
   let replayReadiness: RunReplayReadiness | undefined = trustedPlanDocument === undefined
     ? undefined
     : await readReplayReadiness(deps.storage, groundingPath, trustedPlanDocument);
+  // Compute storage-state-unverified from final status after write-back handling:
+  // failed and error cases receive one { target } warning per state-applied,
+  // successfully acquired target, in target-name order. Pool states retain
+  // acquisition evidence after sessions close. Passed cases and heal rows carry no
+  // such warning; cookie expiry alone never triggers it. It advises recreating
+  // state and rerunning when sign-in is required, without changing outcome,
+  // summary, or exit status or claiming authentication was checked.
   if (replayReadiness?.status === 'not-ready' && groundingDirty && !writeBackAllowed) {
     replayReadiness = { ...replayReadiness, unsavedReason: 'write-back-not-allowed' };
+  }
+  if (result!.status !== 'passed' && deps.storageStates !== undefined) {
+    for (const name of Object.keys(sessionTargets).sort()) {
+      if (sessionTargets[name]!.config.storageState !== undefined && sessions?.states()[name] !== undefined && sessions.states()[name] !== 'not-opened') {
+        warnings.push({ kind: 'storage-state-unverified', target: name });
+      }
+    }
   }
   const durationMs = deps.clock.monotonicMs() - startedAt;
   // Earlier passed assertions remain advisory evidence even if the case fails.

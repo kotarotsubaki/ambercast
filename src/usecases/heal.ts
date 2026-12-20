@@ -5,6 +5,8 @@ import { reportError } from '#report/error-mapping.js';
 import type { ExecutedRunResult, GeneratorAssumptionWarning, HealStageOneNotEligibleReason, RepairTraceEntry, StepResult } from '#report/schema.js';
 import type { StorageAdapter } from '#ports/storage.js';
 import type { RunCaseOutcome, RunDeps } from './run.js';
+import { assertStorageStatesReady } from './storage-state.js';
+import { StorageStateInvalidError } from '#core/errors/storage-state-invalid-error.js';
 import { buildConfirmsIndex, isRetiredPlanVersion, run, validateTrustedInstructionCoveredPlanText } from './run.js';
 import { generate, prepareInstructionCoveredSteps, projectAllowedNames } from './generate.js';
 import { inspectGroundingArtifactText } from './check-grounding.js';
@@ -605,7 +607,11 @@ async function measureReplay(
 ): Promise<ReplayMeasurement> {
   const evidenceDir = attemptScopedLayout(deps.layout, attemptOrdinal).runsDirFor(file, deps.runId);
   const batch = await run({ ...deps, storage: overlay.storage, layout: attemptScopedLayout(deps.layout, attemptOrdinal) }, replayOptions(file, options, resolve));
+  // A replay's StorageStateInvalidError/apply-failed is terminal case evidence,
+  // never a repair candidate. Surface it so healCase ends without Stage 3 or
+  // constructing an AI executor; unauthenticated continuation is not recovery.
   const replay = batch.results[0];
+  if (replay?.error instanceof StorageStateInvalidError) throw replay.error;
   if (replay?.error instanceof IntegrityViolationError && (!isRepairableNavigationFailure(replay.error) || deps.signal?.aborted)) throw replay.error;
   if (deps.signal?.aborted || batch.interrupted || replay === undefined) return { interrupted: true };
 
@@ -722,6 +728,11 @@ async function preflightCase(
   });
   assertNoEnvVarCollision([...new Set(enumerateSecretUses(plan).map(({ ref }) => ref))]);
 
+  // Validate configured state for all plan targets here, after secret checks
+  // and before grounding inspection. A rejection ends this case at preflight,
+  // before any browser or AI call. Replays share the command-owned store via
+  // dependencies, preserving the first content and failures across attempts.
+  if (deps.storageStates !== undefined) await assertStorageStatesReady(deps.storageStates, plan.targets, deps.config);
   let inspection;
   let validResult: ValidatedHealPreflight | undefined;
   // Canonical checks preserve the declared version so entry deletion can retain

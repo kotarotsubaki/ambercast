@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { toCanonicalArtifactText } from '#core/ir/canonical-json.js';
 import { normalizeTestMd } from '#core/ir/normalize.js';
-import { TraceRecord } from '#core/ir/schema.js';
+import { GeneratedInstructionCriterion, TraceRecord } from '#core/ir/schema.js';
 import type {
   InstructionCriterion,
   JsonValueT,
@@ -13,6 +13,7 @@ import {
   classifyPreScannedTraceCoverage,
   isLegacyShapedTrace,
   materializeAssertionForCoverage,
+  rejectedRange,
   validateCommittedInstructionCoverage,
   validateGeneratedInstructionCoverage,
 } from '#usecases/instruction-coverage-policy.js';
@@ -48,6 +49,61 @@ function expectSuccess<T>(result: InstructionCoverageResult<T>): T {
   }
   return result.data;
 }
+
+describe('#756 instruction coverage retry diagnostics', () => {
+  it.each([
+    ['one-column drift', ' Ready!', 'Ready', 3, 'L1', 8, 'eady!'],
+    ['inner LF', 'Alpha\nBeta', 'provider-only', 1, 'L2', 5, 'Alpha\nBeta'],
+    ['whole emoji', '😀 Ready', 'provider-only', 1, 'L1', 3, '😀'],
+    ['Japanese column drift', '送信する', '送信', 2, 'L1', 4, '信す'],
+  ] as const)('reports the verbatim criterion excerpt for %s', (_name, source, citation, startColumn, endAnchor, endColumn, actualText) => {
+    const coverage = generatedCoverage(citation, 'L1', startColumn, endAnchor, endColumn);
+    const [issue] = expectIssueCodes(validateGeneratedInstructionCoverage(coverage, normalizeTestMd(source)), ['citation-checksum-mismatch']);
+    expect(issue?.path).toStrictEqual(['instructionCoverage', 0, 'citation']);
+    expect(issue?.rejectedRange).toStrictEqual({ startAnchor: 'L1', startColumn, endAnchor, endColumn, actualText });
+  });
+
+  const boundaries = [
+    ['ASCII', 4096, ''], ['ASCII', 4097, ''], ['emoji', 4096, '😀'], ['emoji', 4097, '😀'],
+  ] as const;
+
+  it.each(boundaries)('bounds criterion excerpts for %s at %i UTF-16 units', (_name, length, prefix) => {
+    const source = prefix + 'x'.repeat(length - prefix.length);
+    const range = { startAnchor: 'L1', startColumn: 1, endAnchor: 'L1', endColumn: length + 1 };
+    const coverage = generatedCoverage('provider-only', 'L1', 1, 'L1', range.endColumn);
+    expect(GeneratedInstructionCriterion.safeParse(coverage.instructionCoverage[0]).success).toBe(true);
+    const [issue] = expectIssueCodes(validateGeneratedInstructionCoverage(coverage, normalizeTestMd(source)), ['citation-checksum-mismatch']);
+    expect(issue?.path).toStrictEqual(['instructionCoverage', 0, 'citation']);
+    expect(issue?.rejectedRange).toStrictEqual(length === 4096 ? { ...range, actualText: source } : range);
+    if (length === 4097) expect(issue?.rejectedRange).not.toHaveProperty('actualText');
+  });
+
+  it.each(boundaries)('projects only range coordinates and a fitting %s excerpt at %i UTF-16 units', (_name, length, prefix) => {
+    const excerpt = prefix + 'x'.repeat(length - prefix.length);
+    const range = { startAnchor: 'L1', startColumn: 1, endAnchor: 'L1', endColumn: length + 1 };
+    // A criterion supplies its citation alongside the coordinates.
+    const candidate = { ...range, citation: 'provider-only' };
+    const result = rejectedRange(candidate, excerpt);
+    expect(result).toStrictEqual(length === 4096 ? { ...range, actualText: excerpt } : range);
+    if (length === 4097) expect(result).not.toHaveProperty('actualText');
+  });
+
+  it('omits the range when a criterion splits a surrogate pair', () => {
+    const [issue] = expectIssueCodes(validateGeneratedInstructionCoverage(
+      generatedCoverage('A', 'L1', 1, 'L1', 2), normalizeTestMd('😀'),
+    ), ['anchor-invalid']);
+    expect(issue?.path).toStrictEqual(['instructionCoverage', 0, 'endColumn']);
+    expect(issue).not.toHaveProperty('rejectedRange');
+  });
+
+  it('omits the range when a success criterion has no verification intent', () => {
+    const [issue] = expectIssueCodes(validateGeneratedInstructionCoverage(
+      { ...generatedCoverage('Ready'), verificationIntent: [] }, normalizeTestMd('Ready'),
+    ), ['intent-id-missing']);
+    expect(issue?.path).toStrictEqual(['verificationIntent', 'ready']);
+    expect(issue).not.toHaveProperty('rejectedRange');
+  });
+});
 
 function expectIssueCodes<T>(
   result: InstructionCoverageResult<T>,

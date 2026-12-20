@@ -28,6 +28,7 @@
 import type { NormalizedTestMd } from '#core/ir/normalize.js';
 import { toCanonicalArtifactText } from '#core/ir/canonical-json.js';
 import {
+  CITATION_MAX_LENGTH,
   TraceAssert,
 } from '#core/ir/schema.js';
 import type {
@@ -120,6 +121,47 @@ export type InstructionCoverageIssuePathRoot =
   | 'events'
   | 'verification';
 
+/**
+ * Provider coordinates and the prompt text they cover, for retry feedback.
+ *
+ * @remarks The provider cannot see its previous response, so it needs the
+ * original coordinates alongside the excerpt to identify the mismatch.
+ */
+export interface RejectedRange {
+  readonly startAnchor: string;
+  readonly startColumn: number;
+  readonly endAnchor: string;
+  readonly endColumn: number;
+  readonly actualText?: string;
+}
+
+/**
+ * Builds retry feedback for a citation that disagrees with its source range.
+ *
+ * @remarks Only a mismatch whose coordinates resolve to text carries a
+ * `rejectedRange` key, so invalid spans and all other issue codes omit it.
+ * If the excerpt exceeds the citation schema's UTF-16 length limit, the range
+ * retains its coordinates and omits only `actualText` because truncation would
+ * misstate what the coordinates cover.
+ *
+ * @param range - The four coordinates as returned by the provider.
+ * @param actualText - The exact excerpt from {@link extractSpan}, including whitespace.
+ * @returns The original coordinates with the full excerpt when it fits.
+ */
+export function rejectedRange(
+  range: Omit<RejectedRange, 'actualText'>,
+  actualText: string,
+): RejectedRange {
+  const { startAnchor, startColumn, endAnchor, endColumn } = range;
+  return {
+    startAnchor,
+    startColumn,
+    endAnchor,
+    endColumn,
+    ...(actualText.length > CITATION_MAX_LENGTH ? {} : { actualText }),
+  };
+}
+
 /** One actionable, step-relative failure returned by policy validation. */
 export interface InstructionCoverageIssue {
   /** Closed reason code suitable for nonvacuous assertions and caller mapping. */
@@ -135,6 +177,9 @@ export interface InstructionCoverageIssue {
 
   /** Stable, actionable explanation that does not disclose transient text. */
   readonly message: string;
+
+  /** Retry diagnostic governed by {@link rejectedRange}. */
+  readonly rejectedRange?: RejectedRange;
 }
 
 /**
@@ -324,11 +369,9 @@ export function extractSpan(
  * Attributes an `extractSpan` rejection to the one coordinate a corrected
  * response would need to change.
  *
- * Retry feedback (`PreviousAttemptContext` in `generate.ts`) carries only
- * `{ code, path, stepId }` — never citation text or resolved prompt
- * fragments — so the failing path is the *only* signal the provider gets
- * back. Pointing every anchor failure at `citation` left the provider
- * unable to tell a bad anchor from a bad checksum. The check order is
+ * These failures carry no resolved range, so the path is the provider's only
+ * signal for locating the bad coordinate. A citation path would obscure the
+ * difference between a bad anchor and a bad checksum. The check order is
  * deterministic, so a response with multiple invalid coordinates always
  * retries against the same blocker. It leaves the outcome undecided only
  * once both boundaries individually resolve, in which case the sole
@@ -383,6 +426,7 @@ export interface TraceCoverageValidationInput {
  * @param generated - Provider-only criteria and terminal assertion intents.
  * @param normalizedTestMd - Canonical prompt in which citations are resolved.
  * @returns Source-ordered committed criteria, or deterministic provider issues.
+ * A citation checksum mismatch carries its rejected range.
  * @remarks
  * Anchors let repeated or otherwise non-unique prompt clauses remain
  * unambiguous evidence. {@link extractSpan} is the shared coordinate
@@ -439,7 +483,10 @@ export function validateGeneratedInstructionCoverage(
     if (ranges.has(rangeKey)) issues.push(issue('criterion-range-duplicate', ['instructionCoverage', index, 'citation']));
     ranges.add(rangeKey);
     if (text !== candidate.citation) {
-      issues.push(issue('citation-checksum-mismatch', ['instructionCoverage', index, 'citation']));
+      issues.push({
+        ...issue('citation-checksum-mismatch', ['instructionCoverage', index, 'citation']),
+        rejectedRange: rejectedRange(candidate, text),
+      });
       continue;
     }
     criteria.push({

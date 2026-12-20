@@ -28,6 +28,7 @@ import { typedJsonSchema } from '#core/ai/typed-json-schema.js';
 import { GeneratedPlanResponseRequest } from '#core/ir/schema.js';
 
 const GENERATE_SEEDS = [
+  'intent-column-drift',
   'confirms-navigate-512',
   'confirms-pattern-uppercase',
   'confirms-pattern-underscore',
@@ -65,7 +66,11 @@ void stage2ReasonsAreExhaustive;
 const ErrorExpectation = z.strictObject({
   code: ReportErrorCode,
   message: z.string().refine(s => s.trim() !== ''),
-  issuesContain: z.array(z.strictObject({ code: z.string(), path: z.array(z.union([z.int().min(0), z.string()])) })).min(1),
+  issuesContain: z.array(z.strictObject({
+    code: z.string(),
+    path: z.array(z.union([z.int().min(0), z.string()])),
+    stepId: z.string().optional(),
+  })).min(1),
   issueCodes: z.array(z.string()).min(1).refine(a => new Set(a).size === a.length),
   attempts: z.array(z.strictObject({ attempt: z.int().min(1), code: ReportErrorCode })).min(1),
   hint: z.null(),
@@ -300,6 +305,17 @@ describe('provider-output corpus replay', () => {
       attempts: [{ attempt: 1, code: 'AI_RESPONSE_INVALID' }, { attempt: 2, code: 'AI_RESPONSE_INVALID' }], hint: null,
     };
     const generate = { seed: 'empty-stdout-exit-zero', maxAttempts: 2, calls: 2, exitCode: 3, status: 'failed', error };
+
+    it('#756 accepts a string step ID on an expected issue', () => {
+      const expected = { ...error, issuesContain: [{ ...error.issuesContain[0], stepId: 'submit' }] };
+      expect(ErrorExpectation.parse(expected)).toStrictEqual(expected);
+    });
+
+    it.each([1, null, false, {}])('#756 rejects a non-string expected issue step ID (%j)', stepId => {
+      expect(ErrorExpectation.safeParse({
+        ...error, issuesContain: [{ ...error.issuesContain[0], stepId }],
+      }).success).toBe(false);
+    });
     const heal = {
       seed: 'empty-stdout-exit-zero', calls: 2, exitCode: 3, repairOutcome: 'unresolved', stage2Reason: 'provider-error',
       stage3Code: 'AI_RESPONSE_INVALID', error: { ...error, attempts: [error.attempts[0]] },

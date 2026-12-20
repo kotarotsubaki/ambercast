@@ -343,7 +343,7 @@ export const StepId = z.string().regex(STEP_ID_PATTERN);
  */
 export type StepId = z.infer<typeof StepId>;
 
-const CITATION_MAX_LENGTH = 4096;
+export const CITATION_MAX_LENGTH = 4096;
 
 /**
  * Identifies one instruction criterion within its containing AI step.

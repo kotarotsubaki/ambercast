@@ -76,6 +76,7 @@ import {
   validateCommittedInstructionCoverage,
   validateGeneratedInstructionCoverage,
   type InstructionCoverageIssue,
+  type RejectedRange,
 } from './instruction-coverage-policy.js';
 import { assertNoEnvVarCollision, envVarNameFor } from '#core/secrets/env-var-name.js';
 import { BatchInterruptionTracker } from './batch-interruption.js';
@@ -258,16 +259,16 @@ function rejectTextEqualsSelfQuote(text: string, quoteText: string, stepId: stri
  *
  * @param response - Strict provider response with citations and full intents.
  * @param normalizedTestMd - Canonical prompt used for local attribution.
- * @returns Committed-shape steps without transient citation data, or the
- * complete deterministic provider issue list with each issue's step identity.
+ * @returns Committed-shape steps without transient citation data, or ordered
+ * provider issues with their step identities. An invalid AI step returns only
+ * its own issues and discards issues collected from earlier steps.
  * @remarks
  * Instruction validation runs for every AI step, while element-bearing actions,
  * assertions, and captures receive locally attributed intent. A text-equals
- * target and expected value require distinct prompt quotes (SPEC-G4).
- * Element intent and self-quote issues are collected across all non-AI steps:
- * SPEC-G4 requires that other defects continue to be collected, and SPEC-I3
- * orders them by step index and then path. AI coverage failures retain their
- * immediate failure path. Issues returned by `attributeElementIntent` receive
+ * assertion requires two distinct prompt quotes so the target and expected
+ * value each have their own evidence. All other defects across non-AI steps
+ * are still collected. Issues are ordered by step index, then path.
+ * Issues returned by `attributeElementIntent` receive
  * an `['intent', ...]` path prefix before joining `issues`; their origin, rather
  * than their code, decides this because `anchor-invalid` can also come from
  * coverage validation. Self-quote issues from `rejectTextEqualsSelfQuote` keep
@@ -690,10 +691,8 @@ type PreparedCandidate = {
 /**
  * Represents one report-safe provider or instruction-coverage issue.
  *
- * The retry context and the final response error share this projection
- * instead of each defensively interpreting error details. That single shape
- * keeps a missing or malformed issue list from producing inconsistent retry
- * feedback and report diagnostics.
+ * Retry enrichment stays separate because the strict report schema silently
+ * drops an entire issue when it contains an extra key.
  */
 type GenerateResponseIssue = {
   readonly code: AiResponseIssueCode;
@@ -701,20 +700,22 @@ type GenerateResponseIssue = {
   readonly stepId?: string;
 };
 
+/** Provider feedback that can carry a {@link RejectedRange} for an attribution mismatch. */
+type RetryResponseIssue = GenerateResponseIssue & { readonly rejectedRange?: RejectedRange };
+
 /**
  * Records the safe feedback from one rejected provider attempt.
  *
- * A discriminated three-variant union prevents unrelated diagnostic fields from
- * crossing back into provider context and rules out a bag of optional fields
- * that could describe no real failure. Each retryable record carries only the
- * information needed to avoid the prior rejection and no raw provider text,
- * secret reference, hint, or detector data.
+ * The discriminator confines issue diagnostics to invalid responses. A
+ * rejected-range excerpt is already present in the prompt in the same
+ * request, so it discloses nothing new to the provider. The excerpt stays
+ * out of error details, reports, and persisted artifacts.
  */
 type PreviousAttemptContext =
   | {
     readonly attempt: number;
     readonly code: 'AI_RESPONSE_INVALID';
-    readonly issues: readonly GenerateResponseIssue[];
+    readonly issues: readonly RetryResponseIssue[];
   }
   | {
     readonly attempt: number;
@@ -743,18 +744,12 @@ const ATTEMPTS_ELIGIBLE_CODES = new Set<ReportErrorCode>([
 ]);
 
 /**
- * Projects an invalid-response error's issues to the retry-safe shape.
+ * Reads the report-safe issues from an invalid-response error.
  *
  * The defensive reader normalizes absent or malformed details to
- * an empty list. Keeping that rule in one helper prevents retry classification,
- * provider feedback, and terminal report reconstruction from disagreeing
- * about the same error. Terminal invalid-response reconstruction stores this
- * normalized array back into `details.issues`, so report projection has the
- * required key even when the original error did not.
- * Each member is validated against the report's strict `AiResponseIssue`
- * schema and only invalid members are dropped, preserving order, so one
- * producer member outside the report vocabulary cannot erase the valid
- * diagnostics beside it.
+ * an empty list where no valid issues are available. Parsing each issue
+ * independently preserves valid neighbors in order and supplies the fallback
+ * for retries that have no separately constructed {@link RetryResponseIssue} list.
  */
 function responseIssues(error: AiResponseInvalidError): readonly GenerateResponseIssue[] {
   const issues = error.details?.['issues'];
@@ -770,12 +765,11 @@ function responseIssues(error: AiResponseInvalidError): readonly GenerateRespons
 /**
  * Decides whether a classified generation failure merits another attempt.
  *
- * The policy allows invalid responses, unattributable secret grants, and
- * literal-secret rejections. Because every literal-secret detector raises the
+ * Only invalid responses and literal-secret rejections are eligible.
+ * Because every literal-secret detector raises the
  * same error, its retry decision applies uniformly rather than only to the
- * embedded-reference case. Retry records omit diagnostic payloads to extend
- * the existing
- * non-disclosure boundary used by the other variants. An invalid
+ * embedded-reference case. Retry eligibility uses the report-safe issue codes
+ * independently of any rejected range available for provider feedback. An invalid
  * response with no projected issues remains retryable, while a non-empty issue list containing only the terminal URL
  * prohibition is terminal: that carve-out guarantees generation does not
  * spend another provider call on a prompt condition the provider cannot infer
@@ -807,17 +801,14 @@ function reportCodeFor(error: AmbercastError): ReportErrorCode | undefined {
 /**
  * Adds retry history while preserving a terminal error's concrete class.
  *
- * Explicit `instanceof` dispatch over the four report-eligible classes, rather
- * than constructor reflection, keeps the supported reconstruction and
- * preservation of all existing details and `cause` auditable; an ineligible
- * error passes through untouched if a future caller reaches this boundary
- * unexpectedly.
+ * Explicit `instanceof` dispatch over the three supported classes makes
+ * reconstruction and preservation of existing details and `cause` auditable.
+ * Every other error passes through unchanged.
  *
- * When reconstructing an `AiResponseInvalidError`, the dispatch must write
- * `responseIssues(error)` to `details.issues` rather than only spreading the
- * original details. `reportError()` forwards its `details.attempts` only when
- * that key is present, so this always-present normalized array preserves
- * terminal retry history for both ordinary and no-details invalid responses.
+ * For an invalid response, `reportError()` forwards attempt history only
+ * when `details.issues` is present. {@link responseIssues} supplies that array
+ * even for errors without details and excludes provider-only retry fields
+ * from the terminal error.
  */
 function attachAttemptsHistory(
   error: AmbercastError,
@@ -1178,13 +1169,13 @@ async function generatePreparedOccurrence(deps: GenerateDeps & { readonly stageT
           attempt: number,
           previousAttempts: readonly PreviousAttemptContext[],
         ): Promise<AttemptOutcome> {
-          const outcomeForError = (error: AmbercastError): AttemptOutcome => {
+          const outcomeForError = (error: AmbercastError, retryIssues?: readonly RetryResponseIssue[]): AttemptOutcome => {
             if (!isRetryable(error)) return { kind: 'terminal', error };
             if (error instanceof AiResponseInvalidError) {
               return {
                 kind: 'retryable',
                 error,
-                record: { attempt, code: 'AI_RESPONSE_INVALID', issues: responseIssues(error) },
+                record: { attempt, code: 'AI_RESPONSE_INVALID', issues: retryIssues ?? responseIssues(error) },
               };
             }
             if (error instanceof SecretLiteralRejectedError) {
@@ -1328,22 +1319,24 @@ async function generatePreparedOccurrence(deps: GenerateDeps & { readonly stageT
             return outcomeForError(fileFailure(error, 'The generated plan could not be inspected.'));
           }
           if (!prepared.success) {
-            // Internal context retains raw provider output for diagnostics, while
-            // the public report projection excludes it and exposes only safe issue
-            // fields.
+            // The report-safe list redacts paths once. The retry list preserves
+            // its order and attaches each rejected range to its own issue.
+            const issues: GenerateResponseIssue[] = prepared.issues.map((issue) => ({
+              code: issue.code,
+              path: issue.code === 'intent-id-missing'
+                ? [...issue.path.slice(0, -1), REDACTED_ISSUE_PATH_SEGMENT]
+                : [...issue.path],
+              stepId: issue.stepId,
+            }));
+            const retryIssues: RetryResponseIssue[] = prepared.issues.map((source, index) => (
+              'rejectedRange' in source && source.rejectedRange !== undefined
+                ? { ...issues[index]!, rejectedRange: source.rejectedRange }
+                : issues[index]!
+            ));
             return outcomeForError(new AiResponseInvalidError(
               'The AI provider response contains invalid source attribution.',
-              {
-                raw: response.raw,
-                issues: prepared.issues.map((issue) => ({
-                  code: issue.code,
-                  path: issue.code === 'intent-id-missing'
-                    ? [...issue.path.slice(0, -1), REDACTED_ISSUE_PATH_SEGMENT]
-                    : issue.path,
-                  stepId: issue.stepId,
-                })),
-              },
-            ));
+              { raw: response.raw, issues },
+            ), retryIssues);
           }
 
           let named;

@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
+import { Writable } from 'node:stream';
+import { createStderrProgressSink } from '#adapters/system/stderr-progress-sink.js';
+import { renderHumanReport } from '../../../src/cli/main.js';
+import { finalizeReportEnvelope } from '#usecases/report-finalization.js';
 import {
   GENERATOR_INSTRUCTION_COVERAGE_POLICY_TEMPLATE,
   GENERATOR_ELEMENT_INTENT_POLICY_TEMPLATE,
@@ -3572,6 +3576,285 @@ describe('generate', () => {
         expect(execute).toHaveBeenCalledOnce();
       },
     );
+  });
+});
+
+describe('#756 generate retry diagnostics', () => {
+  const range = (startColumn: number, endColumn: number, endAnchor = 'L3') => ({
+    startAnchor: 'L3', startColumn, endAnchor, endColumn,
+  });
+  const click = (intent: unknown, id = 'click-password') => ({
+    id, kind: 'action', action: 'click', target: 'web', intent,
+  });
+  const { quote: passwordQuote, ...passwordIntent } = QUOTED_INTENT;
+  const drift = { ...passwordIntent, ...range(8, 25) };
+  const intentIssue = { code: 'intent-citation-mismatch', path: ['intent', 'citation'], stepId: 'click-password' };
+  const quoteIssue = { code: 'quote-text-mismatch', path: ['intent', 'quote', 'text'], stepId: 'click-password' };
+  const unpaired = { code: 'quote-unpaired', path: ['intent', 'quote'], stepId: 'click-password' };
+  const criterionIssue = (index: number) => ({
+    code: 'citation-checksum-mismatch', path: ['instructionCoverage', index, 'citation'], stepId: 'reach-dashboard',
+  });
+  const missing = {
+    code: 'intent-id-missing', path: ['verificationIntent', REDACTED_ISSUE_PATH_SEGMENT], stepId: 'reach-dashboard',
+  };
+  const record = (attempt: number, ...issues: unknown[]) => ({ attempt, code: 'AI_RESPONSE_INVALID', issues });
+  const aiStep = coveredResponse.steps[0] as Extract<GeneratedPlanResponse['steps'][number], { kind: 'ai' }>;
+  const criterion = (coordinates: ReturnType<typeof range>, citation: string, id = 'dashboard-reached') => ({
+    id, kind: 'success', ...coordinates, [INSTRUCTION_PROOF_FIELD]: citation,
+  });
+  const ai = (instructionCoverage: unknown[], verificationIntent: unknown = aiStep.verificationIntent) => ({
+    ...aiStep, instructionCoverage, verificationIntent,
+  });
+
+  async function run(
+    attempts: readonly unknown[][],
+    prompt = QUOTED_PROMPT,
+    overrides: Partial<GenerateDeps> = {},
+    maxAttempts = Math.max(2, attempts.length),
+  ) {
+    let attempt = 0;
+    const execute = vi.fn(async (_request: AiExecuteRequest) => {
+      const steps = attempts[Math.min(attempt++, attempts.length - 1)];
+      const data = { steps, ambiguities: [] };
+      return { data, raw: JSON.stringify(data) };
+    });
+    const scenario = createScenario({ ...overrides, resolveAiExecutor: async () => createFakeAiExecutor({ execute }) });
+    const file = await writePrompt(scenario.deps.storage, 'login.test.md', prompt);
+    scenario.recordingStorage.reset();
+    const options = { ...DEFAULT_OPTIONS, maxAttempts };
+    const outcome = await generate(scenario.deps, options);
+    const report = buildGenerateReport({ outcome, options, startedAt: '2026-12-20T00:00:00Z', durationMs: 1 });
+    const history = (request: number) => {
+      const context = execute.mock.calls[request - 1]?.[0].context as { previousAttempts?: { issues: Record<string, unknown>[] }[] };
+      expect(context?.previousAttempts).toBeDefined();
+      return context.previousAttempts!;
+    };
+    return { ...scenario, file, outcome, report, history, execute };
+  }
+
+  it('reports the exact excerpt for a one-column intent drift on retry', async () => {
+    const result = await run([[click(drift)], [click(QUOTED_INTENT)]], QUOTED_PROMPT, {}, 2);
+    expect(result.outcome.results[0]?.status).toBe('generated');
+    expect(result.history(2)).toStrictEqual([record(1, {
+      ...intentIssue, rejectedRange: { ...range(8, 25), actualText: 'Password" button.' },
+    })]);
+  });
+
+  it('explains one-column intent drift and writes clean artifacts after correction', async () => {
+    const marker = 'RetryOnlyMarker';
+    const prompt = QUOTED_PROMPT.replace('.\n', ` ${marker}.\n`);
+    const coordinates = range(8, 25 + marker.length);
+    const result = await run([[click({ ...drift, ...coordinates })], [click(QUOTED_INTENT)]], prompt);
+    expect(result.outcome.results[0]?.status).toBe('generated');
+    const { layout, storage } = result.deps;
+    const planPath = layout.planPathFor(result.file);
+    const groundingPath = layout.groundingPathFor(result.file);
+    expect(result.recordingStorage.writes.map(({ path }) => path)).toEqual(expect.arrayContaining([planPath, groundingPath]));
+    await storage.writeText(`${RUNS_DIR}/retry/report.json`, JSON.stringify(result.report.envelope));
+    const artifacts = await collectStorageArtifacts(storage, [RUNS_DIR, planPath, groundingPath]);
+    expect(artifacts.length).toBeGreaterThanOrEqual(3);
+    for (const { bytes } of artifacts) {
+      const content = Buffer.from(bytes).toString('utf8');
+      expect(content).not.toContain('rejectedRange');
+      expect(content).not.toContain(marker);
+    }
+    const history = result.history(2);
+    expect(JSON.stringify(history)).toContain(marker);
+    expect(history).toStrictEqual([record(1, {
+      ...intentIssue, rejectedRange: { ...coordinates, actualText: `Password" button ${marker}` },
+    })]);
+  });
+
+  it('attaches the shifted quote excerpt only to the text mismatch', async () => {
+    const coordinates = range(9, 17);
+    const result = await run([[click({ ...passwordIntent, quote: { ...passwordQuote, ...coordinates } })]]);
+    expect(result.history(2)).toStrictEqual([record(1, {
+      ...quoteIssue, rejectedRange: { ...coordinates, actualText: 'assword"' },
+    }, unpaired)]);
+  });
+
+  it('attaches the shifted criterion excerpt to the AI step', async () => {
+    const coordinates = range(8, 25);
+    const result = await run([[ai([criterion(coordinates, passwordIntent.citation)])]]);
+    expect(result.history(2)).toStrictEqual([record(1, {
+      ...criterionIssue(0), rejectedRange: { ...coordinates, actualText: 'Password" button.' },
+    })]);
+  });
+
+  it.each([
+    ['line feed', 'Alpha\nBeta', range(2, 4, 'L4'), 'lpha\nBet', 'ProviderOnly'],
+    ['emoji', 'X😀Y', range(2, 4), '😀', 'ProviderOnly'],
+    ['Japanese column drift', '送信する', range(2, 4), '信す', '送信'],
+    ['whitespace-only quote', '「   」を押す', range(2, 5), '   ', 'ProviderOnly'],
+  ] as const)('preserves the verbatim %s excerpt and omits provider text', async (label, line, coordinates, actualText, proof) => {
+    const isQuote = label === 'whitespace-only quote';
+    const intent = isQuote
+      ? { ...passwordIntent, ...range(1, line.length + 1), citation: line, quote: { ...coordinates, text: proof } }
+      : { ...passwordIntent, ...coordinates, citation: proof };
+    const result = await run([[click(intent)]], `# Sign in\n\n${line}\n`);
+    const expected = isQuote ? quoteIssue : intentIssue;
+    const history = result.history(2);
+    expect(JSON.stringify(history)).not.toContain(proof);
+    const mismatch = { ...expected, rejectedRange: { ...coordinates, actualText } };
+    const accompanyingIssues = isQuote ? [{ ...quoteIssue, code: 'quote-whitespace-only' }] : [];
+    expect(history).toStrictEqual([record(1, mismatch, ...accompanyingIssues)]);
+  });
+
+  const lengthCases = (['intent', 'quote', 'criterion'] as const).flatMap((kind) => [
+    [kind, 'ASCII', '', 4096],
+    [kind, 'ASCII', '', 4097],
+    [kind, 'emoji', '😀', 4096],
+    [kind, 'emoji', '😀', 4097],
+  ] as const);
+
+  it.each(lengthCases)('bounds the extracted %s (%s, prefix "%s", %i UTF-16 units)', async (kind, _label, prefix, length) => {
+    const actualText = prefix + 'x'.repeat(length - prefix.length);
+    const isQuote = kind === 'quote';
+    const coordinates = isQuote ? range(2, length + 2) : range(1, length + 1);
+    const line = isQuote ? `"${actualText}"` : actualText;
+    const intent = {
+      ...passwordIntent, ...range(1, line.length + 1), citation: 'Short proof',
+      ...(isQuote ? { quote: { ...coordinates, text: 'Short quote' } } : {}),
+    };
+    const steps = kind === 'criterion' ? [ai([criterion(coordinates, 'Short proof')])] : [click(intent)];
+    const expected = kind === 'criterion' ? criterionIssue(0) : isQuote ? quoteIssue : intentIssue;
+    const result = await run([steps], `# Sign in\n\n${line}\n`);
+    const issue = result.history(2)[0]!.issues.find(({ code }) => code === expected.code);
+    expect(issue?.path).toStrictEqual(expected.path);
+    expect(issue).toStrictEqual({
+      ...expected, rejectedRange: { ...coordinates, ...(length === 4096 ? { actualText } : {}) },
+    });
+    if (length === 4097) expect(issue).not.toHaveProperty('rejectedRange.actualText');
+  });
+
+  it.each([
+    ['anchor-invalid', [click({ ...passwordIntent, startAnchor: 'L999' })], ['intent', 'startAnchor'], QUOTED_PROMPT],
+    ['intent-span-invalid', [click({ ...passwordIntent, ...range(2, 3), citation: 'x' })], ['intent', 'startColumn'], '# Sign in\n\n😀x\n'],
+    ['quote-span-invalid', [click({ ...passwordIntent, quote: { ...passwordQuote, startAnchor: 'L999' } })], ['intent', 'quote'], QUOTED_PROMPT],
+    ['intent-span-whitespace-only', [click({ ...passwordIntent, ...range(6, 7) })], ['intent', 'citation'], QUOTED_PROMPT],
+    ['intent-id-missing', [ai([criterion(range(7, 24), passwordIntent.citation)], [])], missing.path, QUOTED_PROMPT],
+    ['confirms-unknown-step', [{ id: 'verify', kind: 'assert', check: 'text-visible', target: 'web', text: 'Done', confirms: ['missing-action'] }], ['steps', 0, 'confirms', 0], QUOTED_PROMPT],
+    ['schema-mismatch', [{}], ['steps', 0], QUOTED_PROMPT],
+  ] as const)('omits rejected ranges for %s', async (code, steps, path, prompt) => {
+    const result = await run([[...steps]], prompt);
+    const issues = result.history(2)[0]!.issues;
+    expect(issues.find((issue) => issue.code === code)?.path).toStrictEqual(path);
+    for (const issue of issues) expect(Object.hasOwn(issue, 'rejectedRange')).toBe(false);
+  });
+
+  it('rejects both attempts when a unique citation has shifted columns', async () => {
+    const result = await run([[click(drift)]]);
+    expect(result.outcome.results[0]).toMatchObject({ status: 'failed', aiCalls: 2 });
+    expect(result.report.exitCode).toBe(3);
+    expect(result.outcome.results[0]?.error?.details?.issues).toStrictEqual([intentIssue]);
+    expect(result.recordingStorage.writes.map(({ path }) => path)).not.toContain(result.deps.layout.planPathFor(result.file));
+  });
+
+  it('rejects a zero-count assertion whose quote names the excluded element', async () => {
+    const line = '「エラー」が0件であることを確認する（「通知」は対象外）。';
+    const intent = {
+      ...passwordIntent, ...range(1, line.length + 1), citation: line,
+      quote: { ...range(2, 5), text: '通知' },
+    };
+    const result = await run([[{ id: 'count-errors', kind: 'assert', check: 'element-count', target: 'web', count: 0, intent }]], `# Count\n\n${line}\n`);
+    expect(result.outcome.results[0]?.status).toBe('failed');
+    expect(result.outcome.results[0]?.error?.details?.issues).toStrictEqual([{ ...quoteIssue, stepId: 'count-errors' }]);
+  });
+
+  it('confines the mismatched excerpt to the retry request', async () => {
+    const marker = 'PrivateExcerptMarker';
+    const writes: string[] = [];
+    const stderr = new Writable({ write(chunk, _encoding, done) { writes.push(String(chunk)); done(); } });
+    const sink = createStderrProgressSink({
+      command: 'generate', stderr, projectRoot: TEST_DIR, isCI: true, clock: createScenario().deps.clock,
+    });
+    const steps = [click({ ...passwordIntent, ...range(1, marker.length + 1) })];
+    const result = await run([steps], `# Sign in\n\n${marker}\n`, { events: sink });
+    sink.close();
+    const envelope = finalizeReportEnvelope(result.report.envelope, TEST_DIR);
+    assertDiagnosable(envelope);
+    expect(result.outcome.results[0]?.error?.details).toStrictEqual({
+      raw: JSON.stringify({ steps, ambiguities: [] }),
+      issues: [intentIssue],
+      attempts: [
+        { attempt: 1, code: 'AI_RESPONSE_INVALID' },
+        { attempt: 2, code: 'AI_RESPONSE_INVALID' },
+      ],
+    });
+    const error = envelope.errors?.find(({ code }) => code === 'AI_RESPONSE_INVALID');
+    expect(error?.code === 'AI_RESPONSE_INVALID' ? error.details?.issues : undefined).toStrictEqual([intentIssue]);
+    expect(writes).toStrictEqual(['generate login.test.md: ai call 1/2\n', 'generate login.test.md: ai call 2/2\n']);
+    expect(result.recordingStorage.writes).toStrictEqual([]);
+    const retryHistory = JSON.stringify(result.history(2));
+    for (const output of [JSON.stringify(envelope), renderHumanReport(envelope, false), writes.join('')]) {
+      expect(output).not.toContain('rejectedRange');
+      expect(output).not.toContain(marker);
+    }
+    expect(retryHistory).toContain(marker);
+  });
+
+  it.each([false, true])('keeps both earlier mismatches in order with repeated range %s', async (repeat) => {
+    const first = { ...intentIssue, rejectedRange: { ...range(8, 25), actualText: 'Password" button.' } };
+    const second = { ...intentIssue, rejectedRange: { ...range(1, 6), actualText: 'Click' } };
+    const result = await run([[click(drift)], [click(repeat ? drift : { ...drift, ...range(1, 6) })], [click(QUOTED_INTENT)]]);
+    expect(result.history(3)).toStrictEqual([record(1, first), record(2, repeat ? first : second)]);
+  });
+
+  it('keeps sorted criterion excerpts, repeated ranges and redacted missing IDs attached to their issues', async () => {
+    // The repeated criterion adds two codes at one path, while redaction makes two missing-ID paths equal.
+    const first = range(8, 25);
+    const second = range(1, 6);
+    const result = await run([[ai([
+      criterion(first, 'First proof', 'z-last'),
+      criterion(second, 'Second proof', 'a-first'),
+      { ...criterion(first, 'Third proof', 'action'), kind: 'action' },
+    ], [])]]);
+    expect(result.history(2)).toStrictEqual([record(1,
+      { ...criterionIssue(0), rejectedRange: { ...first, actualText: 'Password" button.' } },
+      { ...criterionIssue(1), rejectedRange: { ...second, actualText: 'Click' } },
+      { ...criterionIssue(2), rejectedRange: { ...first, actualText: 'Password" button.' } },
+      { ...criterionIssue(2), code: 'criterion-range-duplicate' },
+      missing, missing,
+    )]);
+  });
+
+  it('keeps both clicks with the same ID and rejected range in response order', async () => {
+    const result = await run([[click(drift), click(drift)]]);
+    const rejectedRange = { ...range(8, 25), actualText: 'Password" button.' };
+    expect(result.history(2)).toStrictEqual([record(1,
+      { ...intentIssue, rejectedRange },
+      { ...intentIssue, rejectedRange },
+    )]);
+  });
+
+  it('keeps distinct rejected ranges for the same click ID in descending response order', async () => {
+    const earlier = range(1, 6);
+    const result = await run([[click(drift), click({ ...drift, ...earlier })]]);
+    expect(result.history(2)).toStrictEqual([record(1,
+      { ...intentIssue, rejectedRange: { ...range(8, 25), actualText: 'Password" button.' } },
+      { ...intentIssue, rejectedRange: { ...earlier, actualText: 'Click' } },
+    )]);
+  });
+
+  it('keeps both complete excerpts when their combined length exceeds 4096 UTF-16 units', async () => {
+    const firstText = 'a'.repeat(2048);
+    const secondText = '😀' + 'b'.repeat(2047);
+    const first = range(1, firstText.length + 1);
+    const second = range(first.endColumn + 1, first.endColumn + 1 + secondText.length);
+    const prompt = `# Sign in\n\n${firstText} ${secondText}\n`;
+    const result = await run([
+      [click({ ...passwordIntent, ...first })],
+      [click({ ...passwordIntent, ...second })],
+    ], prompt, {}, 3);
+    expect(result.history(3)).toStrictEqual([
+      record(1, { ...intentIssue, rejectedRange: { ...first, actualText: firstText } }),
+      record(2, { ...intentIssue, rejectedRange: { ...second, actualText: secondText } }),
+    ]);
+  });
+
+  it('returns only the invalid AI coverage issues after an invalid click', async () => {
+    const result = await run([[click(drift), ai([criterion(range(7, 24), passwordIntent.citation)], [])]]);
+    expect(result.history(2)).toStrictEqual([record(1, missing)]);
   });
 });
 

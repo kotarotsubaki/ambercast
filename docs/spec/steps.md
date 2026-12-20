@@ -213,7 +213,7 @@ The single wait for the stored locator to be present, the repeated check of a st
 
 ## Committed AI secret uses {#committed-ai-secret-grants}
 
-Each member of a committed AI step's optional `secrets` array is a strict `AiStepSecretUse`; it records only the resolved reference. Consent and allowlist authorization happen before Plan persistence and are not Plan provenance fields. [repo:src/core/ir/schema.ts:887,902-907] [repo:src/usecases/generate.ts:1708-1784]
+Each member of a committed AI step's optional `secrets` array is a strict `AiStepSecretUse`; it records only the resolved reference. Consent and allowlist authorization happen before Plan persistence and are not Plan provenance fields. [repo:src/core/ir/schema.ts:887,902-907] [repo:src/usecases/generate.ts:1701-1777]
 
 | field | type | required/optional | constraint | description | evidence |
 | --- | --- | --- | --- | --- | --- |
@@ -243,8 +243,8 @@ The problem is preventing actions from being mistaken for proof, particularly wh
 
 The selected discriminated union gives every opcode a closed field contract and separates secret filling from ordinary text. Provider naming intent is resolved locally and consented before a plan is committed.
 
-Provider-supplied anchor and column coordinates bind each criterion to one locally resolved prompt excerpt. Local resolution against a four-coordinate `InstructionSourceSpan` makes the committed attribution precise. The provider's `citation` is only a checksum confirming that resolution, never a join key. [repo:src/usecases/instruction-coverage-policy.ts:405-479]
+Provider-supplied anchor and column coordinates bind each criterion to one locally resolved prompt excerpt. Local resolution against a four-coordinate `InstructionSourceSpan` makes the committed attribution precise. The provider's `citation` is only a checksum confirming that resolution, never a join key. [repo:src/usecases/instruction-coverage-policy.ts:449-526]
 
-Terminal `url-matches` is rejected because it is a tautological success form rather than independent proof of the cited success criterion. Use a supported, non-duplicative terminal `TraceAssert`; if the success condition cannot be represented, generation fails. [repo:src/usecases/instruction-coverage-policy.ts:468-469] [repo:src/usecases/instruction-coverage-policy.ts:630-631]
+Terminal `url-matches` is rejected because it is a tautological success form rather than independent proof of the cited success criterion. Use a supported, non-duplicative terminal `TraceAssert`; if the success condition cannot be represented, generation fails. [repo:src/usecases/instruction-coverage-policy.ts:515-516] [repo:src/usecases/instruction-coverage-policy.ts:677-678]
 
 One rejected alternative used one action object with optional payload fields; it was rejected because invalid combinations become schema-invisible. Another let generic text carry secrets; it was rejected because consent boundaries and redaction would be ambiguous.

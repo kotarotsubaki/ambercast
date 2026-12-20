@@ -3646,11 +3646,17 @@ describe('#756 generate retry diagnostics', () => {
     const coordinates = range(8, 25 + marker.length);
     const result = await run([[click({ ...drift, ...coordinates })], [click(QUOTED_INTENT)]], prompt);
     expect(result.outcome.results[0]?.status).toBe('generated');
-    for (const path of [result.deps.layout.planPathFor(result.file), result.deps.layout.groundingPathFor(result.file)]) {
-      const write = result.recordingStorage.writes.find((entry) => entry.path === path);
-      expect(write).toBeDefined();
-      expect(write?.content).not.toContain('rejectedRange');
-      expect(write?.content).not.toContain(marker);
+    const { layout, storage } = result.deps;
+    const planPath = layout.planPathFor(result.file);
+    const groundingPath = layout.groundingPathFor(result.file);
+    expect(result.recordingStorage.writes.map(({ path }) => path)).toEqual(expect.arrayContaining([planPath, groundingPath]));
+    await storage.writeText(`${RUNS_DIR}/retry/report.json`, JSON.stringify(result.report.envelope));
+    const artifacts = await collectStorageArtifacts(storage, [RUNS_DIR, planPath, groundingPath]);
+    expect(artifacts.length).toBeGreaterThanOrEqual(3);
+    for (const { bytes } of artifacts) {
+      const content = Buffer.from(bytes).toString('utf8');
+      expect(content).not.toContain('rejectedRange');
+      expect(content).not.toContain(marker);
     }
     const history = result.history(2);
     expect(JSON.stringify(history)).toContain(marker);

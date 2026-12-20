@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.1](https://github.com/kotarotsubaki/ambercast/compare/v0.11.0...v0.11.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **generate:** show the retry which prompt text the rejected coordinates covered ([#759](https://github.com/kotarotsubaki/ambercast/issues/759)) ([4fd438c](https://github.com/kotarotsubaki/ambercast/commit/4fd438cb27433b82d4ab1e1ff39c9dd972b64c41))
+
 ## [0.11.0](https://github.com/kotarotsubaki/ambercast/compare/v0.10.0...v0.11.0) (2026-12-14)
 
 

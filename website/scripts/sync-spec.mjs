@@ -4,18 +4,27 @@ import { fileURLToPath } from 'node:url';
 import { transformSpec } from './lib/spec-transform.mjs';
 
 /**
- * Generates root-locale specification pages at build time from the committed source chapters.
+ * Renders specification pages without writing anything.
  *
- * The shared `transformSpec` primitive owns metadata, repository-token, and wikilink
- * semantics. Diagnostics aggregate all invalid chapters into one plain-text stderr line per
- * distinct problem without merging or truncation; any violation produces a non-zero exit
- * status and no partial writes.
+ * `renderSpecPages` preserves the search scope, chapter names, output paths,
+ * candidate order, and contents used by `main`. Diagnostics use the same
+ * formatting and de-duplication in first-seen order as `main`'s stderr lines.
+ * Detected errors return an empty pages array and all diagnostics; successful
+ * rendering returns the pages and no diagnostics. Read failures are thrown.
  *
- * @param {{ websiteRoot?: string }} options Invocation-specific website root for programmatic callers.
- * @returns {Promise<void>} Resolves after all generated pages are written atomically or
- * after every detected violation has been reported.
+ * Rendering writes no files, creates no directories, leaves `process.exitCode`
+ * unchanged, and writes nothing to stdout or stderr.
+ *
+ * @remarks
+ * A reader can compare committed sources with generated content. Regenerating in place would repair stale pages and make the failure disappear on a second check.
+ *
+ * @param {{ websiteRoot?: string }} options Invocation-specific website root,
+ * defaulting to `process.cwd()` when omitted; the options object also defaults
+ * to an empty object.
+ * @returns {Promise<{ pages: { file: string, output: string }[], diagnostics: string[] }>}
+ * Resolves with the pages that `main` writes or the diagnostic lines it reports.
  */
-export async function main({ websiteRoot = process.cwd() } = {}) {
+export async function renderSpecPages({ websiteRoot = process.cwd() } = {}) {
   const repositoryRoot = join(websiteRoot, '..');
   const sourceRoot = join(repositoryRoot, 'docs/spec');
   const contentRoot = join(websiteRoot, 'src/content/docs');
@@ -40,11 +49,35 @@ export async function main({ websiteRoot = process.cwd() } = {}) {
     }
   }
   if (diagnostics.length) {
-    process.stderr.write(`${[...new Set(diagnostics)].join('\n')}\n`);
+    return { pages: [], diagnostics: [...new Set(diagnostics)] };
+  }
+  return { pages: candidates, diagnostics: [] };
+}
+
+/**
+ * Writes the root-locale specification pages computed by `renderSpecPages` at
+ * build time and reports its diagnostics.
+ *
+ * The shared `transformSpec` primitive owns metadata, repository-token, and
+ * wikilink semantics. Diagnostics aggregate all invalid chapters into one
+ * plain-text stderr line per distinct problem without merging or truncation;
+ * any violation produces a non-zero exit status and no partial writes.
+ *
+ * @param {{ websiteRoot?: string }} options Invocation-specific website root
+ * for programmatic callers.
+ * @returns {Promise<void>} Resolves after all generated pages are written atomically or
+ * after every detected violation has been reported.
+ */
+export async function main({ websiteRoot = process.cwd() } = {}) {
+  const { pages, diagnostics } = await renderSpecPages({ websiteRoot });
+
+  if (diagnostics.length) {
+    process.stderr.write(`${diagnostics.join('\n')}\n`);
     process.exitCode = 1;
     return;
   }
-  await Promise.all(candidates.map(async ({ file, output }) => {
+
+  await Promise.all(pages.map(async ({ file, output }) => {
     await mkdir(dirname(file), { recursive: true });
     await writeFile(file, output);
   }));

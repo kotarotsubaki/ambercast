@@ -3,7 +3,8 @@ import { z } from 'zod';
 import { createCodexCliExecutor } from '#adapters/ai/codex-cli/index.js';
 import { createSpawnCommandRunner } from '#adapters/ai/shared/command-runner.js';
 import { typedJsonSchema } from '#core/ai/typed-json-schema.js';
-import { ElementBindingProposalResponse } from '#core/ir/schema.js';
+import { ElementBindingProposalResponse, GeneratedPlanResponseRequest } from '#core/ir/schema.js';
+import { validateAiResponse } from '#adapters/ai/shared/response-validator.js';
 import { buildGeneratorTask } from '#core/ai/prompt-envelope.js';
 import { buildRedactedAiProposalContext } from '#usecases/run.js';
 import type { JsonValueT } from '#core/ir/schema.js';
@@ -13,6 +14,16 @@ import { countAmbiguityLiveOutcomes } from '../support/ambiguity-live-check.js';
 let available = false;
 
 describe('codex-cli smoke contract', () => {
+  it('TEST-CXS-24 accepts the generation schema and restores nested metadata', async context => {
+    if (!available) context.skip('The Codex CLI is unavailable for the opt-in live smoke check.');
+    const schema = typedJsonSchema(GeneratedPlanResponseRequest);
+    const result = await createCodexCliExecutor({ run: createSpawnCommandRunner({ env: process.env }) }).execute({
+      prompt: 'Return a plan with steps [] and ambiguities []. In the common response, generatorMeta must equal {"probe":{"nested":[1,null]}}. Encode it according to the supplied transport schema, including entries wrappers for records.',
+      responseSchema: schema,
+    });
+    expect(validateAiResponse(JSON.stringify(result.data), schema)).toStrictEqual(result.data);
+    expect(result.data.generatorMeta).toStrictEqual({ probe: { nested: [1, null] } });
+  });
   it('#600 ambiguity live check S: single target, path-less prompt does not stop on ambiguity', async context => {
     if (!available) context.skip('The Codex CLI is unavailable for the opt-in live smoke check.');
     const result = await countAmbiguityLiveOutcomes(createCodexCliExecutor({ run: createSpawnCommandRunner({ env: process.env }) }), 'S');

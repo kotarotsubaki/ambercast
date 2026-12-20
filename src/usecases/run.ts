@@ -25,7 +25,7 @@ import { projectCauseName } from '#report/error-mapping.js';
 import { toCanonicalArtifactText } from '#core/ir/canonical-json.js';
 import { deriveRequiredCapabilities, UI_CAPABILITIES } from '#core/ir/capabilities.js';
 import { computePlanDigest } from '#core/ir/digest.js';
-import { computeAccessibilityFingerprint, matchQuotedCandidates } from '#core/ir/fingerprint.js';
+import { computeAccessibilityFingerprint, matchQuotedCandidates, normalizeName } from '#core/ir/fingerprint.js';
 import type { AccessibilityNode } from '#core/ir/aria-snapshot.js';
 import { computeIntentDigest } from '#core/ir/digest.js';
 import { matchRunReferenceTokens } from '#core/ir/run-ref.js';
@@ -55,12 +55,18 @@ import {
   PLAN_SCHEMA_VERSION,
   ElementBindingProposalResponse,
   GroundingDocument,
+  readGroundingDocument,
+  READABLE_OLD_GROUNDING_SCHEMA_VERSIONS,
+  type FingerprintComponents,
+  type FingerprintNameSlot,
   PlanDocument,
   TraceAction,
   TraceAssert,
   TraceRecord,
   type AccessibilityElementRef,
   type ActionStep,
+  type AssertStep,
+  type ElementBindingProposal,
   type CaptureStep,
   type ElementIntent,
   type ElementRef,
@@ -93,6 +99,7 @@ import type {
   AccessibilityCapture,
   BoundElement,
   BrowserSession,
+  GroundedResolution,
   UiExecutor,
   GroundingMissReason,
   PerformableAction,
@@ -101,7 +108,8 @@ import type { RunEvent } from '#ports/system.js';
 import type { UiExecutorResolver } from '#ports/index.js';
 import type { StorageAdapter } from '#ports/storage.js';
 import type { Clock, EventSink, SecretsProvider } from '#ports/system.js';
-import { OBSERVED_NOTE, type ExecutedRunResult, type Observed, type StepResult } from '#report/schema.js';
+import { OBSERVED_NOTE, NeighborNameSlots, type NeighborNameIgnoredWarning, type AssertHeldBeforeActionsWarning, type ExecutedRunResult, type Observed, type StepResult } from '#report/schema.js';
+import { readReplayReadiness, type RunReplayReadiness } from './replay-readiness.js';
 import { z } from 'zod';
 import {
   assertSecretUsesAllowed,
@@ -151,13 +159,97 @@ type DispatchOutcome =
   | { readonly kind: 'passed'; readonly via?: ResolutionVia; readonly confirmationBasisValid?: boolean }
   | { readonly kind: 'assertion-failed'; readonly expected: string; readonly actual: string };
 
+// Absence represents unavailable evidence. Held evidence retains its expanded
+// predicate so a changed run value cannot cause a misleading warning.
+type AssertObservation =
+  | { readonly state: 'held'; readonly expectedValue: string | undefined }
+  | { readonly state: 'not-held' };
+
+/**
+ * Assigns each eligible confirmation block to its interval's first effect.
+ *
+ * Capture separates blocks without supplying an effect, so premise checks
+ * receive no observation. Trailing effects have no predicate to observe.
+ */
+function buildObservationPlan(steps: readonly Step[]): ReadonlyMap<number, readonly AssertStep[]> {
+  const plan = new Map<number, readonly AssertStep[]>();
+  let firstEffect: number | undefined;
+  for (let index = 0; index < steps.length; index += 1) {
+    const step = steps[index]!;
+    if (step.kind === 'action' || step.kind === 'ai') {
+      firstEffect ??= index;
+    } else if (step.kind === 'assert') {
+      const block: AssertStep[] = [step];
+      while (steps[index + 1]?.kind === 'assert') {
+        block.push(steps[++index] as AssertStep);
+      }
+      if (firstEffect !== undefined) plan.set(firstEffect, block);
+      firstEffect = undefined;
+    }
+  }
+  return plan;
+}
+
+/**
+ * Collects advisory evidence without allowing observation failures to escape.
+ *
+ * The expired deadline reuses the production predicate for one evaluation,
+ * waiting for its reads without retries or an independent timeout. Invalid
+ * snapshots establish neither failure nor a held predicate. Integrity failures
+ * and interruption remain the responsibility of normal execution, preserving
+ * the existing post-step-start cancellation sequence.
+ *
+ * Observation is read-only: it issues no actions, navigation, reloads, AI calls
+ * or events, and changes no step results, evidence files, bindings, grounding
+ * or aiCalls. It does not alter verdicts, exit codes or either promotion path,
+ * regardless of resolve mode.
+ * These guarantees assume the screen stays stable during the extra reads:
+ * pending rendering can hide an already-held predicate, and elapsed time can
+ * make a transient target disappear before a later step starts.
+ */
+async function observeBlock(
+  context: DispatchContext,
+  asserts: readonly AssertStep[],
+  out: Map<StepId, AssertObservation>,
+): Promise<void> {
+  for (const assertion of asserts) {
+    if (context.signal?.aborted) return;
+    try {
+      if (context.sessions.peek(assertion.target) === undefined) continue;
+      const step = materializeStep(assertion, context.runState, context.targets[assertion.target]!.definition.baseUrl);
+      const outcome = await pollAssert(step, context, context.clock.monotonicMs());
+      if (outcome.kind === 'passed') {
+        out.set(assertion.id, { state: 'held', expectedValue: assertionExpectedValue(step) });
+      } else if (outcome.actual !== 'snapshot-invalid') {
+        out.set(assertion.id, { state: 'not-held' });
+      }
+    } catch {
+      // Advisory evidence cannot replace a production failure or interruption.
+    }
+  }
+}
+
+function assertionExpectedValue(step: Step): string | undefined {
+  if (step.kind !== 'assert') return undefined;
+  switch (step.check) {
+    case 'text-visible':
+    case 'text-equals':
+      return step.text;
+    case 'url-matches':
+      return step.pattern;
+    default:
+      return undefined;
+  }
+}
+
 /**
  * Tracks an action-kind step's transient binding during one runCase call.
  *
  * @remarks
  * SPEC-R5 transitions a locally verified SPEC-R4 stage-3 first binding from
  * candidate to acted after the operation succeeds, then to confirmed when
- * every step listing that action in `confirms` passes. A SPEC-R2 hit against
+ * every step listing that action in `confirms` passes with a valid basis,
+ * or when the case completes with every step passed. A SPEC-R2 hit against
  * an existing v4 entry enters directly at acted, with no candidate stage and
  * zero AI calls. `grounding` reports that fast path; `quoted-match` and
  * `ai-proposed` report fresh SPEC-R4 stage-1 and stage-2 bindings. This
@@ -168,15 +260,22 @@ type DispatchOutcome =
  * `quoteWaitMs` and `aiProposalMs` exist only if their respective first-binding
  * stage actually ran; the fast path has neither, and neither is backfilled.
  * SPEC-R6 forbids acting without candidate (except the fast-path acted entry),
- * persisting an acted-only state, and retrying an operation after its action
- * failed within the same run.
+ * persisting an acted-only state when the case does not complete, and
+ * retrying an operation after its action failed within the same run.
  * The transient locator uses GroundingElementLocator so an observed unnamed
  * candidate can reach confirmation without widening plan or trace references.
  */
-type BindingState =
+// Bindings retain component evidence from the observation that justified them.
+// A cache hit retains the stored fingerprint and component evidence rather
+// than replacing it with live observations. The full live fingerprint belongs
+// only to same-run re-verification. Stored ignoredNames govern matching
+// across executions without replacing stored evidence after a hit. Slots
+// newly excluded by this run are tracked separately from the retained
+// list, so later reporting can distinguish an addition from an existing rule.
+type BindingState = { readonly components?: FingerprintComponents; readonly ignoredNames?: FingerprintNameSlot[]; readonly addedIgnoredNames?: FingerprintNameSlot[]; readonly storedEntry?: Extract<GroundingEntry, { kind: 'element' }> } & (
   | { readonly stage: 'candidate'; readonly locator: GroundingElementLocator; readonly fingerprint: Fingerprint; readonly provenance: 'grounding' | 'quoted-match' | 'ai-proposed'; readonly quoteWaitMs?: number; readonly aiProposalMs?: number }
   | { readonly stage: 'acted'; readonly locator: GroundingElementLocator; readonly fingerprint: Fingerprint; readonly provenance: 'grounding' | 'quoted-match' | 'ai-proposed'; readonly quoteWaitMs?: number; readonly aiProposalMs?: number }
-  | { readonly stage: 'confirmed'; readonly locator: GroundingElementLocator; readonly fingerprint: Fingerprint; readonly provenance: 'grounding' | 'quoted-match' | 'ai-proposed'; readonly quoteWaitMs?: number; readonly aiProposalMs?: number };
+  | { readonly stage: 'confirmed'; readonly locator: GroundingElementLocator; readonly fingerprint: Fingerprint; readonly provenance: 'grounding' | 'quoted-match' | 'ai-proposed'; readonly quoteWaitMs?: number; readonly aiProposalMs?: number });
 
 /**
  * Carries a materialized secret fill through the private run dispatcher.
@@ -270,6 +369,8 @@ interface DispatchContext {
   readonly resolveAiExecutor: () => Promise<InstructionCoveredAiExecutor>;
   /** Permits AI fallback for unresolved AI-step grounding. */
   readonly resolve: boolean;
+  /** Carries heal's repair-only warning that the intended element's label may have changed. */
+  readonly labelDriftHint: boolean;
   readonly events: EventSink;
   readonly updateGroundingEntry: (stepId: Step['id'], entry: GroundingEntry) => void;
   readonly deleteGroundingEntry: (stepId: Step['id']) => void;
@@ -706,6 +807,9 @@ export function isRetiredPlanVersion(value: unknown): boolean {
  * own persistence paths.
  */
 export function serializePersistableGrounding(grounding: GroundingDocument): string {
+  // Ordinary persistence writes v5, retaining untouched legacy entries
+  // without components. No rewrite means no file access for migration; when
+  // rewriting, entry equality means canonical value equality, not source spans.
   const text = toCanonicalArtifactText(grounding as unknown as JsonValueT);
   if (!GroundingDocument.safeParse(JSON.parse(text)).success) {
     throw new IntegrityViolationError('The grounding cache does not satisfy the grounding schema.');
@@ -782,7 +886,7 @@ export function inspectGroundingCoverageSource(
   }
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return { kind: 'cache-miss' };
   const root = raw as Record<string, unknown>;
-  if (root.schemaVersion !== GROUNDING_SCHEMA_VERSION || root.planDigest !== expectedPlanDigest) {
+  if ((root.schemaVersion !== GROUNDING_SCHEMA_VERSION && !(READABLE_OLD_GROUNDING_SCHEMA_VERSIONS as readonly unknown[]).includes(root.schemaVersion)) || root.planDigest !== expectedPlanDigest) {
     return { kind: 'cache-miss' };
   }
   let hasClaim: boolean;
@@ -791,19 +895,19 @@ export function inspectGroundingCoverageSource(
   } catch {
     return { kind: 'integrity-failure', reason: 'coverage-structure-invalid' };
   }
-  const parsed = GroundingDocument.safeParse(raw);
-  if (!parsed.success) {
+  let parsed;
+  try { parsed = readGroundingDocument(raw); } catch {
     return hasClaim
       ? { kind: 'integrity-failure', reason: 'coverage-structure-invalid' }
       : { kind: 'cache-miss' };
   }
-  if (hasClaim && !isGroundingCanonicalForClaim(sourceText, parsed.data)) {
+  if (hasClaim && !isGroundingCanonicalForClaim(sourceText, parsed)) {
     return { kind: 'integrity-failure', reason: 'coverage-canonical-invalid' };
   }
-  const coverageClaimStepIds = Object.entries(parsed.data.entries)
+  const coverageClaimStepIds = Object.entries(parsed.entries)
     .filter(([, entry]) => entry.kind === 'ai' && Object.hasOwn(entry.trace, 'verificationCoverage'))
     .map(([stepId]) => stepId);
-  return { kind: 'strict-grounding', document: parsed.data, coverageClaimStepIds };
+  return { kind: 'strict-grounding', document: { ...parsed, schemaVersion: GROUNDING_SCHEMA_VERSION }, coverageClaimStepIds };
 }
 
 /**
@@ -2069,9 +2173,16 @@ export function jsonContainsResolvedSecret(
  * Rebuilds an error without retaining a materialized diagnostic.
  *
  * Classified errors retain their constructor so report policy continues to
- * recognize them. Their details are rebuilt with every string leaf and own
+ * recognize them. General details are rebuilt with every string leaf and own
  * enumerable object key redacted at any nesting depth, so structured
  * diagnostics cannot retain a materialized value below their top level.
+ *
+ * GroundingUnresolvedError needs a fixed-key reconstruction because generic
+ * JSON redaction rewrites keys as well as values; a captured value equal to a
+ * diagnostic key must not erase evidence at the report boundary. Existing
+ * stepId and reason redaction remains unchanged. Free-text proposal values
+ * are redacted, while closed vocabularies and counts retain their meaning so
+ * collisions with secrets or run variables cannot remove details or the hint.
  *
  * A causal error is always omitted: it may be an arbitrary underlying error
  * object that cannot safely rely on structured redaction. This
@@ -2091,6 +2202,28 @@ function redactedError(
 
   if (error instanceof AgenticTargetRejection) {
     return new AgenticTargetRejection(error.tool, error.reason, error.exhausted);
+  }
+
+  if (error instanceof GroundingUnresolvedError) {
+    // Reconstruction preserves verification, difference, and changedNames
+    // as closed diagnostic values, without redacting enum spellings into
+    // invalid evidence. Inapplicable keys remain absent. Together with report
+    // error mapping, this boundary must retain the original miss distinction;
+    // candidate-changed receives no new diagnostic fields.
+    const original = error.details as ConstructorParameters<typeof GroundingUnresolvedError>[1];
+    const redacted = redactJsonStrings(original, resolvedSecrets, runState) as Record<string, unknown>;
+    return new GroundingUnresolvedError(message, {
+      stepId: redacted.stepId as string,
+      reason: redacted.reason as typeof original.reason,
+      ...(original.proposalOutcome === undefined ? {} : { proposalOutcome: original.proposalOutcome }),
+      ...(original.proposalRole === undefined ? {} : { proposalRole: templateMaterializedValues(original.proposalRole, resolvedSecrets, runState) }),
+      ...(original.proposalName === undefined ? {} : { proposalName: templateMaterializedValues(original.proposalName, resolvedSecrets, runState) }),
+      ...(original.proposalMatchCount === undefined ? {} : { proposalMatchCount: original.proposalMatchCount }),
+      ...(original.rejection === undefined ? {} : { rejection: original.rejection }),
+      ...(original.verification === undefined ? {} : { verification: original.verification }),
+      ...(original.difference === undefined ? {} : { difference: original.difference }),
+      ...(original.changedNames === undefined ? {} : { changedNames: original.changedNames }),
+    });
   }
 
   if (error instanceof AmbercastError) {
@@ -2741,20 +2874,46 @@ async function executeAiStep(
  * v3 element entry whose `intentDigest` equals `computeIntentDigest(step)`.
  * Absence, another kind, or a digest mismatch means no entry for this step;
  * none invalidates the whole grounding document. For a confirmed entry,
- * await its locator's presence with the remaining step budget and verify-bind
- * against its fingerprint. A hit returns the operation-ready element without
- * AI and reports `grounding` provenance. A missing entry with `--resolve` off
- * throws `GroundingUnresolvedError` with reason `missing`; a verify miss with
- * `--resolve` off uses reason `recoverable-miss`. Both exit 4 and perform no
+ * await its locator's presence once with the remaining step budget, then
+ * verify-bind against its fingerprint, repeating the verification until it
+ * hits or the step deadline is spent. A hit on any attempt returns the
+ * operation-ready element without AI and reports `grounding` provenance. A
+ * missing entry with `--resolve` off throws `GroundingUnresolvedError` with
+ * reason `missing`; a final verification that returns a miss, whatever its
+ * reason, with `--resolve` off uses reason `recoverable-miss`. Both exit 4 and perform no
  * operation for this step.
  *
+ * Repeating the verification is what lets a replay survive a page that is
+ * still switching when the step starts: the stored entry describes the page
+ * the step will act on, and a screen that is mid-transition can disagree with
+ * it for a moment without the entry being stale. The repetition uses the same
+ * bounded polling loop as the first-binding observations, so spacing, the
+ * unconditional final attempt, and the abort check before every attempt
+ * behave identically. The presence wait is not re-issued between attempts,
+ * and the query handed to the port is the stored entry's own values on every
+ * attempt. Whatever the miss reason was on an earlier attempt, only the last
+ * attempt decides the outcome: it alone supplies the diagnostics of a
+ * `recoverable-miss` and the reason that gates exclusion of drifting
+ * neighbor names. A port exception from either call propagates unchanged
+ * rather than being retried. An abort is also honored while waiting between
+ * attempts; once it is observed, no further verification, re-resolution, AI
+ * call, or operation happens. An abort that arrives while a verification is in
+ * flight is not re-checked after a hit, because the port takes no signal.
+ *
  * The sole waiting deadline is step start plus `resolveTimeoutMs`. Presence
- * waiting for the old locator and first-binding stage 1 share it. After a
- * verify miss, stage 1 receives only the remaining time. Its first snapshot
- * is always taken, including at zero remaining time. A matching observation
- * ends polling immediately; otherwise another wait occurs only while time
- * remains. When a wait consumes the remaining budget, one more snapshot is
- * taken unconditionally and judged even if the real timer overruns.
+ * waiting for the old locator, the repeated verification, and first-binding
+ * stage 1 share it; none of them re-counts time, and the deadline only
+ * decides whether another wait may start rather than capping real elapsed
+ * time. With `--resolve` on, re-resolution after the last verify miss starts
+ * from whatever time remains and does not inherit the repetition's "final
+ * wait taken" state, because that loop's termination applies only to its own
+ * attempts. Stage 1 therefore receives only the remaining time. Its first
+ * snapshot is always taken, including at zero remaining time. A matching
+ * observation ends polling immediately; otherwise another wait occurs only
+ * while time remains. When a wait consumes the remaining budget, one more
+ * snapshot is taken unconditionally and judged even if the real timer
+ * overruns. When the repetition has already spent the deadline, stage 1 is
+ * therefore a single observation.
  *
  * With `--resolve` on and no usable entry, first binding has four stages:
  *
@@ -2796,16 +2955,17 @@ async function executeAiStep(
  *    fingerprint. A miss is `candidate-changed`; a hit permits the operation.
  *
  * Stage 3 yields a `candidate` BindingState; only a successful operation may
- * advance it to `acted`. `promoteConfirmedBindings` promotes `acted`
- * to `confirmed` after every step listing this action in `confirms` passes,
- * updates the in-memory entry with kind, locator, fingerprint, intentDigest,
- * and provenance, and performs case-end write-back once under the existing
- * write-back and secret checks. That write-back replaces only confirmed step
- * entries, preserving all other loaded entries, including stale digests,
+ * advance it to `acted`. Promotion to `confirmed` has two triggers: every
+ * step listing the action in `confirms` passes with a valid basis, or the
+ * case completes with every step passed. Both triggers share entry assembly
+ * so replay receives the same locator, fingerprint, intent digest, and
+ * persisted provenance regardless of the trigger. Case-end write-back runs
+ * once under the existing write-back and secret checks. It replaces only
+ * confirmed step entries, preserving all other loaded entries, including stale digests,
  * unknown IDs, and entries for non-action steps. Never operate without a
  * candidate (except a verified confirmed-entry hit), persist an `acted`-only
- * binding, or retry an operation after its failure in the same run; discard
- * that binding and fail the step. A later failure never deletes a confirmed
+ * binding from a case that does not complete, or retry an operation after its
+ * failure in the same run; discard that binding and fail the step. A later failure never deletes a confirmed
  * entry that hit. An unconfirmed replacement after verify miss leaves the
  * old entry untouched.
  *
@@ -2822,9 +2982,31 @@ export function buildRedactedAiProposalContext(
   redactor: typeof redactJsonStrings = redactJsonStrings,
 ): unknown {
   const redacted = redactor(value, resolvedSecrets, runState);
-  // Contaminated grounding will report a reason, never the resolved secret.
+  // Contaminated grounding reports a reason, never the resolved secret.
   if (jsonContainsResolvedSecret(redacted, resolvedSecrets)) throw groundingAbort('secret-contaminated');
   return redacted;
+}
+
+/** Keeps binding proposals grounded in accessible evidence without inventing names. */
+const BINDING_PROPOSAL_BASE_INSTRUCTION = 'Identify the exact accessible element matching the supplied description, quote, and role hint in the accessibility tree. If that element has no accessible name, return its role with an empty name (""). Return one ElementBindingProposal outcome. Put it under the "proposal" key.';
+/**
+ * Preserves unchanged test intent when a repair replay encounters a renamed label.
+ */
+const LABEL_DRIFT_SENTENCE = ' This replay repairs a test after the application UI changed, so the visible label of the element may have been renamed. If exactly one element in the accessibility tree fulfils the described intent, return that element even when its name differs from the words in the description. Return the outcome "none" when no element fulfils the intent, and "ambiguous" when more than one does.';
+
+/** Preserves the AI's original answer when observed candidate names are normalized. */
+export function buildProposalDiagnostics(
+  proposal: Extract<ElementBindingProposal, { outcome: 'found' }>,
+  matches?: ReturnType<typeof matchQuotedCandidates>,
+): Pick<ConstructorParameters<typeof GroundingUnresolvedError>[1], 'proposalOutcome' | 'proposalRole' | 'proposalName' | 'rejection' | 'proposalMatchCount'> {
+  return {
+    proposalOutcome: 'found',
+    proposalRole: proposal.role,
+    proposalName: proposal.name,
+    ...(matches === undefined ? {} : Array.isArray(matches)
+      ? { rejection: 'not-unique' as const, proposalMatchCount: matches.length }
+      : { rejection: 'snapshot-invalid' as const }),
+  };
 }
 
 async function groundedTarget(
@@ -2839,15 +3021,42 @@ async function groundedTarget(
   if (operation === 'navigate') throw new IntegrityViolationError('Navigation cannot bind an element intent.');
   const intentDigest = computeIntentDigest({ stepKind: step.kind, operation, intent });
   const stored = entry?.kind === 'element' && entry.intentDigest === intentDigest ? entry : undefined;
+  // Stored components and exclusions reach verify even when resolve is
+  // disabled: that permission controls re-resolution, not existing matching
+  // rules. A hit retains the stored fingerprint, components, and exclusions
+  // in BindingState for persistence, while its live handle uses current full
+  // evidence. No hit refreshes an entry or backfills missing components.
+  // The reason of the last verify attempt survives to the re-resolution merge
+  // below; an earlier attempt's reason, taken mid-transition, must not choose
+  // new exclusions, and diagnostics from the replacement observation must not
+  // either.
+  let storedMissReason: string | undefined;
   if (stored !== undefined) {
     await session.awaitElementPresence(stored.locator, Math.max(0, deadlineMs - context.clock.monotonicMs()));
-    const verified = await session.resolveGrounded(stored.locator, { mode: 'verify', fingerprint: stored.fingerprint });
+    const query = { mode: 'verify' as const, fingerprint: stored.fingerprint, ...(stored.components === undefined ? {} : { components: stored.components }), ...(stored.ignoredNames === undefined ? {} : { ignoredNames: stored.ignoredNames }) };
+    const verified = await pollUntilDeadline(context, deadlineMs, async () => {
+      const attempt = await session.resolveGrounded(stored.locator, query);
+      // Use type assertion because TypeScript cannot narrow the union across the conditional
+      return attempt.kind === 'hit' ? { done: true, value: attempt as GroundedResolution } : { done: false, last: attempt as GroundedResolution };
+    }) as GroundedResolution;
     if (verified.kind === 'hit') {
-      context.bindingStates.set(step.id, { stage: 'acted', locator: stored.locator, fingerprint: stored.fingerprint, provenance: 'grounding' });
+      context.bindingStates.set(step.id, { stage: 'acted', locator: stored.locator, fingerprint: stored.fingerprint, storedEntry: stored, ...(stored.components === undefined ? {} : { components: stored.components }), ...(stored.ignoredNames === undefined ? {} : { ignoredNames: stored.ignoredNames }), provenance: 'grounding' });
       context.resolvedVias.set(step.id, 'grounding');
       return verified.element;
     }
-    if (!context.resolve) throw new GroundingUnresolvedError(unresolvedMessage(verified.reason), { stepId: step.id, reason: 'recoverable-miss' });
+    storedMissReason = verified.reason;
+    // Only the final verification supplies the failure diagnostics; earlier
+    // misses contribute no evidence to this result. This stop point owns diagnostic combinations: only a known fingerprint
+    // difference justifies difference evidence. Closed slot identities explain
+    // the miss without disclosing current screen text.
+    if (!context.resolve) {
+      const difference = verified.reason === 'fingerprint-mismatch' ? verified.difference : undefined;
+      throw new GroundingUnresolvedError(unresolvedMessage(verified.reason, difference), {
+        stepId: step.id, reason: 'recoverable-miss', verification: verified.reason,
+        ...(difference === undefined ? {} : { difference }),
+        ...(difference !== 'neighbor-names' || verified.changedNames === undefined ? {} : { changedNames: NeighborNameSlots.parse(verified.changedNames) }),
+      });
+    }
   } else if (!context.resolve) {
     throw new GroundingUnresolvedError(unresolvedMessage('missing'), { stepId: step.id, reason: 'missing' });
   }
@@ -2873,39 +3082,65 @@ async function groundedTarget(
   });
   // A matching observation records a valid capture before completing, so this
   // all-invalid path receives the last non-matching observation's raw capture.
-  // An unusable snapshot will retain observed evidence without widening the reason vocabulary.
+  // An unusable snapshot retains observed evidence without widening the reason vocabulary.
   if (lastValidCapture === undefined) throw groundingClassificationAbort('snapshot-invalid', result.capture.tree ?? null);
   const quoteWaitMs = Math.max(0, Math.round(context.clock.monotonicMs() - quoteStartedMs));
   let candidate = quotedCandidate;
   let provenance: 'quoted-match' | 'ai-proposed' = 'quoted-match';
   let aiProposalMs: number | undefined;
+  let proposal: Extract<ElementBindingProposal, { outcome: 'found' }> | undefined;
   if (candidate === undefined) {
     const excerpt = extractSpan(context.normalizedTestMd, intent.sourceSpan);
     if (excerpt === undefined) throw new IntegrityViolationError('The validated element intent source span could not be re-extracted.');
     const proposalContext = buildRedactedAiProposalContext({ description: intent.description, ...(intent.quote === undefined ? {} : { quote: intent.quote.text }), ...(intent.roleHint === undefined ? {} : { roleHint: intent.roleHint }), excerpt, accessibilityTree: lastValidCapture.tree }, context.resolvedSecrets, runStateValues(context.runState));
-    // Proposal context is checked before provider use; the report will carry only the closed reason.
+    // Proposal context is checked before provider use; the report carries only the closed reason.
     if (jsonContainsResolvedSecret(proposalContext, context.resolvedSecrets)) throw groundingAbort('secret-contaminated');
     const executor = await context.resolveAiExecutor();
     const aiDeadline = composeAiDeadline(context.signal, context.aiTimeoutMs);
-    // The binding task permits an unnamed-element answer without inventing a
-    // name. It is outside the fingerprinted plan-producer bundle, so this
-    // instruction change does not invalidate existing plans.
-    const request = { prompt: buildGeneratorTask('Identify the exact accessible element matching the supplied description, quote, and role hint in the accessibility tree. If that element has no accessible name, return its role with an empty name (""). Return one ElementBindingProposal outcome. Put it under the "proposal" key.'), responseSchema: typedJsonSchema(ElementBindingProposalResponse), context: proposalContext as JsonValueT, signal: aiDeadline.signal };
+    // Repair replays can encounter a renamed label without a change in intent.
+    // Quoted intents are excluded because a quote is the author's exact wording;
+    // this exclusion introduces no additional exact-match enforcement.
+    // LABEL_DRIFT_SENTENCE belongs only to this binding proposal, never plan
+    // generation, stage-2 regeneration, or AI-step execution. It and
+    // BINDING_PROPOSAL_BASE_INSTRUCTION lie outside the fingerprinted
+    // plan-producer bundle, so changes to these strings keep existing plans fresh.
+    const request = { prompt: buildGeneratorTask(BINDING_PROPOSAL_BASE_INSTRUCTION + (context.labelDriftHint && intent.quote === undefined ? LABEL_DRIFT_SENTENCE : '')), responseSchema: typedJsonSchema(ElementBindingProposalResponse), context: proposalContext as JsonValueT, signal: aiDeadline.signal };
     const result = await callAiExecutor(context, step.id, aiDeadline, () => executor.execute(request), (durationMs) => { aiProposalMs = durationMs; });
-    if (result.data.proposal.outcome !== 'found') throw new GroundingUnresolvedError('No unique element binding proposal was returned.', { stepId: step.id, reason: result.data.proposal.outcome === 'none' ? 'no-candidate' : 'ambiguous' });
-    const matches = matchQuotedCandidates(lastValidCapture.tree as AccessibilityNode, { text: result.data.proposal.name, roleHint: result.data.proposal.role });
-    if (!Array.isArray(matches) || matches.length !== 1) throw new GroundingUnresolvedError('The proposed element was not uniquely present in the selected snapshot.', { stepId: step.id, reason: 'proposal-rejected' });
+    // Outcome evidence preserves the provider's distinction between absence
+    // and ambiguity without changing failure classification or guidance.
+    if (result.data.proposal.outcome !== 'found') throw new GroundingUnresolvedError('No unique element binding proposal was returned.', { stepId: step.id, reason: result.data.proposal.outcome === 'none' ? 'no-candidate' : 'ambiguous', proposalOutcome: result.data.proposal.outcome });
+    proposal = result.data.proposal;
+    const matches = matchQuotedCandidates(lastValidCapture.tree as AccessibilityNode, { text: proposal.name, roleHint: proposal.role });
+    if (!Array.isArray(matches) || matches.length !== 1) throw new GroundingUnresolvedError('The proposed element was not uniquely present in the selected snapshot.', { stepId: step.id, reason: 'proposal-rejected', ...buildProposalDiagnostics(proposal, matches) });
     candidate = matches[0];
     provenance = 'ai-proposed';
   }
   const locator: AccessibilityElementRef = { strategy: 'accessibility', role: candidate!.role, name: candidate!.name };
   const fingerprint = computeAccessibilityFingerprint(lastValidCapture.tree, locator, context.resolvedSecrets.values());
-  // Classification failures will preserve the observation for redacted evidence capture.
+  // Classification failures preserve the observation for redacted evidence capture.
   if (fingerprint.kind === 'snapshot-invalid' || fingerprint.kind === 'secret-contaminated') throw groundingClassificationAbort(fingerprint.kind, lastValidCapture.tree);
-  if (fingerprint.kind !== 'ok' || (intent.roleHint !== undefined && locator.role !== intent.roleHint)) throw new GroundingUnresolvedError('The selected element could not be verified locally.', { stepId: step.id, reason: 'proposal-rejected' });
-  context.bindingStates.set(step.id, { stage: 'candidate', locator, fingerprint: fingerprint.fingerprint, provenance, quoteWaitMs, ...(aiProposalMs === undefined ? {} : { aiProposalMs }) });
+  // An unavailable fingerprint takes precedence because role agreement alone
+  // cannot establish that the candidate is safe to use.
+  if (fingerprint.kind !== 'ok' || (intent.roleHint !== undefined && locator.role !== intent.roleHint)) throw new GroundingUnresolvedError('The selected element could not be verified locally.', { stepId: step.id, reason: 'proposal-rejected', rejection: fingerprint.kind !== 'ok' ? 'fingerprint-unavailable' : 'role-mismatch', ...(proposal === undefined ? {} : buildProposalDiagnostics(proposal)) });
+  // Only the replacement observation justifies new exclusions: an earlier
+  // transient mismatch must not weaken evidence that is stable at rebinding.
+  // Changed identity, structure, or absent component evidence starts strict.
+  let ignoredNames: FingerprintNameSlot[] | undefined;
+  let addedIgnoredNames: FingerprintNameSlot[] = [];
+  if (context.resolve && stored !== undefined && storedMissReason === 'fingerprint-mismatch'
+    && stored.locator.role === locator.role && normalizeName(stored.locator.name) === normalizeName(locator.name)
+    && stored.components !== undefined && stored.components.structure === fingerprint.components.structure) {
+    const storedComponents = stored.components;
+    const slots: FingerprintNameSlot[] = ['parent', 'siblingBefore', 'siblingAfter'];
+    const retained: readonly FingerprintNameSlot[] = stored.ignoredNames ?? [];
+    const union = slots.filter(slot => retained.includes(slot) || storedComponents[`${slot}Name`] !== fingerprint.components[`${slot}Name`]);
+    if (union.length > 0) ignoredNames = union;
+    addedIgnoredNames = union.filter(slot => !retained.includes(slot));
+  }
+  context.bindingStates.set(step.id, { stage: 'candidate', locator, fingerprint: fingerprint.fingerprint, components: fingerprint.components, ...(ignoredNames === undefined ? {} : { ignoredNames }), addedIgnoredNames, provenance, quoteWaitMs, ...(aiProposalMs === undefined ? {} : { aiProposalMs }) });
   const verified = await session.resolveGrounded(locator, { mode: 'verify', fingerprint: fingerprint.fingerprint });
-  if (verified.kind === 'miss') throw new GroundingUnresolvedError('The selected element changed before the operation.', { stepId: step.id, reason: 'candidate-changed' });
+  // The last observation explains why an initially selected candidate is unsafe.
+  if (verified.kind === 'miss') throw new GroundingUnresolvedError('The selected element changed before the operation.', { stepId: step.id, reason: 'candidate-changed', verification: verified.reason, ...(proposal === undefined ? {} : buildProposalDiagnostics(proposal)) });
   context.resolvedVias.set(step.id, provenance);
   return verified.element;
 }
@@ -2945,11 +3180,13 @@ function groundingAbortMessage(reason: GroundingMissReason): string {
  * differ from the resolution-enabled abort wording, while ambiguous, invalid,
  * and secret-contaminated evidence can reuse those explanations.
  */
-function unresolvedMessage(reason: 'missing' | GroundingMissReason): string {
+function unresolvedMessage(reason: 'missing' | GroundingMissReason, difference?: 'neighbor-names' | 'structure'): string {
   switch (reason) {
     case 'missing':
       return 'No grounding is stored for this locator.';
     case 'fingerprint-mismatch':
+      if (difference === 'neighbor-names') return 'The element was found, but the text next to it differs from the stored grounding.';
+      if (difference === 'structure') return 'The element was found, but the elements around it differ from the stored grounding.';
       return 'The stored grounding for this locator no longer matches the current page.';
     case 'element-not-found':
       return 'The stored grounding for this locator has no matching element on the current page.';
@@ -3415,11 +3652,14 @@ function isBindingConfirmed(state: BindingState): boolean {
 }
 
 /**
- * SPEC-R9 reports bindings only for steps that passed stage 3; a step stopped
+ * Reports bindings only for steps that passed stage 3; a step stopped
  * before stage 3 has no state and no binding. `confirmed` is always true for a
  * `grounding` binding, whose entry was confirmed in an earlier run; for other
  * provenances it reflects the current stage here, and the case-end backfill
  * accounts for later confirmation.
+ * Ignored slots are projected whenever the state has them, for both stored
+ * hits and newly decided bindings. This is persistent binding evidence rather
+ * than a one-time notice, so ordinary zero-AI replay and heal retain it too.
  */
 function reportBindingFor(context: DispatchContext, stepId: StepId): StepResult['binding'] {
   const state = context.bindingStates.get(stepId);
@@ -3427,9 +3667,114 @@ function reportBindingFor(context: DispatchContext, stepId: StepId): StepResult[
   return {
     provenance: state.provenance,
     confirmed: isBindingConfirmed(state),
+    ...(state.ignoredNames === undefined || state.ignoredNames.length === 0 ? {} : { ignoredNames: NeighborNameSlots.parse(state.ignoredNames) }),
     ...(state.quoteWaitMs === undefined ? {} : { quoteWaitMs: state.quoteWaitMs }),
     ...(state.aiProposalMs === undefined ? {} : { aiProposalMs: state.aiProposalMs }),
   };
+}
+
+/**
+ * Keeps validated entries with their bindings so application preserves metadata
+ * and cannot fail partway through entry construction.
+ */
+interface CompletionPromotion {
+  readonly stepId: StepId;
+  readonly state: BindingState;
+  readonly entry: GroundingEntry;
+}
+
+/**
+ * Both promotion triggers must produce identical replay identity from the
+ * original intent and verified binding. Persisted provenance is resolved by
+ * the caller because a cache hit inherits its stored origin.
+ */
+function buildElementEntry(
+  context: Pick<DispatchContext, 'actionSteps'>,
+  stepId: StepId,
+  state: BindingState,
+  provenance: 'quoted-match' | 'ai-proposed',
+): Extract<GroundingEntry, { kind: 'element' }> {
+  // Fresh bindings contribute the components observed at bind time and
+  // any retained ignoredNames. Hit bindings never rewrite their entries:
+  // doing so would silently refresh stale neighbor evidence. Even a defensive
+  // reconstruction must serialize identically to the stored entry, without
+  // backfilling components into a legacy hit. Confirmation and successful
+  // write-back remain prerequisites for fresh evidence to survive a failure.
+  // The merged components and exclusions enter an entry only on confirms
+  // promotion or case completion. Failure or interruption before confirmation
+  // leaves the original entry untouched. A confirms-promoted entry survives
+  // later failure or interruption in memory, and on disk only when
+  // write-back is permitted, secret and serialization guards pass, and the
+  // write succeeds. Refused or failed write-back leaves original file bytes.
+  if (state.storedEntry !== undefined) return state.storedEntry;
+  const actionStep = context.actionSteps.get(stepId);
+  if (actionStep === undefined || (actionStep.kind === 'action' && actionStep.action === 'navigate')) {
+    throw new IntegrityViolationError('A confirming step references no element action.');
+  }
+  const operation = actionStep.kind === 'capture' ? 'capture' : actionStep.action;
+  return {
+    kind: 'element',
+    locator: state.locator,
+    fingerprint: state.fingerprint,
+    ...(state.components === undefined ? {} : { components: state.components }),
+    ...(state.ignoredNames === undefined || state.ignoredNames.length === 0 ? {} : { ignoredNames: state.ignoredNames }),
+    intentDigest: computeIntentDigest({ stepKind: actionStep.kind, operation, intent: actionStep.intent }),
+    provenance,
+  } as Extract<GroundingEntry, { kind: 'element' }>;
+}
+
+/**
+ * Plans completion promotions without changing bindings or grounding.
+ *
+ * @param context - Case bindings and their original element steps.
+ * @returns Validated promotions in binding insertion order.
+ * @throws IntegrityViolationError if an acted binding has no element step
+ * or its provenance is not a persistable fresh-binding origin.
+ *
+ * @remarks
+ * Only acted bindings are eligible: candidates have no successful operation,
+ * and confirmed bindings already have entries. This also skips verified
+ * cache hits, preserving their entries and avoiding writes when all entries
+ * match. AI-step traces retain their separate persistence rules.
+ * Invalid entries must leave all completion targets untouched while preserving
+ * earlier confirms-triggered promotions.
+ * Completion accepts acted bindings independently of confirms coverage and
+ * confirmation-basis validity, including multiple element-visible matches.
+ */
+export function planCompletionPromotions(
+  context: Pick<DispatchContext, 'bindingStates' | 'actionSteps'>,
+): readonly CompletionPromotion[] {
+  const promotions: CompletionPromotion[] = [];
+  for (const [stepId, state] of context.bindingStates) {
+    if (state.stage !== 'acted') continue;
+    const provenance = state.provenance;
+    if (provenance === 'grounding' || provenance === undefined) {
+      throw new IntegrityViolationError('A cached binding has no persisted provenance.');
+    }
+    promotions.push({
+      stepId,
+      state,
+      entry: buildElementEntry(context, stepId, state, provenance),
+    });
+  }
+  return promotions;
+}
+
+/**
+ * Application must not throw: the plan belongs to this context with no
+ * intervening binding changes. Confirmation and entry registration must stay
+ * together so reports never claim confirmation without an entry to save.
+ * Binding metadata and entries outside the plan remain intact.
+ *
+ * The case-end write-back boundary alone owns persistence and secret checks;
+ * confirmation survives disallowed or failed writes. An empty
+ * plan preserves the no-write contract for matching cache hits.
+ */
+function applyCompletionPromotions(context: DispatchContext, plan: readonly CompletionPromotion[]): void {
+  for (const promotion of plan) {
+    context.bindingStates.set(promotion.stepId, { ...promotion.state, stage: 'confirmed' });
+    context.updateGroundingEntry(promotion.stepId, promotion.entry);
+  }
 }
 
 /**
@@ -3441,20 +3786,16 @@ function reportBindingFor(context: DispatchContext, stepId: StepId): StepResult[
  * assertion pass but cannot confirm. Ordinary passes from the other four
  * assertion kinds and AI steps are valid bases. An invalid basis leaves the
  * case running and may be followed by another confirmer for the same action.
+ * This is the mid-case trigger; successful case completion separately
+ * promotes any remaining acted bindings, even without a valid confirmer.
  *
  * Confirm an action only when every ID in `context.confirmsIndex.get(actionId)`
  * has a passing result in this case with a valid basis. Missing, skipped,
  * unreached, and not-yet-executed results do not satisfy that requirement.
- * Since this runs once per newly passed step, consult `completed`, not merely
- * `passedStep`.
- *
  * On first confirmation, the action must already have a BindingState at
  * stage `acted`; an absent state or `candidate` is an invariant violation.
- * Change its stage to `confirmed`, retaining locator, fingerprint,
- * provenance, and timings. Update the in-memory grounding entry with
- * `{ kind: 'element', locator, fingerprint, intentDigest:
- * computeIntentDigest(actionStep), provenance }`. For a SPEC-R2 fast-path
- * binding, report provenance is `grounding`, but persisted provenance must
+ * Confirmation preserves binding metadata. For a SPEC-R2 fast-path binding,
+ * report provenance is `grounding`, but persisted provenance must
  * remain the pre-existing entry's `quoted-match` or `ai-proposed` value;
  * never persist the literal `grounding` as that entry's provenance.
  *
@@ -3490,8 +3831,7 @@ function promoteConfirmedBindings(
       ? context.grounding.entries[actionId]?.kind === 'element' ? context.grounding.entries[actionId].provenance : undefined
       : state.provenance;
     if (provenance === undefined) throw new IntegrityViolationError('A cached binding has no persisted provenance.');
-    const operation = actionStep.kind === 'capture' ? 'capture' : actionStep.action;
-    context.updateGroundingEntry(actionId, { kind: 'element', locator: state.locator, fingerprint: state.fingerprint, intentDigest: computeIntentDigest({ stepKind: actionStep.kind, operation, intent: actionStep.intent }), provenance });
+    context.updateGroundingEntry(actionId, buildElementEntry(context, actionId, state, provenance));
   }
 }
 
@@ -3605,6 +3945,14 @@ function grepMatches(grep: RegExp, path: string, testDir: string): boolean {
  * prevents case execution.
  */
 export interface RunOptions {
+  /**
+   * Disables advisory assertion observation for internal heal replays.
+   *
+   * @remarks
+   * Internal orchestration only; this is not exposed through CLI, config or MCP.
+   */
+  readonly skipAssertObservation?: boolean;
+
   /** Literal prompt paths, or an empty list to use configured discovery. */
   readonly files: readonly string[];
 
@@ -3622,6 +3970,13 @@ export interface RunOptions {
 
   /** Whether AI may resolve grounding and trace misses. */
   readonly resolve: boolean;
+
+  /**
+   * Internal hint set only by heal's repair replays to warn the candidate query
+   * that a visible label may have been renamed after the UI changed.
+   * Omission behaves as false; CLI, configuration, and MCP do not expose it.
+   */
+  readonly labelDriftHint?: boolean;
 
   /*
    * Records the caller's explicit request to persist grounding changes when
@@ -4040,6 +4395,7 @@ async function runCase(deps: RunDeps, options: RunOptions, file: string): Promis
   let groundingPath: string | undefined;
   let grounding: GroundingDocumentType | undefined;
   let groundingDirty = false;
+  let groundingSaved = false;
   let aiExecutorPromise: Promise<InstructionCoveredAiExecutor> | undefined;
   let classifiedError: AmbercastErrorType | undefined;
   let result: ResultWithoutDuration | undefined;
@@ -4049,7 +4405,17 @@ async function runCase(deps: RunDeps, options: RunOptions, file: string): Promis
   // preserve every writer in execution order so reports can reconstruct it.
   let runState: Map<RunVariableName, CapturedRunValue> | undefined;
   let context: DispatchContext | undefined;
-
+  let trustedPlanDocument: PlanDocument | undefined;
+  // Existing warnings retain their accumulation order. Notices about newly
+  // ignored names are appended only after write-back is decided, in plan
+  // step order, so confirmation cannot prematurely promise persistence.
+  const warnings: (AssertHeldBeforeActionsWarning | NeighborNameIgnoredWarning)[] = [];
+  const writeBackAllowed = groundingWriteBackAllowed({
+    localWriteBack: deps.config.grounding.localWriteBack,
+    updateCache: options.updateCache,
+    isCI: deps.isCI,
+    updateGroundingCacheConfig: deps.config.ci.updateGroundingCache,
+  });
   try {
     let testMd: string;
     try {
@@ -4100,7 +4466,12 @@ async function runCase(deps: RunDeps, options: RunOptions, file: string): Promis
       inputsDigest,
       normalizedTestMd,
     );
+    /*
+     * Retaining the trusted plan includes cases rejected by secret-use checks
+     * in the artifact assessment while excluding untrusted plans.
+     */
     const plan = trustedPlan.plan;
+    trustedPlanDocument = plan;
     assertSecretUsesAllowed(plan, deps.config.secrets?.allow ?? [], {
       configPath: deps.configSource?.path ?? null,
       cwd: deps.config.projectRoot ?? '',
@@ -4234,6 +4605,7 @@ async function runCase(deps: RunDeps, options: RunOptions, file: string): Promis
         return aiExecutorPromise;
       },
       resolve: options.resolve,
+      labelDriftHint: options.labelDriftHint === true,
       events: deps.events,
       updateGroundingEntry: (stepId, entry) => {
         loadedGrounding.entries[stepId] = entry;
@@ -4255,7 +4627,15 @@ async function runCase(deps: RunDeps, options: RunOptions, file: string): Promis
     };
     const activeContext = context;
 
+    const observationPlan = buildObservationPlan(planSteps);
+    const observed = new Map<StepId, AssertObservation>();
+
     for (const [index, originalStep] of planSteps.entries()) {
+      // Advisory reads consume no step budget and preserve cancellation events.
+      const block = observationPlan.get(index);
+      if (block !== undefined && !options.skipAssertObservation) {
+        await observeBlock(activeContext, block, observed);
+      }
       currentStep = originalStep;
       /*
        * `step-start` emits here, unconditionally, because it records each step
@@ -4328,6 +4708,12 @@ async function runCase(deps: RunDeps, options: RunOptions, file: string): Promis
       }
 
       completed.push(stepResult(originalStep, 'passed', undefined, undefined, activeContext));
+      if (step.kind === 'assert') {
+        const seen = observed.get(step.id);
+        if (seen?.state === 'held' && seen.expectedValue === assertionExpectedValue(step)) {
+          warnings.push({ kind: 'assert-held-before-actions', stepId: step.id });
+        }
+      }
       if (originalStep.kind !== 'assert' || originalStep.check !== 'element-visible' || outcome.confirmationBasisValid === true) {
         activeContext.validConfirmationSteps.add(originalStep.id);
       }
@@ -4342,6 +4728,13 @@ async function runCase(deps: RunDeps, options: RunOptions, file: string): Promis
       });
     }
 
+    // Failed assertions and exceptions must never promote remaining bindings.
+    // Integrity failures during completion belong to the case, preserving passed
+    // step rows without duplicating the last one. Earlier confirmations survive.
+    if (result === undefined) {
+      currentStep = undefined;
+      applyCompletionPromotions(activeContext, planCompletionPromotions(activeContext));
+    }
     result ??= {
       ...identity,
       status: 'passed',
@@ -4434,12 +4827,7 @@ async function runCase(deps: RunDeps, options: RunOptions, file: string): Promis
       groundingDirty
       && groundingPath !== undefined
       && grounding !== undefined
-      && groundingWriteBackAllowed({
-        localWriteBack: deps.config.grounding.localWriteBack,
-        updateCache: options.updateCache,
-        isCI: deps.isCI,
-        updateGroundingCacheConfig: deps.config.ci.updateGroundingCache,
-      })
+      && writeBackAllowed
     ) {
       try {
         /*
@@ -4462,6 +4850,7 @@ async function runCase(deps: RunDeps, options: RunOptions, file: string): Promis
           groundingPath,
           serializePersistableGrounding(grounding),
         );
+        groundingSaved = true;
       } catch (error) {
         if (error instanceof IntegrityViolationError) {
           const integrityError = redactedError(
@@ -4484,10 +4873,32 @@ async function runCase(deps: RunDeps, options: RunOptions, file: string): Promis
     }
   }
 
+  /*
+   * Notices wait for write-back because in-memory confirmation cannot promise
+   * persistence. They remain evidence even when a later failure makes the case
+   * error; neither readiness nor the verdict substitutes for the write outcome.
+   *
+   * Readiness describes saved evidence independently of the case outcome.
+   * Using the write-back storage also preserves heal's overlay isolation.
+   */
+  for (const step of planSteps) {
+    const state = context?.bindingStates.get(step.id);
+    if (state === undefined || !isBindingConfirmed(state) || !state.addedIgnoredNames?.length) continue;
+    warnings.push({ kind: 'neighbor-name-ignored', stepId: step.id, names: NeighborNameSlots.parse(state.addedIgnoredNames), saved: groundingSaved });
+  }
+  let replayReadiness: RunReplayReadiness | undefined = trustedPlanDocument === undefined
+    ? undefined
+    : await readReplayReadiness(deps.storage, groundingPath, trustedPlanDocument);
+  if (replayReadiness?.status === 'not-ready' && groundingDirty && !writeBackAllowed) {
+    replayReadiness = { ...replayReadiness, unsavedReason: 'write-back-not-allowed' };
+  }
   const durationMs = deps.clock.monotonicMs() - startedAt;
+  // Earlier passed assertions remain advisory evidence even if the case fails.
   return {
     result: {
       ...result!,
+      ...(trustedPlanDocument === undefined ? {} : { warnings }),
+      ...(replayReadiness === undefined ? {} : { replayReadiness }),
       steps: backfillConfirmedBindings(context, result!.steps),
       durationMs,
       aiCalls: context?.aiCalls ?? 0,

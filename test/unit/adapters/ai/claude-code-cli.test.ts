@@ -66,6 +66,17 @@ registerAiExecutorTransportContract({
 });
 
 describe('createClaudeCodeCliExecutor', () => {
+  it.each(loadCorpus(new URL('../../../fixtures/corpus/provider-output/heal-binding-proposal-none.jsonl', import.meta.url), {
+    value: ProviderFixtureValue,
+    expected: z.strictObject({ proposalOutcome: z.literal('none') }),
+  }))('TEST-LD-12 line $line: $note', async ({ value, expected }) => {
+    const result = await replayExecute(value, {
+      prompt: 'Resolve the element.',
+      responseSchema: typedJsonSchema(ElementBindingProposalResponse),
+    });
+    expect(result.data.proposal.outcome).toBe(expected.proposalOutcome);
+  });
+
   it('rejects an unwrapped element proposal from the provider', async () => {
     const raw = '{"outcome":"found","role":"button","name":"Submit"}';
     const runner = createFakeCommandRunner([{ outcome: 'exited', stdout: JSON.stringify({ result: raw }), stderr: '', exitCode: 0 }]);

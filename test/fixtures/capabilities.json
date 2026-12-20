@@ -15,8 +15,8 @@
   ],
   "schemaVersions": {
     "plan": 5,
-    "grounding": 4,
-    "report": "3.11"
+    "grounding": 5,
+    "report": "3.13"
   },
   "fingerprintAlgorithm": "a11y-neighborhood-v2",
   "exitCodes": [

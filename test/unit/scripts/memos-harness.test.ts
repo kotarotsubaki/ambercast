@@ -5,54 +5,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { readPidFile } from '../../support/pid-file.js';
 // @ts-expect-error The production ESM script is deliberately untyped JavaScript.
 import { assertPortFree, bootstrapAdmin, BootstrapError, buildChildEnv, buildProjectPackageJson, createDockerRunner, createExec, createRunRoot, createTeardown, defaultIsPidAlive, generateAdminPassword, HarnessError, reapStale, ReadyError, RunnerError, runProcess, secretEnvName, summarizeAiCalls, TerminationUnconfirmedError, waitReady } from '../../../scripts/lib/memos-harness.mjs';
 
 const roots: string[] = [];
-// @ts-expect-error The production ESM script is deliberately untyped JavaScript.
-import { unconfirmedSteps } from '../../../scripts/lib/memos-harness.mjs';
-
-describe('plan confirms coverage', () => {
-  it('TEST-CNF-1 covers every action', () => {
-    expect(unconfirmedSteps({ steps: [
-      { id: 'open', kind: 'action', action: 'navigate' },
-      { id: 'click', kind: 'action', action: 'click' },
-      { id: 'verify', kind: 'assert', confirms: ['click'] },
-    ] })).toEqual([]);
-    expect(unconfirmedSteps({ steps: [] })).toEqual([]);
-  });
-  it('TEST-CNF-2 returns only uncovered operations in plan order', () => {
-    expect(unconfirmedSteps({ steps: [
-      { id: 'open', kind: 'action', action: 'navigate' },
-      { id: 'click', kind: 'action', action: 'click' },
-      { id: 'press', kind: 'action', action: 'press' },
-      { id: 'fill', kind: 'action', action: 'fill' },
-      { id: 'secret', kind: 'action', action: 'fill-secret' },
-      { id: 'capture', kind: 'capture' },
-      { id: 'verify', kind: 'assert', confirms: ['press', 'fill', 'secret'] },
-      { id: 'ai', kind: 'ai' },
-    ] })).toEqual(['click', 'capture']);
-  });
-  it('TEST-CNF-3 detects a click after the final assertion', () => {
-    expect(unconfirmedSteps({ steps: [
-      { id: 'first', kind: 'action', action: 'click' },
-      { id: 'verify', kind: 'assert', confirms: ['first'] },
-      { id: 'last', kind: 'action', action: 'click' },
-    ] })).toEqual(['last']);
-  });
-  it('TEST-CNF-4 unions ai confirms and ignores empty, absent and non-array confirms', () => {
-    expect(unconfirmedSteps({ steps: [
-      { id: 'covered', kind: 'action', action: 'click' },
-      { id: 'uncovered', kind: 'capture' },
-      { id: 'ai', kind: 'ai', confirms: ['covered'] },
-      { kind: 'assert', confirms: [] }, { kind: 'assert' },
-      { kind: 'assert', confirms: 'uncovered' },
-    ] })).toEqual(['uncovered']);
-  });
-  it.each([null, {}, { steps: {} }, undefined, 1, 'plan'])('TEST-CNF-5 rejects a plan without steps (%j)', plan => {
-    expect(() => unconfirmedSteps(plan)).toThrow(new Error('plan has no steps'));
-  });
-});
 // @ts-expect-error The production ESM script is deliberately untyped JavaScript.
 import { signInAdmin, getGeneralSetting, patchAdditionalScript, redact, HEAL_LABEL_SCRIPT, HEAL_SELECTOR, HEAL_FROM, HEAL_TO } from '../../../scripts/lib/memos-harness.mjs';
 
@@ -567,15 +524,20 @@ describe('bootstrapAdmin', () => {
       // The passthrough spy retains native timeout signals until the request settles.
       // Node 22.14 otherwise allows composite sources to be garbage collected before aborting.
       const timeout = vi.spyOn(AbortSignal, 'timeout');
-      const start = Date.now();
+      let timeoutCalls: typeof timeout.mock.calls = [];
       const error = await bootstrapAdmin({ fetch, password }).catch((error: unknown) => error)
-        .finally(() => timeout.mockRestore());
+        .finally(() => {
+          // Restoring the spy clears its calls, so preserve them for the timeout assertion.
+          timeoutCalls = [...timeout.mock.calls];
+          timeout.mockRestore();
+        });
       expect(error).toBeInstanceOf(BootstrapError);
       expect(error.message).toBe(`${endpoint === 0 ? 'GET' : 'POST'} ${paths[endpoint]} -> network-error`);
       expect(error.message).not.toContain(password);
       expect(error.message).not.toContain('private-body');
       expect(fetch).toHaveBeenCalledTimes(endpoint + 1);
-      if (failure === 'timeout') expect(Date.now() - start).toBeGreaterThanOrEqual(5000);
+      // Native timers can fire slightly early, so check the requested delay rather than elapsed time.
+      if (failure === 'timeout') expect(timeoutCalls).toEqual(Array.from({ length: endpoint + 1 }, () => [5000]));
     }, 10_000,
   );
 });
@@ -803,7 +765,7 @@ describe.skipIf(process.platform === 'win32')('runProcess', () => {
     try {
       const started = Date.now();
       const result = await runProcess('sh', ['-c', 'trap "" TERM; echo $$ > "$1"; sleep 30 & wait', 'memos-test', pidFile], { timeoutMs: 100 });
-      pid = Number(fs.readFileSync(pidFile, 'utf8').trim());
+      pid = await readPidFile(pidFile, Date.now() + 2000);
       expect(result.signal).toBe('SIGKILL');
       expect(result).toMatchObject({ termination: 'confirmed', pgid: pid });
       expect(Date.now() - started).toBeLessThan(12_000);
@@ -811,7 +773,7 @@ describe.skipIf(process.platform === 'win32')('runProcess', () => {
       expect(() => process.kill(-pid!, 0)).toThrow(expect.objectContaining({ code: 'ESRCH' }));
     } finally {
       kill.mockRestore();
-      if (!pid && fs.existsSync(pidFile)) pid = Number(fs.readFileSync(pidFile, 'utf8').trim());
+      if (!pid) try { pid = await readPidFile(pidFile, Date.now()); } catch { /* Cleanup must preserve the original failure. */ }
       if (pid) try { realKill(-pid, 'SIGKILL'); } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
       }
@@ -831,7 +793,7 @@ describe.skipIf(process.platform === 'win32')('runProcess', () => {
     try {
       const started = Date.now();
       const result = await runProcess('sh', ['-c', 'trap "" TERM; echo $$ > "$1"; sleep 30 & wait', 'memos-test', pidFile], { timeoutMs: 100 });
-      pid = Number(fs.readFileSync(pidFile, 'utf8').trim());
+      pid = await readPidFile(pidFile, Date.now() + 2000);
       expect(result.signal).toBe('SIGKILL');
       expect(result).toMatchObject({ termination: 'unconfirmed', pgid: pid });
       const elapsed = Date.now() - started;
@@ -843,7 +805,7 @@ describe.skipIf(process.platform === 'win32')('runProcess', () => {
       expect(warnings[0]).toBe('warning: process group termination could not be confirmed after SIGKILL');
     } finally {
       kill.mockRestore(); stderr.mockRestore();
-      if (!pid && fs.existsSync(pidFile)) pid = Number(fs.readFileSync(pidFile, 'utf8').trim());
+      if (!pid) try { pid = await readPidFile(pidFile, Date.now()); } catch { /* Cleanup must preserve the original failure. */ }
       if (pid) try { realKill(-pid, 'SIGKILL'); } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
       }
@@ -860,10 +822,8 @@ describe.skipIf(process.platform === 'win32')('runProcess', () => {
       .catch((error: unknown) => { rejected = true; launchError = error; return undefined; });
     try {
       const deadline = Date.now() + 2000;
-      while (!fs.existsSync(pidFile) && !rejected && Date.now() < deadline) await delay(10);
+      pid = (await readPidFile(pidFile, deadline, () => rejected))!;
       if (rejected) throw launchError;
-      expect(fs.existsSync(pidFile)).toBe(true);
-      pid = Number(fs.readFileSync(pidFile, 'utf8').trim());
       expect(pid).toBeGreaterThan(0);
       expect(() => process.kill(-pid!, 0)).not.toThrow();
       // Allow the shell to launch descendants before cancellation.
@@ -909,16 +869,12 @@ describe.skipIf(process.platform === 'win32')('runProcess', () => {
       .finally(() => { settled = true; });
     try {
       const deadline = Date.now() + 2000;
-      while (!fs.existsSync(pidFile) && !rejected && Date.now() < deadline) await delay(10);
+      pid = (await readPidFile(pidFile, deadline, () => rejected))!;
       if (rejected) throw launchError;
-      expect(fs.existsSync(pidFile)).toBe(true);
-      pid = Number(fs.readFileSync(pidFile, 'utf8').trim());
       expect(pid).toBeGreaterThan(0);
       expect(() => process.kill(-pid!, 0)).not.toThrow();
-      while (!fs.existsSync(grandchildPidFile) && !rejected && Date.now() < deadline) await delay(10);
+      const grandchildPid = (await readPidFile(grandchildPidFile, deadline, () => rejected))!;
       if (rejected) throw launchError;
-      expect(fs.existsSync(grandchildPidFile)).toBe(true);
-      const grandchildPid = Number(fs.readFileSync(grandchildPidFile, 'utf8').trim());
       expect(grandchildPid).toBeGreaterThan(0);
       expect(() => process.kill(grandchildPid, 0)).not.toThrow();
       await delay(100);

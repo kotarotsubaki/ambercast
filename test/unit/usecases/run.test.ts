@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { createFsStorage } from '#adapters/storage/fs-storage.js';
 import { createCallIdAllocator } from '#core/ai/call-id-allocator.js';
-import { promptTemplateFingerprint } from '#core/ai/prompt-envelope.js';
+import { buildGeneratorTask, promptTemplateFingerprint } from '#core/ai/prompt-envelope.js';
 import { typedJsonSchema } from '#core/ai/typed-json-schema.js';
 import { validateAiResponse } from '#adapters/ai/shared/response-validator.js';
 import * as planInputProvenance from '#core/ai/plan-input-provenance.js';
@@ -125,7 +125,7 @@ describe('Issue596 grounding v4', () => {
       { id: 'confirm-memo', kind: 'assert', check: 'text-visible', text: 'Done', confirms: ['fill-memo'] },
     ]);
     const groundingPath = deps.layout.groundingPathFor(testPath);
-    const empty: GroundingDocument = { schemaVersion: 4, planDigest: computePlanDigest(plan), entries: {} };
+    const empty: GroundingDocument = { schemaVersion: 5, planDigest: computePlanDigest(plan), entries: {} };
     if (options.existing) await base.recordingStorage.storage.writeText(groundingPath, toCanonicalArtifactText(empty as unknown as JsonValueT));
     return { ...base, deps, session, executor, plan, testPath, groundingPath, empty };
   }
@@ -187,7 +187,7 @@ describe('Issue596 grounding v4', () => {
     await f.recordingStorage.storage.writeText(f.groundingPath, toCanonicalArtifactText({ ...f.empty, schemaVersion } as unknown as JsonValueT));
     expect((await run(f.deps, { ...DEFAULT_OPTIONS, updateCache: true })).results[0]?.result.status).toBe('passed');
     expect(f.executor.structuredRequests).toHaveLength(1);
-    expect((await readGrounding(f.recordingStorage.storage, f.testPath)).schemaVersion).toBe(4);
+    expect((await readGrounding(f.recordingStorage.storage, f.testPath)).schemaVersion).toBe(5);
   });
   it('TEST-8 replays exact saved bytes with zero AI calls and persists byte-identically on repeat', async () => {
     const f = await fixture();
@@ -219,7 +219,7 @@ describe('Issue596 grounding v4', () => {
     assertZeroAiCalls(report(outcome));
   });
   it('TEST-9 rejects an invalid locator role at serialization', () => {
-    const document = { schemaVersion: 4, planDigest: 'a'.repeat(64), entries: { invalid: { kind: 'element', locator: { ...unnamed, role: '' }, fingerprint: FINGERPRINT, intentDigest: 'b'.repeat(64), provenance: 'ai-proposed' } } } as GroundingDocument;
+    const document = { schemaVersion: 5, planDigest: 'a'.repeat(64), entries: { invalid: { kind: 'element', locator: { ...unnamed, role: '' }, fingerprint: FINGERPRINT, intentDigest: 'b'.repeat(64), provenance: 'ai-proposed' } } } as GroundingDocument;
     expect(() => serializePersistableGrounding(document)).toThrow(IntegrityViolationError);
     expect(() => serializePersistableGrounding(document)).toThrow('The grounding cache does not satisfy the grounding schema.');
   });
@@ -253,7 +253,7 @@ describe('Issue596 grounding v4', () => {
     // must retain their real canonicalization paths.
     const canonicalize = vi.spyOn(canonicalJson, 'toCanonicalArtifactText').mockImplementation((value) => {
       const document = value as unknown as GroundingDocument;
-      if (document.schemaVersion === 4 && document.entries?.['fill-memo'] !== undefined) {
+      if (document.schemaVersion === 5 && document.entries?.['fill-memo'] !== undefined) {
         persistenceAttempts += 1;
         throw new RangeError('Cannot canonicalize a string with an unpaired surrogate.');
       }
@@ -284,7 +284,7 @@ describe('Issue596 grounding v4', () => {
     // so this tests error preservation after a real persistence attempt.
     const canonicalize = vi.spyOn(canonicalJson, 'toCanonicalArtifactText').mockImplementation((value) => {
       const document = value as unknown as GroundingDocument;
-      if (document.schemaVersion === 4 && document.entries?.['fill-memo'] !== undefined) {
+      if (document.schemaVersion === 5 && document.entries?.['fill-memo'] !== undefined) {
         persistenceAttempts += 1;
         throw new RangeError('Cannot canonicalize a string with an unpaired surrogate.');
       }
@@ -428,8 +428,8 @@ describe('TEST-R11 report and event vocabulary', () => {
   const stepEvents = (events: ReturnType<typeof createRecordingEventSink>) =>
     events.emitted().filter((event): event is Extract<RunEvent, { type: 'step-result' }> => event.type === 'step-result');
 
-  it('accepts report 3.11 bindings and all four new unresolved reasons', () => {
-    expect(REPORT_SCHEMA_VERSION).toBe('3.11');
+  it('accepts report 3.13 bindings and all four new unresolved reasons', () => {
+    expect(REPORT_SCHEMA_VERSION).toBe('3.13');
     expect(StepResult.parse({
       id: 'click-submit', type: 'action', target: 'web', status: 'passed',
       binding: { provenance: 'grounding', confirmed: true },
@@ -439,10 +439,10 @@ describe('TEST-R11 report and event vocabulary', () => {
     }
   });
 
-  it('advances grounding to v4 while preserving plan and report versions', () => {
+  it('advances grounding to v5 while preserving plan and report versions', () => {
     expect(PLAN_SCHEMA_VERSION).toBe(5);
-    expect(GROUNDING_SCHEMA_VERSION).toBe(4);
-    expect(REPORT_SCHEMA_VERSION).toBe('3.11');
+    expect(GROUNDING_SCHEMA_VERSION).toBe(5);
+    expect(REPORT_SCHEMA_VERSION).toBe('3.13');
   });
 
   it.each(['no-candidate', 'ambiguous', 'proposal-rejected', 'candidate-changed'] as const)(
@@ -2028,7 +2028,11 @@ describe('run', () => {
       expect(wideOutcome.results[0]?.result.status).toBe('passed');
       expect(wideSession.operations()).toContainEqual({
         type: 'fill-secret',
-        target: boundTarget(PASSWORD, wideFingerprint),
+        target: { ...boundTarget(PASSWORD, wideFingerprint), components: (() => {
+          const result = computeAccessibilityFingerprint(wideSnapshot.accessibilityTree, PASSWORD, []);
+          if (result.kind !== 'ok') throw new Error('The fixture requires unique component evidence.');
+          return result.components;
+        })() },
         value: SECRET_VALUE,
         policy: {
           secretRef: SECRET_REF,
@@ -2397,7 +2401,7 @@ describe('run', () => {
       session: ReturnType<typeof createFakeBrowserSession>,
       intent: typeof SUBMIT_INTENT | typeof SUBMIT_QUOTED_INTENT,
       executor = scriptedAi({ outcome: 'none' }),
-      options: { clock?: Clock; entries?: GroundingDocument['entries']; timeoutMs?: number; confirms?: boolean; signal?: AbortSignal } = {},
+      options: { clock?: Clock; entries?: GroundingDocument['entries']; timeoutMs?: number; confirms?: boolean; signal?: AbortSignal; runOptions?: Partial<Parameters<typeof run>[1]>; followingSteps?: TestStep[]; aiTimeoutMs?: number } = {},
     ) {
       const sessionFactory = vi.fn(() => session);
       const uiExecutor = vi.fn(() => createFakeUiExecutor(sessionFactory));
@@ -2406,19 +2410,172 @@ describe('run', () => {
         resolveAiExecutor: async () => executor,
         ...(options.clock === undefined ? {} : { clock: options.clock }),
         ...(options.signal === undefined ? {} : { signal: options.signal }),
+        ...(options.aiTimeoutMs === undefined ? {} : { config: configWithAiTimeout(options.aiTimeoutMs) }),
       });
       const testPath = await writePrompt(recordingStorage.storage, 'login.test.md', intent === SUBMIT_QUOTED_INTENT ? QUOTED_PROMPT : PROMPT);
       await seedFreshArtifacts(recordingStorage.storage, testPath, [
         step(intent),
         ...(options.confirms ? [{ id: 'confirm-submit', kind: 'assert' as const, check: 'text-visible' as const, text: 'Done', confirms: ['click-submit'] }] : []),
+        ...(options.followingSteps ?? []),
       ], options.entries ?? {});
       const timedDeps: RunDeps = options.timeoutMs === undefined ? deps : {
         ...deps,
         config: { ...deps.config, targets: { web: { ...RESOLVED_TARGETS.web, resolveTimeoutMs: options.timeoutMs } } },
       };
-      const outcome = await run(timedDeps, DEFAULT_OPTIONS);
+      const outcome = await run(timedDeps, { ...DEFAULT_OPTIONS, ...options.runOptions });
       return { outcome, session, executor, resolveAiExecutor, recordingStorage, testPath, uiExecutor, sessionFactory };
     }
+
+    const labelDriftSentence = ' This replay repairs a test after the application UI changed, so the visible label of the element may have been renamed. If exactly one element in the accessibility tree fulfils the described intent, return that element even when its name differs from the words in the description. Return the outcome "none" when no element fulfils the intent, and "ambiguous" when more than one does.';
+    const bindingInstruction = 'Identify the exact accessible element matching the supplied description, quote, and role hint in the accessibility tree. If that element has no accessible name, return its role with an empty name (""). Return one ElementBindingProposal outcome. Put it under the "proposal" key.';
+    const bindingSession = (names: readonly string[] = ['Submit']) => {
+      const session = createFakeBrowserSession(new Map());
+      vi.spyOn(session, 'accessibilitySnapshot').mockResolvedValue(capture(names));
+      return session;
+    };
+
+    describe('TEST-LD-1 unquoted repair instructions', () => {
+      it('appends the exact sentence before wrapping the instruction', async () => {
+        const result = await scenario(bindingSession(), SUBMIT_INTENT, undefined, { timeoutMs: 0, runOptions: { labelDriftHint: true } });
+        expect(result.executor.structuredRequests).toHaveLength(1);
+        expect(result.executor.structuredRequests[0]!.prompt).toBe(buildGeneratorTask(bindingInstruction + labelDriftSentence));
+      });
+    });
+
+    describe('TEST-LD-2 unchanged request and failure contracts', () => {
+      it('keeps false and omitted prompts byte-identical and preserves schema and context', async () => {
+        const requests = [];
+        for (const labelDriftHint of [true, false, undefined]) {
+          const result = await scenario(bindingSession(), SUBMIT_INTENT, undefined, { timeoutMs: 0, runOptions: labelDriftHint === undefined ? {} : { labelDriftHint } });
+          expect(result.executor.structuredRequests).toHaveLength(1);
+          requests.push(result.executor.structuredRequests[0]!);
+        }
+        for (const request of requests.slice(1)) {
+          expect(request.prompt).toBe(buildGeneratorTask(bindingInstruction));
+          expect(request.responseSchema).toEqual(requests[0]!.responseSchema);
+          expect(request.context).toEqual(requests[0]!.context);
+        }
+      });
+
+      it.each(['timeout', 'cancel'] as const)('preserves %s errors for true, false, and omitted hints', async (failure) => {
+        const errors: unknown[] = [];
+        for (const labelDriftHint of [true, false, undefined]) {
+          const controller = new AbortController();
+          const executor = createFakeAiExecutor({ execute: async () => {
+            if (failure === 'cancel') controller.abort(new Error('Caller cancelled binding.'));
+            return new Promise<never>(() => undefined);
+          } });
+          const result = await scenario(bindingSession(), SUBMIT_INTENT, executor, { timeoutMs: 0, aiTimeoutMs: 1, signal: controller.signal, runOptions: labelDriftHint === undefined ? {} : { labelDriftHint } });
+          expect(executor.structuredRequests).toHaveLength(1);
+          if (failure === 'cancel') {
+            expectCallerAbortOutcome(result.outcome, 'click-submit');
+            errors.push({ error: result.outcome.results[0]!.error, result: result.outcome.results[0]!.result });
+            continue;
+          }
+          expectAiTimeoutOutcome(result.outcome, 'click-submit');
+          const error = result.outcome.results[0]!.error!;
+          expect(error).toBeDefined();
+          errors.push({ constructor: error.constructor, kind: error.kind, message: error.message, details: error.details });
+        }
+        expect(errors[1]).toEqual(errors[0]);
+        expect(errors[2]).toEqual(errors[0]);
+      });
+    });
+
+    describe('TEST-LD-3 quoted intents', () => {
+      it('uses a unique local match without calling AI', async () => {
+        const session = createFakeBrowserSession(liveEntries([SUBMIT], fingerprintFor('Submit')));
+        vi.spyOn(session, 'accessibilitySnapshot').mockResolvedValue(capture(['Submit']));
+        const result = await scenario(session, SUBMIT_QUOTED_INTENT, undefined, { timeoutMs: 0, runOptions: { labelDriftHint: true } });
+        expect(result.outcome.results[0]!.result.status).toBe('passed');
+        expect(result.executor.structuredRequests).toHaveLength(0);
+      });
+
+      it.each([{ names: [] }, { names: ['Submit', 'Submit'] }])('keeps the original prompt for quoted matches $names', async ({ names }) => {
+        const result = await scenario(bindingSession(names), SUBMIT_QUOTED_INTENT, undefined, { timeoutMs: 0, runOptions: { labelDriftHint: true } });
+        expect(result.executor.structuredRequests).toHaveLength(1);
+        expect(result.executor.structuredRequests[0]!.prompt).toBe(buildGeneratorTask(bindingInstruction));
+      });
+
+      it('treats a differently named proposed tree element identically with either hint', async () => {
+        const results = [];
+        for (const labelDriftHint of [true, false]) {
+          const ref = { ...SUBMIT, name: 'Continue' };
+          const session = createFakeBrowserSession(liveEntries([ref], fingerprintFor('Continue')));
+          vi.spyOn(session, 'accessibilitySnapshot').mockResolvedValue(capture(['Continue']));
+          const result = await scenario(session, SUBMIT_QUOTED_INTENT, scriptedAi({ outcome: 'found', role: 'button', name: 'Continue' }), { timeoutMs: 0, runOptions: { labelDriftHint } });
+          expect(result.executor.structuredRequests).toHaveLength(1);
+          expect(result.executor.structuredRequests[0]!.prompt).toBe(buildGeneratorTask(bindingInstruction));
+          results.push({ status: result.outcome.results[0]!.result.status, error: result.outcome.results[0]!.error, operations: session.operations().filter((operation) => operation.type === 'perform') });
+        }
+        expect(results[0]).toEqual(results[1]);
+        expect(results[0]!.status).toBe('passed');
+      });
+    });
+
+    describe('TEST-LD-4 proposal rejection parity', () => {
+      it.each([
+        ['none', ['Submit'], { outcome: 'none' }, 'no-candidate'],
+        ['ambiguous', ['Submit'], { outcome: 'ambiguous' }, 'ambiguous'],
+        ['candidate not in tree', ['Submit'], { outcome: 'found', role: 'button', name: 'Missing' }, 'proposal-rejected'],
+        ['non-unique candidate', ['Submit', 'Submit'], { outcome: 'found', role: 'button', name: 'Submit' }, 'proposal-rejected'],
+        ['role-hint mismatch', ['Submit'], { outcome: 'found', role: 'link', name: 'Submit' }, 'proposal-rejected'],
+        ['candidate changed right before action', ['Submit'], { outcome: 'found', role: 'button', name: 'Submit' }, 'candidate-changed'],
+      ] as const)('rejects %s equally for both hints', async (_label, names, proposal, reason) => {
+        const errors = [];
+        for (const labelDriftHint of [true, false]) {
+          const session = bindingSession(names);
+          if (_label === 'role-hint mismatch') {
+            vi.mocked(session.accessibilitySnapshot).mockResolvedValue({
+              tree: { role: 'root', name: '', children: [{ role: 'link', name: 'Submit', children: [] }] },
+              rawYaml: '- link "Submit"', scalarValues: [],
+            });
+          }
+          if (reason === 'candidate-changed') vi.spyOn(session, 'resolveGrounded').mockResolvedValue({ kind: 'miss', reason: 'fingerprint-mismatch' });
+          const result = await scenario(session, SUBMIT_INTENT, scriptedAi(proposal), { timeoutMs: 0, runOptions: { labelDriftHint } });
+          expect(result.executor.structuredRequests).toHaveLength(1);
+          const error = result.outcome.results[0]!.error;
+          expect(error).toBeInstanceOf(GroundingUnresolvedError);
+          expect(error).toMatchObject({ details: { reason } });
+          errors.push({ constructor: error!.constructor, kind: error!.kind, details: error!.details });
+          expect(session.operations().filter((operation) => operation.type === 'perform')).toEqual([]);
+        }
+        expect(errors[0]).toEqual(errors[1]);
+      });
+    });
+
+    describe('TEST-LD-5 renamed binding promotion', () => {
+      it.each(['case passes', 'confirmation fails', 'later step fails'] as const)('preserves persistence when %s', async (mode) => {
+        const ref = { ...SUBMIT, name: 'Continue' };
+        const session = createFakeBrowserSession(liveEntries([ref], fingerprintFor('Continue')));
+        vi.spyOn(session, 'accessibilitySnapshot').mockResolvedValue(capture(['Continue']));
+        vi.spyOn(session, 'evaluateAssert').mockImplementation(async (assertion) => ({ passed: 'text' in assertion && assertion.text === 'Done', message: 'Observed confirmation.' }));
+        const followingSteps: TestStep[] = mode === 'case passes' ? [] : [
+          { id: 'confirm-submit', kind: 'assert', check: 'text-visible', text: mode === 'confirmation fails' ? 'Missing' : 'Done', confirms: ['click-submit'], timeoutMs: 0 },
+          ...(mode === 'later step fails' ? [{ id: 'later', kind: 'assert' as const, check: 'text-visible' as const, text: 'Missing', timeoutMs: 0 }] : []),
+        ];
+        const result = await scenario(session, SUBMIT_INTENT, scriptedAi({ outcome: 'found', role: 'button', name: 'Continue' }), { timeoutMs: 0, followingSteps, runOptions: { labelDriftHint: true } });
+        expect(result.outcome.results[0]!.result.steps[0]!.status).toBe('passed');
+        expect(result.outcome.results[0]!.result.status).toBe(mode === 'case passes' ? 'passed' : 'failed');
+        if (mode !== 'case passes') expect(result.outcome.results[0]!.result.steps[1]!.status).toBe(mode === 'confirmation fails' ? 'failed' : 'passed');
+        if (mode === 'later step fails') expect(result.outcome.results[0]!.result.steps[2]!.status).toBe('failed');
+        const entry = (await readGrounding(result.recordingStorage.storage, result.testPath)).entries['click-submit'];
+        if (mode === 'confirmation fails') expect(entry).toBeUndefined();
+        else expect(entry).toMatchObject({ kind: 'element', locator: ref, provenance: 'ai-proposed' });
+      });
+    });
+
+    describe('TEST-LD-6 agentic instruction isolation', () => {
+      it('reaches the provider without adding the binding sentence', async () => {
+        const executor = createFakeAiExecutor();
+        const { deps, recordingStorage } = createScenario({ resolveAiExecutor: async () => executor });
+        const testPath = await writePrompt(recordingStorage.storage);
+        await seedFreshArtifacts(recordingStorage.storage, testPath, [aiStep()]);
+        await run(deps, { ...DEFAULT_OPTIONS, labelDriftHint: true, resolve: true });
+        expect(executor.agenticRequests.length).toBeGreaterThan(0);
+        for (const request of executor.agenticRequests) expect(request.instructionPrompt).not.toContain(labelDriftSentence);
+      });
+    });
 
     it.each([
       ['none', 'no-candidate'],
@@ -2617,9 +2774,16 @@ describe('run', () => {
       });
       const intentDigest = sha256HexOfCanonicalJson({ stepKind: 'action', operation: 'click', intent: SUBMIT_QUOTED_INTENT });
       const entries = { 'click-submit': { kind: 'element', locator: SUBMIT, fingerprint: FINGERPRINT, intentDigest, provenance: 'quoted-match' } } as GroundingDocument['entries'];
+      const verify = vi.spyOn(session, 'resolveGrounded');
       const result = await scenario(session, SUBMIT_QUOTED_INTENT, undefined, { clock, entries, timeoutMs: 200 });
 
-      expect(snapshots).toHaveBeenCalledTimes(3);
+      // The presence wait spends 175 ms of the single 200 ms deadline, the stored check then
+      // repeats once more after the 25 ms remainder, and the deadline is already spent when
+      // recovery starts, so quote polling observes exactly once; the second capture is the
+      // failure-evidence capture that follows the rejected proposal.
+      expect(verify.mock.calls.filter(([, query]) => query.mode === 'verify')).toHaveLength(2);
+      expect(clock.sleepCalls).toEqual([175, 25, 20, 20]);
+      expect(snapshots).toHaveBeenCalledTimes(2);
       expect(clock.monotonicMs()).toBe(240);
       expect(result.executor.structuredRequests).toHaveLength(1);
     });
@@ -2933,12 +3097,16 @@ describe('run', () => {
       expect((await readGrounding(f.recordingStorage.storage, f.testPath)).entries['click-submit']).toBeUndefined();
     });
 
-    it('TEST-R7 does not confirm from a passing element-visible assert matching two elements', async () => {
+    it('TEST-R7 saves on completion without confirms promotion from an element-visible assert matching two elements', async () => {
       const f = await fixture({ names: ['Submit', 'Submit'] });
       vi.spyOn(f.session, 'accessibilitySnapshot').mockResolvedValueOnce(capture(['Submit'])).mockResolvedValue(capture(['Submit', 'Submit']));
       const outcome = await run(f.deps, DEFAULT_OPTIONS);
       expect(outcome.results[0]?.result.steps[1]).toMatchObject({ status: 'passed' });
-      expect((await readGrounding(f.recordingStorage.storage, f.testPath)).entries['click-submit']).toBeUndefined();
+      expect(outcome.results[0]?.result.status).toBe('passed');
+      // Two matches cannot confirm the action, but SPEC-SAVE-1 saves it on completion.
+      const entry = (await readGrounding(f.recordingStorage.storage, f.testPath)).entries['click-submit'];
+      expect(entry).toBeDefined();
+      expect(entry).toMatchObject({ kind: 'element' });
     });
 
     it('TEST-R7 requires both confirming steps when the second is skipped', async () => {
@@ -3049,12 +3217,26 @@ describe('run', () => {
       expect(await f.recordingStorage.storage.readText(f.groundingPath)).toBe(f.before);
     });
 
-    it('TEST-R8 preserves the old entry byte-identically after verify miss and unconfirmed first binding', async () => {
+    it('TEST-R8 preserves the old entry byte-identically after verify miss when the case does not complete', async () => {
+      const session = createFakeBrowserSession(liveEntries([SUBMIT], submitFingerprint), {
+        assertOutcome: { passed: false, message: 'Never shown' },
+      });
+      const f = await fixture({ session, steps: [click, laterFailure], entries: { 'click-submit': { ...hitEntry, fingerprint: FINGERPRINT } } });
+      const outcome = await run(f.deps, DEFAULT_OPTIONS);
+      expect(outcome.results[0]?.result.steps[0]).toMatchObject({ status: 'passed' });
+      expect(outcome.results[0]?.result.status).toBe('failed');
+      // SPEC-SAVE-5 preserves the old entry when the replacement is never confirmed.
+      expect(await f.recordingStorage.storage.readText(f.groundingPath)).toBe(f.before);
+    });
+
+    it('TEST-R8 replaces the old entry after verify miss when the case completes', async () => {
       const session = createFakeBrowserSession(liveEntries([SUBMIT], submitFingerprint));
       const f = await fixture({ session, steps: [click], entries: { 'click-submit': { ...hitEntry, fingerprint: FINGERPRINT } } });
       const outcome = await run(f.deps, DEFAULT_OPTIONS);
-      expect(outcome.results[0]?.result.steps[0]).toMatchObject({ status: 'passed' });
-      expect(await f.recordingStorage.storage.readText(f.groundingPath)).toBe(f.before);
+      expect(outcome.results[0]?.result.status).toBe('passed');
+      // SPEC-SAVE-1 saves the fresh binding on completion even without a confirmer.
+      expect((await readGrounding(f.recordingStorage.storage, f.testPath)).entries['click-submit']).toEqual({ ...hitEntry, components: fingerprintResult.components });
+      expect(await f.recordingStorage.storage.readText(f.groundingPath)).not.toBe(f.before);
     });
   });
 
@@ -3974,7 +4156,9 @@ describe('run AI lifecycle accounting', () => {
       elementGrounding(['click-submit']),
     );
 
-    const outcome = await run(deps, DEFAULT_OPTIONS);
+    // The clock's reading never advances on sleep, so the mismatched stored entry
+    // is verified once rather than re-verified until a step deadline.
+    const outcome = await run(withSingleAssertionObservation(deps), DEFAULT_OPTIONS);
 
     expect(outcome.results[0]?.result).toMatchObject({
       status: 'error',
@@ -5027,6 +5211,15 @@ describe('run agentic fallback pipeline', () => {
 
 describe('run path-B element recovery', () => {
   const clickDigest = computeIntentDigest({ stepKind: 'action', operation: 'click', intent: SUBMIT_INTENT });
+  // These cases pin the order of a single stored check followed by recovery; repeated
+  // stored checks (and the stable-observation wait they would add) are covered by the
+  // stored-entry wait tests, so the step deadline is zero here.
+  const withSingleStoredVerify = () => ({ config: { ...createScenario().deps.config, targets: { web: { ...RESOLVED_TARGETS.web, resolveTimeoutMs: 0 } } } });
+  const pathBComponents = () => {
+    const result = computeAccessibilityFingerprint(pathBSnapshot().accessibilityTree, SUBMIT, []);
+    if (result.kind !== 'ok') throw new Error('The fixture requires unique component evidence.');
+    return result.components;
+  };
   const storedClick = (fingerprint: Fingerprint = FINGERPRINT) => elementGrounding(['click-submit'], {}, fingerprint, { 'click-submit': clickDigest });
   const foundSubmit = () => ({ data: { proposal: { outcome: 'found' as const, role: 'button', name: 'Submit' } }, raw: '{"proposal":{"outcome":"found","role":"button","name":"Submit"}}' });
 
@@ -5071,6 +5264,7 @@ describe('run path-B element recovery', () => {
       },
     });
     const { deps, events, recordingStorage } = createScenario({
+      ...withSingleStoredVerify(),
       uiExecutor: vi.fn(() => createFakeUiExecutor(() => session)),
       resolveAiExecutor: async () => executor,
     });
@@ -5140,6 +5334,7 @@ describe('run path-B element recovery', () => {
       execute: foundSubmit,
     });
     const { deps, recordingStorage } = createScenario({
+      ...withSingleStoredVerify(),
       uiExecutor: vi.fn(() => createFakeUiExecutor(() => session)),
       resolveAiExecutor: async () => executor,
     });
@@ -5195,6 +5390,7 @@ describe('run path-B element recovery', () => {
       },
     });
     const { deps, events, recordingStorage } = createScenario({
+      ...withSingleStoredVerify(),
       uiExecutor: vi.fn(() => createFakeUiExecutor(() => session)),
       secrets: createFakeSecretsProvider(new Map([[secretRef, secretValue]])),
       resolveAiExecutor: async () => executor,
@@ -5236,14 +5432,14 @@ describe('run path-B element recovery', () => {
     expect(JSON.stringify(executor.structuredRequests[0]?.responseSchema)).not.toContain('fingerprint');
     expect((await readGrounding(recordingStorage.storage, testPath)).entries).toEqual({
       ...elementGrounding(['fill-password-secret'], {}, FINGERPRINT, { 'fill-password-secret': PASSWORD_FILL_SECRET_DIGEST }),
-      'click-submit': { ...storedClick(expectedFingerprint)['click-submit'], provenance: 'ai-proposed' },
+      'click-submit': { ...storedClick(expectedFingerprint)['click-submit'], components: pathBComponents(), provenance: 'ai-proposed' },
     });
     expect(session.operations()).toEqual([
       { type: 'resolve-grounded', target: PASSWORD, query: { mode: 'verify', fingerprint: FINGERPRINT } },
       { type: 'fill-secret', target: boundTarget(PASSWORD, FINGERPRINT), value: secretValue, policy: baseUrlSecretPolicy(secretRef, TARGETS.web) },
       { type: 'resolve-grounded', target: SUBMIT, query: { mode: 'verify', fingerprint: FINGERPRINT } },
       { type: 'resolve-grounded', target: SUBMIT, query: { mode: 'verify', fingerprint: expectedFingerprint } },
-      { type: 'perform', action: { type: 'click', target: boundTarget(SUBMIT, expectedFingerprint) } },
+      { type: 'perform', action: { type: 'click', target: { ...boundTarget(SUBMIT, expectedFingerprint), components: pathBComponents() } } },
       { type: 'evaluate-assert', check: { check: 'text-visible', text: 'Dashboard' } },
     ]);
     expect(events.emitted().filter((event) => event.type === 'step-result')).toEqual([
@@ -5302,6 +5498,7 @@ describe('run path-B element recovery', () => {
       },
     });
     const { deps, recordingStorage } = createScenario({
+      ...withSingleStoredVerify(),
       uiExecutor: vi.fn(() => createFakeUiExecutor(() => session)),
       resolveAiExecutor: async () => executor,
     });
@@ -5353,11 +5550,11 @@ describe('run path-B element recovery', () => {
     expect(aiCalls(events)).toEqual([expectedAiCall('ai-1', 'click-submit')]);
     expect(executor.structuredRequests).toHaveLength(1);
     expect((await readGrounding(recordingStorage.storage, testPath)).entries).toEqual({
-      'click-submit': { ...storedClick(expectedFingerprint)['click-submit'], provenance: 'ai-proposed' },
+      'click-submit': { ...storedClick(expectedFingerprint)['click-submit'], components: pathBComponents(), provenance: 'ai-proposed' },
     });
     expect(session.operations()).toEqual([
       { type: 'resolve-grounded', target: SUBMIT, query: { mode: 'verify', fingerprint: expectedFingerprint } },
-      { type: 'perform', action: { type: 'click', target: boundTarget(SUBMIT, expectedFingerprint) } },
+      { type: 'perform', action: { type: 'click', target: { ...boundTarget(SUBMIT, expectedFingerprint), components: pathBComponents() } } },
       { type: 'evaluate-assert', check: { check: 'text-visible', text: 'Dashboard' } },
     ]);
   });
@@ -5386,6 +5583,7 @@ describe('run path-B element recovery', () => {
     const executor = createFakeAiExecutor({ execute: () => ({ data: { proposal: { outcome: 'none' } }, raw: '{"proposal":{"outcome":"none"}}' }) });
     const resolveAiExecutor = vi.fn<RunDeps['resolveAiExecutor']>(async () => executor);
     const { deps, events, recordingStorage } = createScenario({
+      ...withSingleStoredVerify(),
       uiExecutor: vi.fn(() => createFakeUiExecutor(() => session)),
       resolveAiExecutor,
     });
@@ -5528,6 +5726,7 @@ describe('run path-B element recovery', () => {
     const resolveGrounded = vi.spyOn(session, 'resolveGrounded');
     const executor = createFakeAiExecutor({ execute: foundSubmit });
     const { deps, recordingStorage } = createScenario({
+      ...withSingleStoredVerify(),
       uiExecutor: vi.fn(() => createFakeUiExecutor(() => session)),
       resolveAiExecutor: async () => executor,
     });
@@ -5834,11 +6033,11 @@ describe('run path-B element recovery', () => {
     expect(aiCalls(events)).toEqual([expectedAiCall('ai-1', 'click-submit')]);
     expect(executor.structuredRequests).toHaveLength(1);
     expect((await readGrounding(recordingStorage.storage, testPath)).entries).toStrictEqual({
-      'click-submit': { ...storedClick(expectedFingerprint)['click-submit'], provenance: 'ai-proposed' },
+      'click-submit': { ...storedClick(expectedFingerprint)['click-submit'], components: pathBComponents(), provenance: 'ai-proposed' },
     });
     expect(session.operations()).toEqual([
       { type: 'resolve-grounded', target: SUBMIT, query: { mode: 'verify', fingerprint: expectedFingerprint } },
-      { type: 'perform', action: { type: 'click', target: boundTarget(SUBMIT, expectedFingerprint) } },
+      { type: 'perform', action: { type: 'click', target: { ...boundTarget(SUBMIT, expectedFingerprint), components: pathBComponents() } } },
       { type: 'evaluate-assert', check: { check: 'text-visible', text: 'Dashboard' } },
     ]);
   });

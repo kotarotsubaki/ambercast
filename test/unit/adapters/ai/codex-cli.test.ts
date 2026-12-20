@@ -6,7 +6,11 @@ import { loadCorpus } from '../../../support/corpus.js';
 import { ProviderFixtureValue } from '../../../support/provider-fixture.js';
 import { replayExecute } from '../../../support/provider-replay.js';
 import { createCodexCliExecutor } from '#adapters/ai/codex-cli/index.js';
+import { toCodexStrictSchema } from '#adapters/ai/codex-cli/strict-schema.js';
+import { validateAiResponse } from '#adapters/ai/shared/response-validator.js';
 import { typedJsonSchema } from '#core/ai/typed-json-schema.js';
+import type { TypedJsonSchema } from '#core/ai/typed-json-schema.js';
+import type { AiResponseValidationIssue } from '#adapters/ai/shared/response-validator.js';
 import { ElementBindingProposalResponse, GeneratedPlanResponseRequest } from '#core/ir/schema.js';
 import { AiExecutorUnavailableError } from '#core/errors/ai-executor-unavailable-error.js';
 import { AiResponseInvalidError } from '#core/errors/ai-response-invalid-error.js';
@@ -144,7 +148,7 @@ describe('createCodexCliExecutor', () => {
     await expectTemporaryArtifactsRemoved(schemaPath, outputPath);
   });
 
-  it.each(rows.filter(r => r.value.provider === 'codex-cli'))('line $line: $note', async ({ value, expected }) => {
+  it.each(rows.filter(r => r.value.provider === 'codex-cli'))('TEST-CXS-21 line $line: $note', async ({ value, expected }) => {
     const result = await replayExecute(value, {
       prompt: 'Generate a plan.',
       responseSchema: typedJsonSchema(GeneratedPlanResponseRequest),
@@ -429,5 +433,149 @@ describe('createCodexCliExecutor', () => {
     await expect(executor.executeAgentic(agenticRequest())).rejects.toThrow();
     expect(readFinalOutcomeCalls).toBe(0);
     expect(cleanupCalls).toBe(1);
+  });
+});
+
+describe('Codex strict response contracts', () => {
+  const responseSchema = typedJsonSchema(GeneratedPlanResponseRequest);
+  const common = { steps: [], ambiguities: [], generatorMeta: { a: { b: [1, null] }, c: null } };
+  const wire = { steps: [], generatorMeta: { entries: [{ key: 'a', value: { entries: [{ key: 'b', value: [1, null] }] } }, { key: 'c', value: null }] }, ambiguities: [], assumptions: null };
+
+  async function execute(raw: string, schema: TypedJsonSchema<unknown> = responseSchema) {
+    let written: unknown;
+    const runner = createFakeCommandRunner([async call => {
+      const paths = commandPaths(call.args);
+      written = JSON.parse(await readFile(paths.schemaPath, 'utf8'));
+      await writeFile(paths.outputPath, raw);
+      return { outcome: 'exited', exitCode: 0, stdout: '', stderr: '' };
+    }]);
+    const outcome = await createCodexCliExecutor({ run: runner.run }).execute({ prompt: 'Return a plan.', responseSchema: schema })
+      .then(result => ({ result, error: undefined }), (error: unknown) => ({ result: undefined, error }));
+    return { ...outcome, written, runner };
+  }
+
+  function expectMismatch(error: unknown, raw: string): AiResponseInvalidError & { details: { raw: string; issues: readonly AiResponseValidationIssue[] } } {
+    expect(error).toBeInstanceOf(AiResponseInvalidError);
+    expect(error).not.toBeInstanceOf(AiExecutorUnavailableError);
+    expect(error).toMatchObject({ message: 'The AI provider response did not satisfy its schema.', details: { raw } });
+    return error as AiResponseInvalidError & { details: { raw: string; issues: readonly AiResponseValidationIssue[] } };
+  }
+
+  const duplicate = { entries: [{ key: 'same', value: 1 }, { key: 'same', value: 2 }] };
+  const distinct = { entries: [{ key: 'same', value: 1 }, { key: 'other', value: 2 }] };
+  it('TEST-CXS-12 accepts the duplicate-key control', async () => {
+    const raw = JSON.stringify({ ...wire, generatorMeta: distinct });
+    expect(() => validateAiResponse(raw, toCodexStrictSchema(responseSchema) as typeof responseSchema)).not.toThrow();
+    const { result, error } = await execute(raw);
+    expect(error).toBeUndefined();
+    expect(result).toStrictEqual({ data: { steps: [], generatorMeta: { same: 1, other: 2 }, ambiguities: [] }, raw });
+  });
+  it.each([
+    { name: 'generatorMeta', value: { ...wire, generatorMeta: duplicate }, path: ['generatorMeta', '[redacted-key]'] },
+    { name: 'ambiguity only', value: { ...wire, generatorMeta: distinct, ambiguities: [duplicate] }, path: ['ambiguities', 0, '[redacted-key]'] },
+    // Raw property order must not decide which restoration failure is reported.
+    { name: 'both records in reverse property order', value: { assumptions: null, ambiguities: [duplicate], generatorMeta: duplicate, steps: [] }, path: ['generatorMeta', '[redacted-key]'] },
+    { name: 'nested records first only', value: { ...wire, generatorMeta: { entries: [{ key: 'outer', value: duplicate }, { key: 'later', value: duplicate }] } }, path: ['generatorMeta', '[redacted-key]', 0, '[redacted-key]', '[redacted-key]'] },
+  ])('TEST-CXS-12 rejects $name with only the first issue', async ({ value, path }) => {
+    const raw = JSON.stringify(value);
+    expect(() => validateAiResponse(raw, toCodexStrictSchema(responseSchema) as typeof responseSchema)).not.toThrow();
+    const { error } = await execute(raw);
+    const invalid = expectMismatch(error, raw);
+    expect(invalid.details.raw).toBe(raw);
+    expect(invalid.details.issues).toStrictEqual([{ code: 'schema-mismatch', path }]);
+  });
+
+  it('TEST-CXS-14 retains malformed JSON evidence', async () => {
+    const raw = ' { broken JSON\n';
+    const { error } = await execute(raw);
+    expect(error).toBeInstanceOf(AiResponseInvalidError);
+    expect(error).toMatchObject({ message: 'The AI provider returned malformed JSON.', details: { raw, issues: [{ code: 'invalid-json', path: [] }] } });
+  });
+  it('TEST-CXS-13 classifies disagreeing union restoration without losing raw', async () => {
+    const schema = {
+      anyOf: [
+        { type: 'object', properties: { x: { type: 'string' } }, additionalProperties: false },
+        { type: 'object', properties: { x: { anyOf: [{ type: 'string' }, { type: 'null' }] } }, required: ['x'], additionalProperties: false },
+      ],
+    } as unknown as TypedJsonSchema<unknown>;
+    const raw = '{"x":null}';
+    const invalid = expectMismatch((await execute(raw, schema)).error, raw);
+    expect(invalid.details.issues).toStrictEqual([{ code: 'schema-mismatch', path: [] }]);
+  });
+  it('TEST-CXS-15 accepts an explicit omission sentinel', async () => {
+    const { error, result } = await execute(JSON.stringify(wire));
+    expect(error).toBeUndefined();
+    expect(result?.data).toStrictEqual(common);
+  });
+  it('TEST-CXS-15 rejects a missing transport property despite common validity', async () => {
+    const { assumptions: _assumptions, ...missing } = wire;
+    const raw = JSON.stringify(missing);
+    expect(() => validateAiResponse(raw, responseSchema)).not.toThrow();
+    const invalid = expectMismatch((await execute(raw)).error, raw);
+    expect(invalid.details?.issues).toStrictEqual([{ code: 'schema-mismatch', path: ['assumptions'] }]);
+  });
+  it('TEST-CXS-15 collects both transport violations', async () => {
+    const raw = JSON.stringify({ ...wire, generatorMeta: [], ambiguities: 'invalid' });
+    const invalid = expectMismatch((await execute(raw)).error, raw);
+    expect(invalid.details?.issues?.length).toBeGreaterThanOrEqual(2);
+    expect(invalid.details?.issues).toEqual(expect.arrayContaining([
+      { code: 'schema-mismatch', path: ['generatorMeta'] }, { code: 'schema-mismatch', path: ['ambiguities'] },
+    ]));
+  });
+  it.each([
+    { name: 'lookahead', schema: typedJsonSchema(z.strictObject({ steps: z.array(z.strictObject({ text: z.string().regex(/^(?![\s\S]*\{\{secrets\.)[\s\S]*$/) })) })), raw: '{"steps":[{"text":"{{secrets.password}}"}]}', issues: [{ code: 'schema-mismatch', path: ['steps', 0, 'text'] }] },
+    { name: 'propertyNames', schema: typedJsonSchema(z.strictObject({ generatorMeta: z.record(z.string().min(1), z.number()) })), raw: '{"generatorMeta":{"entries":[{"key":"","value":1}]}}', issues: [{ code: 'schema-mismatch', path: ['generatorMeta'] }, { code: 'schema-mismatch', path: ['generatorMeta'] }] },
+  ])('TEST-CXS-16 rechecks $name in common coordinates', async ({ raw, issues, schema }) => {
+    const strictSchema = toCodexStrictSchema(schema);
+    expect(() => validateAiResponse(raw, strictSchema as typeof responseSchema)).not.toThrow();
+    const invalid = expectMismatch((await execute(raw, schema as typeof responseSchema)).error, raw);
+    expect(invalid.details.issues).toStrictEqual(issues);
+  });
+  it('TEST-CXS-17 writes the wire schema and restores data without rewriting raw', async () => {
+    const raw = ` \n${JSON.stringify(wire, null, 2)}\n`;
+    const { result, error, written } = await execute(raw);
+    expect(error).toBeUndefined();
+    expect(written).toStrictEqual(toCodexStrictSchema(responseSchema));
+    expect(result).toStrictEqual({ data: { steps: [], generatorMeta: { a: { b: [1, null] }, c: null }, ambiguities: [] }, raw });
+    expect(JSON.parse(result!.raw)).not.toStrictEqual(result!.data);
+  });
+  it.each([
+    { schema: typedJsonSchema(z.object({ ok: z.boolean() })), raw: '{"ok":true}' },
+    { schema: typedJsonSchema(ElementBindingProposalResponse), raw: '{"proposal":{"outcome":"none"}}' },
+  ])('TEST-CXS-18 preserves unchanged schema protocol', async ({ schema, raw }) => {
+    let written: unknown;
+    const runner = createFakeCommandRunner([async call => {
+      const paths = commandPaths(call.args);
+      written = JSON.parse(await readFile(paths.schemaPath, 'utf8'));
+      await writeFile(paths.outputPath, raw);
+      return { outcome: 'exited', exitCode: 0, stdout: '', stderr: '' };
+    }]);
+    const result = await createCodexCliExecutor({ run: runner.run }).execute<unknown>({ prompt: 'Return JSON.', responseSchema: schema });
+    expect(written).toStrictEqual(schema);
+    expect(result).toStrictEqual({ data: JSON.parse(raw), raw });
+    expect(runner.calls).toHaveLength(1);
+  });
+  it.each([
+    { name: 'root reference', schema: { $ref: '#' } },
+    { name: 'coexisting identical unions', schema: { anyOf: [{ type: 'string' }], oneOf: [{ type: 'string' }] } },
+  ])('TEST-CXS-19 rejects unchanged $name before calling the provider', async ({ schema }) => {
+    const before = structuredClone(schema);
+    const runner = createFakeCommandRunner();
+    const error = await createCodexCliExecutor({ run: runner.run }).execute({
+      prompt: 'Return JSON.',
+      responseSchema: schema as unknown as TypedJsonSchema<unknown>,
+    }).catch((caught: unknown) => caught);
+    expect(runner.calls).toHaveLength(0);
+    expect(error).toBeInstanceOf(AiExecutorUnavailableError);
+    expect(error).toMatchObject({ message: 'The Codex CLI could not prepare a structured response.', details: { provider: 'codex' } });
+    expect(schema).toStrictEqual(before);
+  });
+  it('TEST-CXS-19 rejects unsupported schema before calling the provider', async () => {
+    const runner = createFakeCommandRunner();
+    const unsupported = typedJsonSchema(z.object({ x: z.string().nullable().optional() }));
+    const error = await createCodexCliExecutor({ run: runner.run }).execute({ prompt: 'Return JSON.', responseSchema: unsupported }).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(AiExecutorUnavailableError);
+    expect(error).toMatchObject({ message: 'The Codex CLI could not prepare a structured response.', details: { provider: 'codex' } });
+    expect(runner.calls).toHaveLength(0);
   });
 });

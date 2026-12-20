@@ -11,7 +11,7 @@ All objects in the public report schemas are strict and reject unknown fields. T
 
 | field | type and contract |
 | --- | --- |
-| `schemaVersion` | literal `3.11` |
+| `schemaVersion` | literal `3.13` |
 | `command` | `generate`, `run`, `check`, `heal`, or `review` |
 | `startedAt` | UTC string shaped `YYYY-MM-DDTHH:mm:ssZ` |
 | `durationMs` | non-negative integer |
@@ -56,9 +56,54 @@ Every `RunResult` branch is strict.
 
 | status | required fields | optional fields | forbidden fields |
 | --- | --- | --- | --- |
-| `passed` / `failed` / `error` | `id`, `file`, `planFile`, `durationMs`, `steps`, `sessions`, `explanation` | `aiCalls` | — |
+| `passed` / `failed` / `error` | `id`, `file`, `planFile`, `durationMs`, `steps`, `sessions`, `explanation` | `aiCalls`, `replayReadiness`, `warnings` | — |
 | `listed` | `id`, `file` | — | `planFile`, `durationMs`, `steps`, `explanation`, `aiCalls` |
 | `skipped` | `id`, `file` | — | `planFile`, `durationMs`, `steps`, `explanation`, `aiCalls` |
+
+`run` emits `replayReadiness` for every case that obtained a valid, fresh plan, including `failed` and `error` cases. Cases that stop before obtaining that plan and `heal` rows omit it.
+
+`ready` means the grounding file contains the entries needed for replay without AI. It does not cover page changes that make those entries stop matching. The inspected steps are click, press, fill, fill-secret, capture, and ai; a plan with none of these is `ready`.
+
+| `status` | other fields |
+| --- | --- |
+| `ready` | none |
+| `not-ready` | `reason`: `grounding-missing`, `grounding-invalid`, `grounding-stale`, or `grounding-unreadable` |
+| `not-ready` | `reason: 'steps-unresolved'` and a nonempty `steps` array in plan order |
+
+Each `steps` item is `{ id, reason }`. The reason is `no-entry` for a missing entry, `entry-mismatch` for an incompatible kind or intent, or `trace-uncovered` for an AI trace without the verification needed for replay.
+
+The assessment uses the file read again after grounding write-back processing. A `not-ready` result adds `unsavedReason: 'write-back-not-allowed'` only when changes needed saving but write-back permission prevented it. A write failure instead appears as a case error and does not add this field.
+
+`replayReadiness` is optional in the schema. Reports from 3.11 and earlier remain readable without it. Readiness changes neither the case verdict nor the exit code.
+
+### Assertions that already held before actions {#assertion-warnings}
+
+On `run` results, `warnings` identifies an assertion that already held before the preceding actions as `{ kind: 'assert-held-before-actions', stepId }`. The `stepId` names an assert that also passed during execution. That assertion may not verify the effect of the actions between the previous check and this one.
+
+The warning itself changes neither the verdict nor the exit code, so a passing assertion still passes. To improve the assertion, check something that becomes true only when the action takes effect, such as text that appears only afterwards. See the [prompt examples](/ambercast/how-to/write-effective-prompts/#quote-new-text).
+
+A check block is a sequence of consecutive asserts. An interval starts after the preceding check block and ends at the end of the next block; the first interval starts at the case's beginning. A capture separates check blocks but does not count as an action.
+
+If an interval contains click, press, fill, fill-secret, navigate, or an ai step, ambercast evaluates each assert in its final check block once before the first action. This covers text-visible, element-visible, text-equals, url-matches, and element-count. It excludes checks inside AI steps and intervals without actions.
+
+Observation only reads the page and does not add or change actions, AI calls, events, or saved artifacts. If the target's session has not started, ambercast skips observation without starting it. Unavailable observations and expected values that differ after variable expansion at execution time produce no warning.
+
+The behavior is the same with and without `--resolve`. Replays inside heal do not observe assertions, and heal rows do not carry this warning. The `generator-assumption` warnings on `healed` rows are separate.
+
+Cases that obtain a valid, fresh plan include `warnings`, with an empty array when none apply. Cases that later fail or error retain warnings for assertions that already passed, in plan order. Cases that stop before obtaining the plan omit the field.
+
+The schema makes `warnings` optional. Older reports without it remain readable. Human-readable output prints one line per warning below the case row, before any replay-readiness guidance.
+
+```text
+  warning: <stepId>: this assertion already held before the preceding actions ran, so it may not verify their effect
+```
+
+The warning has these limits:
+
+- Valid checks that state stays unchanged, such as navigating to the same page again, can also trigger it.
+- Observation happens only before the interval's first action. If an assertion becomes true midway through the interval, it triggers no warning even if it misses a later action's effect.
+- Unfinished rendering from a preceding action can cause observation to miss a warning.
+- Observation can delay the start of later steps. In apps that change over time, an action on a briefly visible target can fail because of this delay.
 
 ## Check results {#check-results}
 
@@ -66,10 +111,13 @@ Every `CheckResult` branch is strict.
 
 | status | required fields | optional fields | forbidden fields |
 | --- | --- | --- | --- |
-| `fresh`, `stale`, `orphaned-plan`, `orphaned-grounding`, `missing-plan`, `missing-grounding`, `stale-grounding`, `invalid-grounding`, `fresh-without-grounding` | `id`, `file`, `planFile`, `reason` | `groundingFile`, `artifactFile` | — |
+| `fresh` | `id`, `file`, `planFile`, `reason` | `groundingFile`, `artifactFile`, `replayReadiness` | — |
+| `stale`, `orphaned-plan`, `orphaned-grounding`, `missing-plan`, `missing-grounding`, `stale-grounding`, `invalid-grounding`, `fresh-without-grounding` | `id`, `file`, `planFile`, `reason` | `groundingFile`, `artifactFile` | — |
 | `invalid-artifact-name` | `id`, `file`, `artifactFile`, `reason` | — | `planFile`, `groundingFile` |
 | `listed` | `id`, `file` | — | `planFile`, `reason`, `groundingFile`, `artifactFile` |
 | `skipped` | `id`, `file` | — | `planFile`, `reason`, `groundingFile`, `artifactFile` |
+
+Only `fresh` rows carry `replayReadiness`. The value is `{ status: 'ready' }` or an object with `status: 'not-ready'`, `reason: 'steps-unresolved'`, and `steps`. The `steps` shape matches [Run results](#run-results). `check` never emits `unsavedReason`. Other statuses, including `fresh-without-grounding`, omit `replayReadiness`.
 
 ## Heal results {#heal-results}
 
@@ -114,7 +162,9 @@ Step and review results share these branches.
 | `review sufficient / insufficient` | `id`, `file`, `planFile`, `concerns[]` | — |
 | `review skipped` | `id`, `file`, `status: skipped` | — |
 
-After local verification, an action or capture step can carry `binding: { provenance: "grounding" | "quoted-match" | "ai-proposed", confirmed: boolean, quoteWaitMs?: non-negative integer, aiProposalMs?: non-negative integer }`. For `grounding`, `confirmed` is always `true`, because the binding came from an entry confirmed in an earlier run. It does not mean the entry was written in this run. For `quoted-match` and `ai-proposed`, it holds the value at case end. The timing fields appear only when those stages ran. Earlier binding failures report a case error instead.
+After local verification, an action or capture step can carry `binding: { provenance: "grounding" | "quoted-match" | "ai-proposed", confirmed: boolean, quoteWaitMs?: non-negative integer, aiProposalMs?: non-negative integer, ignoredNames?: FingerprintNameSlot[] }`. For `grounding`, `confirmed` is always `true`, because the binding came from an entry confirmed in an earlier run. It does not mean the entry was written in this run. For `quoted-match` and `ai-proposed`, it holds the value at case end. The timing fields appear only when those stages ran. Earlier binding failures report a case error instead.
+
+When every case step passes, `confirmed` is also `true` for the remaining action and capture bindings. This value remains `true` even if write-back is disallowed or fails. It does not guarantee that the grounding file was updated.
 
 Every executed run result and every completed heal result has a `sessions` entry for each target in the plan. Each value is `{ surface: "web", executor: { kind: "playwright", browser: "chromium" }, state }`, where `state` is `not-opened`, `closed`, or `close-failed`. `not-opened` means the target's launch returned no session, including when execution stopped before its first step. A failed close leaves the case status unchanged.
 
@@ -150,7 +200,33 @@ Where `attempts` appears, it is `Array<{ attempt: integer 1–5, code: ReportErr
 | `UNEXPECTED_CRASH` | `{ cause: { name: "Error" \| "TypeError" \| "RangeError" \| "SyntaxError" \| "ReferenceError" \| "AbortError" \| "TimeoutError" } }` |
 | `FS_IO_ERROR` | `{ partiallyWritten: Array<"plan" \| "grounding"> }` Case scope only. |
 | `PROMPT_PATH_INVALID` | `{ path: non-whitespace string, reason: "outside-test-dir" \| "not-test-md" \| "no-name" }` |
-| `GROUNDING_UNRESOLVED` | `{ stepId: string, reason: "missing" \| "recoverable-miss" \| "no-candidate" \| "ambiguous" \| "proposal-rejected" \| "candidate-changed" }` For an element step, `missing` means no grounding entry exists, and `recoverable-miss` means an existing entry does not match the current page. |
+| `GROUNDING_UNRESOLVED` | `{ stepId: string, reason: "missing" \| "recoverable-miss" \| "no-candidate" \| "ambiguous" \| "proposal-rejected" \| "candidate-changed", proposalOutcome?: "none" \| "ambiguous" \| "found", proposalRole?: string, proposalName?: string, proposalMatchCount?: non-negative integer, rejection?: "not-unique" \| "snapshot-invalid" \| "fingerprint-unavailable" \| "role-mismatch", difference?: "neighbor-names" \| "structure", changedNames?: FingerprintNameSlot[], verification?: "fingerprint-mismatch" \| "element-not-found" \| "ambiguous-match" \| "snapshot-invalid" \| "secret-contaminated" }` For an element step, `missing` means no grounding entry exists, and `recoverable-miss` means an existing entry does not match the current page. See the tables below for the additional optional fields. |
+
+The additional `GROUNDING_UNRESOLVED` diagnostics appear only when initial target selection fails. At this stage, AI can propose an element, or a quotation can uniquely identify a candidate without an AI call.
+
+| Optional field | Meaning |
+| --- | --- |
+| `proposalOutcome` | The AI response type: `none` means no candidate, `ambiguous` means an ambiguous response, and `found` means a proposal. |
+| `proposalRole`, `proposalName` | The role and name of the element proposed by AI, using the AI response values. An empty name still appears. ambercast redacts secret values and run variable values. |
+| `proposalMatchCount` | The number of page matches for the proposal, as a non-negative integer including 0. |
+| `rejection` | Why ambercast rejected the proposal: `not-unique` means no unique match; `snapshot-invalid` means an invalid page snapshot. `fingerprint-unavailable` means no candidate fingerprint; `role-mismatch` means the role does not fit the intent. |
+| `verification` | The re-observation result when the target changes immediately before the action. Values match grounding refresh reasons: `fingerprint-mismatch`, `element-not-found`, `ambiguous-match`, `snapshot-invalid`, or `secret-contaminated`. |
+
+In the next table, “proposal fields” means `proposalOutcome: "found"`, `proposalRole`, and `proposalName`.
+
+| Stop point | Additional fields |
+| --- | --- |
+| AI returns no candidate or an ambiguous response | Only `proposalOutcome`, set to `none` or `ambiguous`. |
+| The AI proposal has no unique page match | Proposal fields, `rejection: "not-unique"`, and `proposalMatchCount`. |
+| The page snapshot is invalid when matching the AI proposal | Proposal fields and `rejection: "snapshot-invalid"`. |
+| The candidate fingerprint is unavailable or its role does not fit the intent | `rejection: "fingerprint-unavailable"` or `rejection: "role-mismatch"`. Proposal fields also appear if AI proposed the candidate. |
+| The target changes during re-observation immediately before the action | `verification`. Proposal fields also appear if AI proposed the candidate. |
+
+Candidates selected uniquely from a quotation have no proposal fields. Human-readable CLI output and viewer errors display existing fields after `stepId` and `reason` in this order: `proposalOutcome`, `proposalRole`, `proposalName`, `proposalMatchCount`, `rejection`, `verification`.
+
+These diagnostics distinguish failure causes. They do not fix variation in initial target selection between runs.
+
+The `reason` vocabulary and exit codes stay the same; recoverable fingerprint differences have the messages and hints below. Other `GROUNDING_UNRESOLVED` details, such as those for `missing`, also stay the same.
 
 For `AI_RESPONSE_INVALID`, the issue `code` is any of these values:
 
@@ -210,16 +286,16 @@ The `reportPersistence` property records the write outcome:
 Only the writer is pinned to the current schema version. The viewer reads any 3.x report leniently. The examples below show one envelope per command.
 
 ```json
-{"schemaVersion":"3.11","command":"generate","startedAt":"2026-09-06T00:00:00Z","durationMs":120,"summary":{"total":1,"passed":1,"failed":0,"errored":0,"skipped":0},"results":[{"id":"checkout.test.md","file":"checkout.test.md","planFile":"checkout.ambercast.plan.json","status":"generated","dryRun":false,"ambiguities":[],"secrets":[{"name":"LOGIN_PASSWORD","stepId":"fill-password","envVar":"AMBERCAST_SECRET_LOGIN_PASSWORD","allowed":true,"selectionSource":"target-slug"}],"durationMs":120,"aiCalls":1}],"errors":[]}
+{"schemaVersion":"3.13","command":"generate","startedAt":"2026-09-06T00:00:00Z","durationMs":120,"summary":{"total":1,"passed":1,"failed":0,"errored":0,"skipped":0},"results":[{"id":"checkout.test.md","file":"checkout.test.md","planFile":"checkout.ambercast.plan.json","status":"generated","dryRun":false,"ambiguities":[],"secrets":[{"name":"LOGIN_PASSWORD","stepId":"fill-password","envVar":"AMBERCAST_SECRET_LOGIN_PASSWORD","allowed":true,"selectionSource":"target-slug"}],"durationMs":120,"aiCalls":1}],"errors":[]}
 ```
 ```json
-{"schemaVersion":"3.11","command":"run","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[],"reportPersistence":"not-attempted"}
+{"schemaVersion":"3.13","command":"run","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[],"reportPersistence":"not-attempted"}
 ```
 ```json
-{"schemaVersion":"3.11","command":"check","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
+{"schemaVersion":"3.13","command":"check","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
 ```
 ```json
-{"schemaVersion":"3.11","command":"heal","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
+{"schemaVersion":"3.13","command":"heal","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
 ```
 
 ## Persistence compatibility anchor {#report-persistence}
@@ -232,3 +308,62 @@ This section keeps an older anchor alive. See [Report persistence](/ambercast/re
 - [Exit codes](/ambercast/reference/exit-codes/#exit-code-table)
 - [File layout](/ambercast/reference/file-layout/#run-artifacts)
 - [ambercast run](/ambercast/reference/cli/run/#report-and-exits)
+
+## Ignored neighboring names {#neighbor-name-warnings}
+
+A run or heal step's `binding.ignoredNames` lists all slots excluded from cross-run name comparison. It appears whenever that binding has ignored slots, including a stored hit; otherwise ambercast omits it.
+
+On run results, `{ kind: 'neighbor-name-ignored', stepId, names, saved }` warns that this run confirmed an entry with newly ignored slots. No warning appears for an unconfirmed binding or a run that added none. The warning changes neither the verdict nor the exit code.
+
+| Field | Meaning |
+| --- | --- |
+| `stepId` | The step whose confirmed entry gained ignored slots. |
+| `names` | Only newly added slots, absent from the stored list at resolution; nonempty, unique, in `parent`, `siblingBefore`, `siblingAfter` order. |
+| `saved` | Whether end-of-run write-back wrote the grounding file. False if permission, secret validation, serialization validation, or a write failure prevented saving. |
+
+The warning survives a write failure that makes the case an error. Existing warnings come first; these new warnings follow in plan step order. Human output uses the same order:
+
+```text
+  warning: <stepId>: the text next to this element differed from the stored grounding (<slots>); it is no longer compared for this step
+```
+
+If `saved` is false, the same line ends with `; this was not saved, so the next replay stops here again`.
+
+`<slots>` joins the following labels with `, ` in fixed slot order:
+
+| Slot | Human label |
+| --- | --- |
+| `parent` | `its container` |
+| `siblingBefore` | `the element before it` |
+| `siblingAfter` | `the element after it` |
+
+The human output does not print `binding.ignoredNames` separately. Stored reports from 3.12 and earlier remain readable without synthesizing new fields. Newly emitted reports and the published report schema accept only 3.13.
+
+## Recoverable fingerprint differences {#recoverable-differences}
+
+A `GROUNDING_UNRESOLVED` error with `reason: 'recoverable-miss'` includes `verification` when a stored entry's verification fails. A fingerprint mismatch with a known difference adds these fields:
+
+| Field | Values and presence |
+| --- | --- |
+| `difference` | `neighbor-names` or `structure`; omitted when the difference is unknown. |
+| `changedNames` | Only for `neighbor-names`: nonempty, unique changed non-ignored slots in `parent`, `siblingBefore`, `siblingAfter` order. |
+
+ambercast omits inapplicable fields rather than emitting null. It adds neither field to `candidate-changed`. These fields contain classifications and slot identifiers, never page text.
+
+For `neighbor-names`, the message and hint are:
+
+```text
+The element was found, but the text next to it differs from the stored grounding.
+```
+
+```text
+If that text changes on every run, such as a date or a counter, run `ambercast run --resolve` again; ambercast then stops comparing it for this step. If it should not have changed, check that the page shows the record you expect.
+```
+
+For `structure`, the message is:
+
+```text
+The element was found, but the elements around it differ from the stored grounding.
+```
+
+The structure hint remains unchanged. Unknown differences and other verification outcomes keep their existing message and hint.

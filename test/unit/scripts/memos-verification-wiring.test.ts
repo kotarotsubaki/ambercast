@@ -4,10 +4,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it, test, vi } from 'vitest';
+import { PlanDocument } from '#core/ir/schema.js';
+import { assessReplayReadiness } from '#usecases/replay-readiness.js';
 
 const root = new URL('../../../', import.meta.url);
-// @ts-expect-error The production ESM script is deliberately untyped JavaScript.
-import { unconfirmedSteps } from '../../../scripts/lib/memos-harness.mjs';
 
 const fixture = new URL('test/verification/memos/fixture/', root);
 const expectedCases = [
@@ -18,6 +18,15 @@ const expectedCases = [
   { id: 'memos-tag-filter', target: 'memos' },
   { id: 'memos-settings-dialog', target: 'memos-readonly' },
   { id: 'memos-ja-locale', target: 'memos-ja' },
+];
+const expectedReplayIds = [
+  'memos-sign-in-create-memo',
+  'memos-edit-memo',
+  'memos-delete-memo',
+  'memos-search-memos',
+  'memos-tag-filter',
+  'memos-settings-dialog',
+  'memos-ja-locale',
 ];
 const planSuffixes = ['.ambercast.plan.json', '.ambercast.grounding.json'];
 /**
@@ -38,28 +47,33 @@ function fixturePairProblems(dir: URL, marked: readonly string[] = []): string[]
 }
 const markedIds = ((await harnessExports()).CASES as { id: string; knownIssue?: number }[])
   .filter(c => c.knownIssue !== undefined).map(c => c.id);
-const pairPresent = (id: string) => planSuffixes.every(suffix => existsSync(new URL(`tests/ambercast/${id}${suffix}`, fixture)));
-// A case without its generated pair is skipped, except the sign-in smoke whose
-// pair stays required; handwritten IR cannot substitute for generation.
-const skipCase = (id: string) => !pairPresent(id) && (id !== 'memos-sign-in-create-memo' || markedIds.includes(id));
-describe('committed confirms coverage', () => {
-  for (const { id } of expectedCases) {
-    it.skipIf(skipCase(id))(`TEST-CNF-11 covers operations in ${id}`, () => {
-      expect(unconfirmedSteps(fixturePlan(id))).toEqual([]);
+describe('committed Memos replay readiness', () => {
+  it('TEST-MEMOS-1 registers seven cases, marks none, and selects all seven in order', async () => {
+    const { CASES, parseArgs } = await harnessExports();
+    expect((CASES as { id: string; target: string }[]).map(({ id, target }) => ({ id, target }))).toEqual(expectedCases);
+    expect((CASES as { id: string; knownIssue?: number }[]).filter(c => c.knownIssue !== undefined)).toEqual([]);
+    expect((parseArgs as (args: string[]) => { cases: string[] })([]).cases).toEqual(expectedReplayIds);
+  });
+  for (const id of expectedReplayIds) {
+    it(`TEST-HARNESS-3 has a generated pair and usable replay entries for ${id}`, () => {
+      for (const suffix of planSuffixes) {
+        expect(existsSync(new URL(`tests/ambercast/${id}${suffix}`, fixture)), `${id}${suffix} is required`).toBe(true);
+      }
+      const plan = PlanDocument.parse(JSON.parse(fixtureText(`tests/ambercast/${id}.ambercast.plan.json`)));
+      const readiness = assessReplayReadiness(plan, {
+        kind: 'text', text: fixtureText(`tests/ambercast/${id}.ambercast.grounding.json`),
+      });
+      expect(readiness.status, `${id}: ${JSON.stringify(readiness)}`).toBe('ready');
     });
   }
-  it('TEST-CNF-12 documents the confirms check in the regenerate paragraph', () => {
+});
+describe('regeneration documentation', () => {
+  it('TEST-HARNESS-2 omits the pre-resolve confirms coverage check', () => {
     const paragraphs = readFileSync(new URL('CONTRIBUTING.md', root), 'utf8').split(/\n\s*\n/);
     const paragraph = paragraphs.find(text => text.includes('regenerate the fixture') && text.includes('--regenerate'));
     expect(paragraph).toBeDefined();
-    expect(paragraph).toContain('confirms');
-    const sentence = paragraph?.split(/(?<=[.!?])\s+/).find(text => text.includes('confirms'));
-    expect(sentence).toBeDefined();
-    expect(sentence).toMatch(/before.*resolve/i);
-    expect(sentence).toMatch(/without calling the AI|no AI/i);
-    expect(sentence).toMatch(/stop/i);
-    expect(sentence).toMatch(/action/i);
-    expect(sentence).toMatch(/capture or non-navigation action has no confirming step/i);
+    expect(paragraph).not.toMatch(/\bbefore resolve\b/i);
+    expect(paragraph).not.toMatch(/confirms|no confirming step|confirms coverage/i);
   });
 });
 const signIn = 'Open the sign-in page. Enter the username "verifier" and the saved password, then click "Sign in". Assert that the "Save" button is displayed. Then assert that the text "verifier" is displayed.';
@@ -198,6 +212,12 @@ describe('TEST-63 stable dependency baseline', () => {
 });
 
 describe('memos verification wiring', () => {
+  it('documents default-set selection and the marked-case replay usage error for issue #651', () => {
+    const text = readFileSync(new URL('CONTRIBUTING.md', root), 'utf8');
+    expect.soft(text).toContain('naming every unmarked case still selects the default set');
+    expect.soft(text).toContain('naming a marked case for replay is a usage error');
+    expect.soft(text).not.toContain('naming every case still selects');
+  });
   it('TEST-544-4 exports the frozen seven-case table in the specified id and target order', async () => {
     const { CASES } = await harnessExports();
     expect(Array.isArray(CASES)).toBe(true);
@@ -207,13 +227,15 @@ describe('memos verification wiring', () => {
     expect(Object.isFrozen(CASES)).toBe(true);
   });
 
-  it('TEST-SEL-12 documents --case, PASS-PARTIAL, known= and the interim smoke', () => {
+  it('TEST-SEL-12 documents case selection and release gates without the interim smoke', () => {
     const contributing = readFileSync(new URL('CONTRIBUTING.md', root), 'utf8');
-    for (const text of ['--case <id>', 'PASS-PARTIAL', 'cases=', 'known=',
-      'npm run verify:memos -- --case memos-sign-in-create-memo',
-      'npm run verify:memos -- --published <version> --case memos-sign-in-create-memo',
-      'interim', 'not a complete pre-release verification', 'do not merge the release PR', 'Do not run `--heal-check`']) {
+    for (const text of ['--case <id>', 'PASS-PARTIAL', 'cases=', 'known=', 'do not merge the release PR']) {
       expect(contributing, text).toContain(text);
+    }
+    for (const text of ['generated in #624', 'interim', 'not a complete pre-release verification', 'Do not run `--heal-check`',
+      'npm run verify:memos -- --case memos-sign-in-create-memo',
+      'npm run verify:memos -- --published <version> --case memos-sign-in-create-memo']) {
+      expect(contributing, text).not.toContain(text);
     }
     expect(readFileSync(new URL('AGENTS.md', root), 'utf8')).toContain('--case');
   });
@@ -261,8 +283,8 @@ describe('memos verification wiring', () => {
     expect(existsSync(file), file.pathname).toBe(true);
   });
 
-  for (const { id } of expectedCases) {
-    it.skipIf(skipCase(id))(`TEST-544-4 commits plan and grounding for ${id}`, () => {
+  for (const id of expectedReplayIds) {
+    it(`TEST-544-4 commits plan and grounding for ${id}`, () => {
       for (const suffix of ['.ambercast.plan.json', '.ambercast.grounding.json']) {
         const file = new URL(`tests/ambercast/${id}${suffix}`, fixture);
         expect.soft(existsSync(file), file.pathname).toBe(true);
@@ -298,7 +320,7 @@ describe('memos verification wiring', () => {
       'Type "ambercast tagged memo #ambercasttag" into the memo editor and click "Save".',
       'Click the tag "ambercasttag" in the tag list. Assert that the text "ambercast tagged memo" is displayed.'],
     ['memos-settings-dialog', '# Open a settings dialog',
-      'Open the user menu in the sidebar and go to the settings page.',
+      'Open the "<user menu>" menu in the sidebar and go to the settings page.',
       'Open the "<open>" dialog and assert that the "<heading>" heading is displayed. Then close the dialog with "<Cancel>".'],
     ['memos-ja-locale', '# Use Memos in Japanese',
       'Open the sign-in page. Assert that the "サインイン" button is displayed. Enter the username "verifier" and the saved password, then click "サインイン". Assert that the "Save" button is displayed.'],
@@ -339,13 +361,13 @@ describe('memos verification wiring', () => {
     expect(config.heal.maxStepRepairs).toBe(2);
   });
 
-  for (const { id, target } of expectedCases) {
-    it.skipIf(skipCase(id))(`TEST-544-5 uses only target ${target} in the plan for ${id}`, () => {
+  for (const { id, target } of expectedCases.filter(c => expectedReplayIds.includes(c.id))) {
+    it(`TEST-544-5 uses only target ${target} in the plan for ${id}`, () => {
       expect([...new Set(fixturePlan(id).steps.map(step => step.target))]).toEqual([target]);
     });
   }
 
-  it.skipIf(!pairPresent('memos-settings-dialog'))('TEST-544-5 limits settings-dialog inputs to the username and allowed password', () => {
+  it('TEST-544-5 limits settings-dialog inputs to the username and allowed password', () => {
     const config = JSON.parse(fixtureText('ambercast.config.json'));
     expect(config.secrets.allow).toHaveLength(1);
     const inputs = fixturePlan('memos-settings-dialog').steps
@@ -358,7 +380,7 @@ describe('memos verification wiring', () => {
       .toBe(`{{secrets.${config.secrets.allow[0]}}}`);
   });
 
-  it.skipIf(!pairPresent('memos-settings-dialog'))('TEST-544-5 identifies exactly one unquoted settings-entry click by HEAL_STEP_ID', async () => {
+  it('TEST-544-5 identifies exactly one unquoted settings-entry click by HEAL_STEP_ID', async () => {
     const { HEAL_STEP_ID } = await harnessExports();
     expect(HEAL_STEP_ID).toBeTypeOf('string');
     expect(HEAL_STEP_ID).not.toBe('');

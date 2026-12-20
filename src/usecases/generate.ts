@@ -265,10 +265,10 @@ function rejectTextEqualsSelfQuote(text: string, quoteText: string, stepId: stri
  * @remarks
  * Instruction validation runs for every AI step, while element-bearing actions,
  * assertions, and captures receive locally attributed intent. A text-equals
- * target and expected value require distinct prompt quotes (SPEC-G4).
- * Element intent and self-quote issues are collected across all non-AI steps:
- * SPEC-G4 requires that other defects continue to be collected, and SPEC-I3
- * orders them by step index and then path. Issues returned by `attributeElementIntent` receive
+ * assertion requires two distinct prompt quotes so the target and expected
+ * value each have their own evidence. All other defects across non-AI steps
+ * are still collected. Issues are ordered by step index, then path.
+ * Issues returned by `attributeElementIntent` receive
  * an `['intent', ...]` path prefix before joining `issues`; their origin, rather
  * than their code, decides this because `anchor-invalid` can also come from
  * coverage validation. Self-quote issues from `rejectTextEqualsSelfQuote` keep
@@ -765,8 +765,8 @@ function responseIssues(error: AiResponseInvalidError): readonly GenerateRespons
 /**
  * Decides whether a classified generation failure merits another attempt.
  *
- * The policy allows invalid responses, unattributable secret grants, and
- * literal-secret rejections. Because every literal-secret detector raises the
+ * Only invalid responses and literal-secret rejections are eligible.
+ * Because every literal-secret detector raises the
  * same error, its retry decision applies uniformly rather than only to the
  * embedded-reference case. Retry eligibility uses the report-safe issue codes
  * independently of any rejected range available for provider feedback. An invalid
@@ -801,11 +801,9 @@ function reportCodeFor(error: AmbercastError): ReportErrorCode | undefined {
 /**
  * Adds retry history while preserving a terminal error's concrete class.
  *
- * Explicit `instanceof` dispatch over the four report-eligible classes, rather
- * than constructor reflection, keeps the supported reconstruction and
- * preservation of all existing details and `cause` auditable; an ineligible
- * error passes through untouched if a future caller reaches this boundary
- * unexpectedly.
+ * Explicit `instanceof` dispatch over the three supported classes makes
+ * reconstruction and preservation of existing details and `cause` auditable.
+ * Every other error passes through unchanged.
  *
  * For an invalid response, `reportError()` forwards attempt history only
  * when `details.issues` is present. {@link responseIssues} supplies that array

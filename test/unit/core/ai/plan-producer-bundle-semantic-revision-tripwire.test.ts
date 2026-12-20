@@ -8,7 +8,7 @@ const INSTRUCTION_COVERAGE_POLICY_FILE = fileURLToPath(new URL('../../../../src/
 const GENERATOR_SECRET_POLICY_FILE = fileURLToPath(new URL('../../../../src/usecases/generator-secret-policy.ts', import.meta.url));
 
 // Producer-bundle revisions can advance independently of this policy file's bytes because instruction-coverage semantics also reside in prompt-layer inputs such as the generator template.
-// #756 adds retry diagnostics without changing which responses are accepted, so the source pin moves and revision 3 stays.
+// The source pin follows every byte change in the policy file. The revision advances only when the set of accepted responses changes. Retry diagnostics (#756) leave that set intact.
 const INSTRUCTION_COVERAGE_POLICY_PIN = { revision: 3, sourceSha256: '3dc89c113c3c18feae43f5ffffb696115b3df3ea38e52450867e9cc4d9f5eee1' } as const;
 // The source hash covers offset-ordered candidate-list resolution and diagnostic step-identity plumbing; the semantic revision reflects the policy's changed behavior.
 const GENERATOR_SECRET_POLICY_PIN = { revision: 5, sourceSha256: '0178e95b566bef157d5f04ae0349af27412d6d66658a38137c1f51657d845840' } as const;

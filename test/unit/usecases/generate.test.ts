@@ -3632,6 +3632,14 @@ describe('#756 generate retry diagnostics', () => {
     return { ...scenario, file, outcome, report, history, execute };
   }
 
+  it('reports the exact excerpt for a one-column intent drift on retry', async () => {
+    const result = await run([[click(drift)], [click(QUOTED_INTENT)]], QUOTED_PROMPT, {}, 2);
+    expect(result.outcome.results[0]?.status).toBe('generated');
+    expect(result.history(2)).toStrictEqual([record(1, {
+      ...intentIssue, rejectedRange: { ...range(8, 25), actualText: 'Password" button.' },
+    })]);
+  });
+
   it('explains one-column intent drift and writes clean artifacts after correction', async () => {
     const marker = 'RetryOnlyMarker';
     const prompt = QUOTED_PROMPT.replace('.\n', ` ${marker}.\n`);
@@ -3754,11 +3762,19 @@ describe('#756 generate retry diagnostics', () => {
     const sink = createStderrProgressSink({
       command: 'generate', stderr, projectRoot: TEST_DIR, isCI: true, clock: createScenario().deps.clock,
     });
-    const result = await run([[click({ ...passwordIntent, ...range(1, marker.length + 1) })]], `# Sign in\n\n${marker}\n`, { events: sink });
+    const steps = [click({ ...passwordIntent, ...range(1, marker.length + 1) })];
+    const result = await run([steps], `# Sign in\n\n${marker}\n`, { events: sink });
     sink.close();
     const envelope = finalizeReportEnvelope(result.report.envelope, TEST_DIR);
     assertDiagnosable(envelope);
-    expect(result.outcome.results[0]?.error?.details?.issues).toStrictEqual([intentIssue]);
+    expect(result.outcome.results[0]?.error?.details).toStrictEqual({
+      raw: JSON.stringify({ steps, ambiguities: [] }),
+      issues: [intentIssue],
+      attempts: [
+        { attempt: 1, code: 'AI_RESPONSE_INVALID' },
+        { attempt: 2, code: 'AI_RESPONSE_INVALID' },
+      ],
+    });
     const error = envelope.errors?.find(({ code }) => code === 'AI_RESPONSE_INVALID');
     expect(error?.code === 'AI_RESPONSE_INVALID' ? error.details?.issues : undefined).toStrictEqual([intentIssue]);
     expect(writes).toStrictEqual(['generate login.test.md: ai call 1/2\n', 'generate login.test.md: ai call 2/2\n']);

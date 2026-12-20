@@ -33,6 +33,8 @@ See [Resolve missing grounding](#resolve) for `--resolve` and `--ai`, [Grounding
 | grounding miss, `--resolve` omitted | none | fails closed as `grounding-unresolved` (exit 4) |
 | grounding miss, `--resolve` passed | resolver; `--ai` overrides | live AI resolution and possible write-back |
 
+A stored element entry counts as a miss only if it still does not match at the step deadline. [Waiting for a page to change](/ambercast/explanation/replay-and-grounding/#stored-entry-wait) describes the wait and its limits.
+
 The runtime rejects `--stale=regenerate` before configuration or file I/O. During setup, the runtime composes the browser, environment-backed secrets, configuration, and the provider resolver that `--resolve` can use. Secret values resolve only from `AMBERCAST_SECRET_<NAME>` at a permitted browser sink; `run` never requests generation consent.
 
 ## AI calls {#ai-calls}
@@ -55,4 +57,31 @@ Only `run` attempts report persistence (`reportPersistence`) at `<runsDir>/<runI
 
 Run result statuses are `passed`, `failed`, `error`, `listed`, and `skipped`; process-code values and their priority are owned by [Exit codes](/ambercast/reference/exit-codes/#aggregation-priority).
 
+When a case is `passed` and `replayReadiness.status` is `not-ready`, human output prints one line below the result:
+
+```text
+  replay: not ready (run "ambercast run --resolve --update-cache <file>")
+```
+
+If write-back permission prevented saving changes, it prints this line instead:
+
+```text
+  replay: not ready (the grounding was not saved; rerun with --update-cache)
+```
+
+`<file>` is the prompt path. Cases with `failed` or `error` status do not print this line. In JSON, failed cases that obtained a plan also carry the optional `replayReadiness`. Readiness does not change exit codes. [Reports](/ambercast/reference/reports/#run-results) defines the values and assessment limits.
+
 Links: [Configuration](/ambercast/reference/configuration/#grounding), [Reports](/ambercast/reference/reports/#run-results), [File layout](/ambercast/reference/file-layout/#run-artifacts), [Exit codes](/ambercast/reference/exit-codes/#aggregation-priority).
+
+## Text that changes between runs {#changing-neighbor-text}
+
+With stored components and unchanged target and structure, neighboring text changing between runs stops zero-AI replay once.
+Rerun `ambercast run --resolve`; once ambercast writes the result back, changes to the neighboring text that differed when ambercast re-resolved the element no longer stop it.
+This covers only that cause: a stop from another cause can still happen.
+This applies to targets with or without an accessible name.
+
+Groundings written before v5 lack components, so expect one extra stop: the first resolve rebuilds a strict entry with components; the next resolve adds ignored slots.
+
+Structure changes, including neighboring elements appearing or disappearing, remain mismatches and are never relaxed. Replays without permission to resolve never add ignored slots. Immediately before acting, ambercast still compares the complete fingerprint from this run, including ignored names.
+
+Check that the page shows the expected record before resolving a text change. The [report](/ambercast/reference/reports/#neighbor-name-warnings) identifies newly ignored slots and whether ambercast saved them.

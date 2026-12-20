@@ -74,7 +74,7 @@ description: ambercast 全站术语的规范性定义，以及翻译时必须保
 | `.runs` | `.runs` 是默认 `runsDir` 的末尾路径段，并非独立解析的根目录。 | 配置 / [文件布局](/ambercast/zh-cn/reference/file-layout/#run-artifacts) | 伴生产物 |
 | `.test.md` | `.test.md` 是已发现 Prompt 路径获取布局映射所需的确切后缀。 | 布局解析器；[提示词文件格式](/ambercast/zh-cn/reference/prompt-format/#file-identity) | 任意 Markdown |
 | `0.1.0` | `0.1.0` 指代版本库更新日志中 2026-09-03 的发布版本。 | [变更日志](/ambercast/zh-cn/reference/changelog/#release-010) | 产物 Schema 版本 |
-| `0.10.0` | `0.10.0` 是本参考文档集所记录的当前软件包版本。 | package / [兼容性](/ambercast/zh-cn/reference/compatibility/#compatibility-table) | 报告 `3.11` |
+| `0.11.0` | `0.11.0` 是本参考文档集所记录的当前软件包版本。 | package / [兼容性](/ambercast/zh-cn/reference/compatibility/#compatibility-table) | 报告 `3.13` |
 | `2 > 3 > 4 > 1 > 5 > 0` | `2 > 3 > 4 > 1 > 5 > 0` 是进程退出码从强到弱的固定优先级顺序。 | 退出码选择器；[退出码](/ambercast/zh-cn/reference/exit-codes/#aggregation-priority) | 数值大小顺序 |
 | `@ambercast-secret` | `@ambercast-secret` 是被拒绝的旧式 Prompt 语法，必须在重新生成执行计划 v3 产物前移除。 | Prompt 解析器；[迁移机密授权](/ambercast/zh-cn/how-to/upgrade/#migrate-secret-grants) | 机密引用 |
 | `AMBERCAST_AI_PROVIDER` | `AMBERCAST_AI_PROVIDER` 提供环境变量级别的 Provider 覆盖。 | 配置环境变量；[环境变量](/ambercast/zh-cn/reference/environment-variables/#configuration) | CLI `--ai` |
@@ -142,3 +142,15 @@ description: ambercast 全站术语的规范性定义，以及翻译时必须保
 - [JSON Schema 规范](/ambercast/zh-cn/reference/json-schemas/)
 - [环境变量](/ambercast/zh-cn/reference/environment-variables/)
 - [MCP 工具](/ambercast/zh-cn/reference/mcp-tools/)
+
+## 成分 {#components}
+
+`components` 将指纹分为结构哈希，以及父元素和紧邻兄弟元素的名称哈希。结构包括目标角色和名称、邻近角色及兄弟元素是否存在。
+
+## 忽略名称和槽位 {#ignored-names}
+
+`ignoredNames` 列出跨次回放时不比较名称的槽位：`parent`、`siblingBefore` 和 `siblingAfter`。它不会排除目标名称，也不会跳过操作前的完整指纹比较。
+
+## 差异类型 {#difference-kind}
+
+`difference` 对含成分的指纹不匹配分类。`neighbor-names` 表示只有未忽略的邻近名称哈希不同；`structure` 表示结构哈希不同。没有成分时，ambercast 省略此分类。

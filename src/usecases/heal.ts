@@ -14,7 +14,7 @@ import { normalizeTestMd, type NormalizedTestMd } from '#core/ir/normalize.js';
 import { toCanonicalArtifactText } from '#core/ir/canonical-json.js';
 import { dropNavigateConfirms } from '#core/ir/confirms-validation.js';
 import { groundingRecoveryModeForStep } from '#core/ir/grounding-recovery-mode.js';
-import { GROUNDING_SCHEMA_VERSION, GeneratedPlanResponse, GroundingDocument, PlanDocument, type JsonValueT, type SecretName, type StepId } from '#core/ir/schema.js';
+import { GROUNDING_SCHEMA_VERSION, GeneratedPlanResponse, readGroundingDocument, type ReadGroundingDocument, PlanDocument, type JsonValueT, type SecretName, type StepId } from '#core/ir/schema.js';
 import { deriveRequiredCapabilities, UI_CAPABILITIES } from '#core/ir/capabilities.js';
 import { ExecutorUnsupportedError } from '#core/errors/executor-unsupported-error.js';
 import type { LayoutResolver } from '#core/layout/resolve.js';
@@ -371,6 +371,10 @@ export interface HealOverlayStorage {
  * factory below remains an implementation detail for the same reason.
  */
 interface ValidatedHealPreflight {
+  // Retain the original plan's preflight targetNames as this case's target
+  // boundary (S0). Carry it independently of the evolving plan so Stage 3
+  // cannot derive a different boundary from an earlier repair's progress.
+  readonly targetNames: readonly string[];
   readonly normalized: NormalizedTestMd;
   readonly digest: string;
   readonly plan: TrustedPlan;
@@ -559,12 +563,18 @@ type CaseProcessingResult =
  * `resolve` separates baseline measurement from repair measurement. Baselines
  * expose existing artifacts without new grounding, while repair replays permit
  * resolution and update the private overlay for later-stage measurement.
+ * The label-drift hint follows `resolve`: baseline measurement must observe
+ * existing artifacts without a hint, while every repair replay is where a
+ * renamed visible label may need to be recognized by intent.
  */
 function replayOptions(file: string, options: HealOptions, resolve: boolean) {
   return {
     files: [file],
     ...(options.target === undefined ? {} : { target: options.target }),
     resolve,
+    labelDriftHint: resolve,
+    // Advisory reads must not consume heal's real-clock AI budget.
+    skipAssertObservation: true,
     updateCache: resolve,
     allowEmpty: true,
     list: false,
@@ -690,6 +700,8 @@ async function preflightCase(
     throw new IntegrityViolationError('The generated plan does not match the required schema.', { planPath: planFile, issues: parsedPlan.error.issues });
   }
   const targetNames = Object.keys(parsedPlan.data.targets).sort();
+  // Carry this preflight set on ValidatedHealPreflight for full regeneration;
+  // the validated original artifact, rather than a later best plan, owns S0.
   const definitions = projectPlanTargets(targetNames, deps.config.targets);
   const missingTarget = targetNames.find((name) => !Object.hasOwn(definitions, name));
   if (missingTarget !== undefined) {
@@ -712,7 +724,9 @@ async function preflightCase(
 
   let inspection;
   let validResult: ValidatedHealPreflight | undefined;
-  let groundingForPreflight: GroundingDocument | undefined;
+  // Canonical checks preserve the declared version so entry deletion can retain
+  // it, while an unadopted overlay restores the original artifact bytes.
+  let groundingForPreflight: ReadGroundingDocument | undefined;
   try {
     if (!(await deps.storage.exists(groundingFile))) {
       inspection = { kind: 'missing' } as const;
@@ -720,8 +734,9 @@ async function preflightCase(
       const groundingSnapshot = await deps.storage.readTextSnapshot(groundingFile);
       inspection = inspectGroundingArtifactText(groundingSnapshot.text, plan);
       if (inspection.kind === 'valid') {
-        groundingForPreflight = GroundingDocument.parse(JSON.parse(groundingSnapshot.text));
+        groundingForPreflight = readGroundingDocument(JSON.parse(groundingSnapshot.text));
         validResult = {
+          targetNames,
           normalized,
           digest,
           plan,
@@ -742,7 +757,7 @@ async function preflightCase(
   }
   if (validResult) {
     // Executor errors must stay outside the grounding inspection error boundary.
-    const requiredCapabilities = deriveRequiredCapabilities(plan, groundingForPreflight!, { resolve: true });
+    const requiredCapabilities = deriveRequiredCapabilities(plan, { ...groundingForPreflight!, schemaVersion: GROUNDING_SCHEMA_VERSION }, { resolve: true });
     for (const name of targetNames) {
       const executor = deps.uiExecutor(deps.config.targets[name]!.executor);
       const targetSurface = definitions[name]!.surface;
@@ -788,9 +803,13 @@ type GroundingRepairOutcome =
  * Every required step must have a passing result in the NEW measurement's
  * replay, never the baseline replay. Re-read `groundingFile` through
  * `overlay.storage` after `measureReplay` returns and require every named entry
- * to be present. SPEC-R5 writes entries only for bindings that reached
- * `confirmed` at case end (`acted` bindings are discarded), and the caller
- * deleted these entries before replay, so presence proves new confirmation.
+ * to be present. The caller deleted these entries before replay, so presence
+ * establishes that this replay saved them. Either valid confirms steps or
+ * successful case completion can promote a binding. Presence alone proves
+ * neither a valid confirming basis nor completion of the whole case: an
+ * earlier confirms promotion can survive a later failure, and completion
+ * can save a binding even when an element-visible confirmer has multiple
+ * matches. Adoption retains the passing-step and entry-presence checks above.
  */
 async function verifyGroundingRepairAdoption(
   overlay: HealOverlayStorage,
@@ -800,7 +819,7 @@ async function verifyGroundingRepairAdoption(
   requiredConfirmedEntryIds: readonly StepId[],
 ): Promise<boolean> {
   if (!requiredPassingStepIds.every((id) => measurement.replay.result.steps.some((step) => step.id === id && step.status === 'passed'))) return false;
-  const grounding = JSON.parse(await readStorageText(overlay.storage, groundingFile, 'The grounding artifact could not be read.')) as GroundingDocument;
+  const grounding = readGroundingDocument(JSON.parse(await readStorageText(overlay.storage, groundingFile, 'The grounding artifact could not be read.')));
   return requiredConfirmedEntryIds.every((id) => Object.hasOwn(grounding.entries, id));
 }
 
@@ -848,7 +867,7 @@ async function tryGroundingRepair(
   const mode = groundingRecoveryModeForStep(failingStep);
   if (mode === 'none') return { measurement: baseline, outcome: { kind: 'not-eligible', reason: 'mode-none' } };
 
-  const grounding = JSON.parse(await readStorageText(overlay.storage, groundingFile, 'The grounding artifact could not be read.')) as GroundingDocument;
+  const grounding = readGroundingDocument(JSON.parse(await readStorageText(overlay.storage, groundingFile, 'The grounding artifact could not be read.')));
   const entry = grounding.entries[failingStep.id];
 
   if (mode === 'ai-retrace') {
@@ -879,6 +898,14 @@ async function tryGroundingRepair(
   if (mode === 'element-reground' || mode === 'confirms-reground') {
     await writeStorageText(overlay.storage, groundingFile, toCanonicalArtifactText(grounding as JsonValueT), 'The grounding artifact could not be written.');
   }
+  // Ordinary run rules govern exclusions throughout this replay. Deleted
+  // repair targets have no stored evidence and therefore rebuild strict
+  // entries, while retained steps may grow exclusions when their ordinary
+  // re-resolution conditions hold. Rejected attempts restore exact
+  // grounding text, including its version and exclusions, from the overlay.
+  // The initial AI-enabled replay uses the same rules. Replaced steps in
+  // tail repair, full regeneration, and generate start strict, without
+  // exclusions; discarded evidence is not recovered to infer them.
   const measurement = await measureReplay(deps, options, file, overlay, plan, true, nextAttemptOrdinal());
   if (measurement.interrupted || measurement.firstFailureIndex <= baseline.firstFailureIndex) {
     overlay.restore(snapshot);
@@ -1078,9 +1105,9 @@ async function trySingleStepRepair(
     return propagate(error);
   }
 
-  let previousGrounding: GroundingDocument;
+  let previousGrounding: ReadGroundingDocument;
   try {
-    previousGrounding = JSON.parse(await readStorageText(overlay.storage, groundingFile, 'The grounding artifact could not be read.')) as GroundingDocument;
+    previousGrounding = readGroundingDocument(JSON.parse(await readStorageText(overlay.storage, groundingFile, 'The grounding artifact could not be read.')));
     const entries = Object.fromEntries(Object.entries(previousGrounding.entries).filter(([id]) => id !== step.id));
     await writeStorageText(overlay.storage, planFile, toCanonicalArtifactText(candidate as JsonValueT), 'The repaired plan could not be written.');
     await writeStorageText(overlay.storage, groundingFile, toCanonicalArtifactText({
@@ -1148,6 +1175,9 @@ export type FullPlanRepairResult =
  * pair before replay so the nested run observes the candidate artifact
  * (SPEC-C3-2).
  */
+// Accept the original preflight target set separately from the repairable plan;
+// full regeneration may reduce that set, but cannot gain authority to replay
+// another configured target, including during dry-run candidate evaluation.
 async function tryFullPlanRepair(
   deps: HealDeps,
   resolveAiExecutor: ResolveCaseAiExecutor,
@@ -1159,6 +1189,7 @@ async function tryFullPlanRepair(
   normalized: NormalizedTestMd,
   digest: string,
   plan: TrustedPlan,
+  targetNames: readonly string[],
   measurement: ReplayMeasurement & { readonly interrupted: false },
   nextAttemptOrdinal: () => number,
 ): Promise<FullPlanRepairResult> {
@@ -1186,7 +1217,11 @@ async function tryFullPlanRepair(
       allowEmpty: options.allowEmpty ?? false,
       dryRun: false,
       consentMode: 'forbid',
+      // Pass the preflight S0 received from healCase as allowedTargets so
+      // generate rejects out-of-set candidates before overlay writes or replay.
+      // Keep explicit-target forwarding independent of this mandatory boundary.
       ...(options.target === undefined ? {} : { target: options.target }),
+      allowedTargets: targetNames,
     });
     const item = generated.results[0];
     if (generated.interrupted || item === undefined) {
@@ -1195,9 +1230,14 @@ async function tryFullPlanRepair(
     }
     if (item.status !== 'candidate') {
       // A single-target response reporting target ambiguity is an invalid AI
-      // response rather than an unresolved prompt. With Stage 3's single
-      // attempt, its classified error becomes stage3Error and the trace's
-      // AI_RESPONSE_INVALID code, selecting heal exit 3 without a retry here.
+      // response rather than an unresolved prompt. A candidate using a target
+      // outside S0 is likewise AI_RESPONSE_INVALID through generate's existing
+      // outside-the-context check, after schema and ambiguity classification.
+      // Neither invalid candidate reaches overlay staging or replay; the caller
+      // restores the best pre-Stage-3 state, retaining any earlier improvement.
+      // With Stage 3's single attempt, its classified error becomes stage3Error and the trace's
+      // AI_RESPONSE_INVALID code without a retry here. That code contributes
+      // exit-code candidate 3; the final status follows the existing aggregation priority.
       if (item.error instanceof IntegrityViolationError) throw item.error;
       overlay.restore(snapshot);
       return { kind: 'failed', stage3Error: item.error };
@@ -1279,6 +1319,10 @@ function caseOutcome(
     id: file,
     file,
     planFile,
+    // Replay binding ignoredNames survives this projection on every step
+    // that carries them, including stored hits and newly decided exclusions.
+    // Run's neighbor-name notices are not copied: heal exposes the binding
+    // evidence without claiming which exclusions this repair newly persisted.
     steps: measurement.replay.result.steps,
     sessions: measurement.replay.result.sessions,
     explanation: measurement.replay.result.explanation,
@@ -1505,8 +1549,11 @@ async function healCase(deps: HealDeps, options: HealOptions, file: string): Pro
       const bestPlan = plan;
       const bestMeasurement = measurement;
       const bestSnapshot = overlay.snapshot();
+      // Forward S0 from preflight through tryFullPlanRepair to generate, never
+      // recomputing it from bestPlan or the current measurement. Earlier progress
+      // may change the retained artifacts, but not the permitted replay targets.
       const fullPhase = await budget.runPhase('stage3', (phaseDeps) => tryFullPlanRepair(
-        { ...caseDeps, resolveAiExecutor: phaseDeps.resolveAiExecutor, events: phaseDeps.events }, phaseDeps.resolveAiExecutor, options, file, planFile, groundingFile, overlay, preflight.normalized, preflight.digest, plan, measurement, nextAttemptOrdinal,
+        { ...caseDeps, resolveAiExecutor: phaseDeps.resolveAiExecutor, events: phaseDeps.events }, phaseDeps.resolveAiExecutor, options, file, planFile, groundingFile, overlay, preflight.normalized, preflight.digest, plan, preflight.targetNames, measurement, nextAttemptOrdinal,
       ));
       switch (fullPhase.status) {
         case 'denied': {

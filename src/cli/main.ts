@@ -226,6 +226,25 @@ function projectCauseName(cause: unknown): string {
 }
 
 /**
+ * Renders one neighbor-name notice as a terminal warning line.
+ *
+ * @param warning - Slot identities and the actual grounding write outcome.
+ * @param color - Whether to apply the existing warning color convention.
+ * @returns One warning line without a trailing newline.
+ * @remarks The step identifier uses the terminal control-character escape
+ * boundary; no screen text is needed to explain the changed matching rule.
+ */
+export function renderNeighborNameIgnoredWarning(
+  warning: { readonly stepId: string; readonly names: readonly ('parent' | 'siblingBefore' | 'siblingAfter')[]; readonly saved: boolean },
+  color: boolean,
+): string {
+  const labels = { parent: 'its container', siblingBefore: 'the element before it', siblingAfter: 'the element after it' };
+  const slots = warning.names.map((name) => labels[name]).join(', ');
+  const unsaved = warning.saved ? '' : '; this was not saved, so the next replay stops here again';
+  return `  ${colorize('warning', '33', color)}: ${escapeControlChars(warning.stepId)}: the text next to this element differed from the stored grounding (${slots}); it is no longer compared for this step${unsaved}`;
+}
+
+/**
  * Renders a report-shaped value as compact terminal lines.
  *
  * @param envelope - The runtime report or an unexpected non-report value.
@@ -285,16 +304,39 @@ export function renderHumanReport(
     const row = `${colorize(status, statusColor, color)} ${escapeControlChars(String(item.file ?? item.id ?? ''))}${reason}`.trimEnd();
     // Provider text is untrusted, so the terminal projection escapes it while
     // only the original report retains raw text for JSON and MCP consumers.
-    // Other warning kinds stay off screen to preserve their presentation contract.
     const resultLines = [row];
+    // Neighbor-name notices render in this same traversal, preserving
+    // report warning order. Binding ignoredNames remains structured evidence
+    // and is not printed separately in human output.
     if (Array.isArray(item.warnings)) {
       for (const value of item.warnings as readonly unknown[]) {
         if (value === null || typeof value !== 'object') continue;
-        const warning = value as { readonly kind?: unknown; readonly message?: unknown };
+        const warning = value as { readonly kind?: unknown; readonly message?: unknown; readonly stepId?: unknown };
+        if (warning.kind === 'assert-held-before-actions' && typeof warning.stepId === 'string') {
+          resultLines.push(`  ${colorize('warning', '33', color)}: ${escapeControlChars(warning.stepId)}: this assertion already held before the preceding actions ran, so it may not verify their effect`);
+        }
         if (warning.kind === 'generator-assumption' && typeof warning.message === 'string') {
           resultLines.push(`  ${colorize('warning', '33', color)}: ${escapeControlChars(warning.message)}`);
         }
+        if (warning.kind === 'neighbor-name-ignored' && typeof warning.stepId === 'string') {
+          const notice = value as Parameters<typeof renderNeighborNameIgnoredWarning>[0];
+          if (Array.isArray(notice.names) && notice.names.length > 0
+            && notice.names.every(name => name === 'parent' || name === 'siblingBefore' || name === 'siblingAfter')
+            && typeof notice.saved === 'boolean') resultLines.push(renderNeighborNameIgnoredWarning(notice, color));
+        }
       }
+    }
+    const readiness = item.replayReadiness as {
+      status?: string; reason?: string; unsavedReason?: string; steps?: readonly { id: string }[];
+    } | undefined;
+    const file = escapeControlChars(String(item.file ?? item.id ?? ''));
+    if (report.command === 'run' && status === 'passed' && readiness?.status === 'not-ready') {
+      resultLines.push(readiness.unsavedReason
+        ? '  replay: not ready (the grounding was not saved; rerun with --update-cache)'
+        : `  replay: not ready (run "ambercast run --resolve --update-cache ${file}")`);
+    } else if (report.command === 'check' && status === 'fresh' && readiness?.reason === 'steps-unresolved') {
+      const steps = readiness.steps!;
+      resultLines.push(`  replay: not ready (${steps.length} ${steps.length === 1 ? 'step' : 'steps'} without usable grounding: ${steps.map(step => escapeControlChars(step.id)).join(', ')}; run "ambercast run --resolve --update-cache ${file}")`);
     }
     return item.stage3Rejection?.reason === 'secret-set-changed'
       ? [...resultLines, `  hint: 秘匿値の構成が変わった。ambercast generate --force ${escapeControlChars(String(item.file ?? item.id ?? ''))} で再生成し同意を取り直す`]

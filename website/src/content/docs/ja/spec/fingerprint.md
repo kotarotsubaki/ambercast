@@ -23,6 +23,31 @@ description: "この章は、グラウンディングが要素ステップごと
 
 子孫と、隣接しない兄弟は、プリイメージに含めてはならない（MUST NOT）（`src/core/ir/fingerprint.ts:46-50`）。
 
+## 成分 {#components}
+
+省略可能な `components` レコードは `a11y-components-v1` を用い、完全な指紋と同じ正規化済みの記述子から作る。各ハッシュは、[正準 JSON](/ambercast/ja/spec/canonical-json/#digest-form)の正準 UTF-8 JSON の SHA-256 を小文字の16進数で表す（`src/core/ir/fingerprint.ts:74-94`）。
+
+| 項目 | 正準 JSON のプリイメージ |
+| --- | --- |
+| `structure` | `{ role, name, parentRole, siblingBeforeRole, siblingAfterRole }` |
+| `parentName` | `{ slot: "parent", name }` |
+| `siblingBeforeName` | `{ slot: "siblingBefore", name }` |
+| `siblingAfterName` | `{ slot: "siblingAfter", name }` |
+
+`structure` の `name` は対象の正規化済みの名前である。`role`、`parentRole`、`siblingBeforeRole`、`siblingAfterRole` はロールを厳密に保持する。兄弟が存在しなければそのロールは `null` になる。
+
+各スロットのプリイメージの `name` は、その隣接要素の正規化済みの名前である。兄弟が存在しなければプリイメージを作らず、名前のハッシュを `null` とする。
+
+最上位の対象の `parentName` は、合成ルートの空の名前をハッシュするため、値は変わらない。
+
+生成時は、記述子のすべてのロールと名前を秘匿値の汚染について検査してから、指紋と成分を作る。汚染があれば両方とも作らない。対にならないサロゲートがある場合も両方とも作らない。
+
+照合と操作直前の再確認は既存の検査を維持し、秘匿値の汚染による拒否を追加しない（`src/core/ir/fingerprint.ts:343-448`）。
+
+`ignoredNames` がなければ完全な指紋を比べる。ある場合は `structure` と除外しないスロットの名前のハッシュを比べる。3つすべてを除外した場合は `structure` だけを比べる。
+
+操作直前は、同じ実行で対象を特定したときの完全な指紋を比べる。除外した表示でも、特定後に変われば操作しない。
+
 ## ダイジェスト {#digest}
 
 実装は、記述子を[正準 JSON](/ambercast/ja/spec/canonical-json/#digest-form)で直列化し、その SHA-256 を計算しなければならない（MUST）（`src/core/ir/fingerprint.ts:6`、`src/core/ir/digest.ts:35`）。
@@ -35,7 +60,17 @@ v2 以外のタグは、厳格なグラウンディングのスキーマ検証�
 
 ## マッチング {#matching}
 
-フィンガープリントの不一致は、古い要素を安全に再生できる証拠とせず、ミスとして扱わなければならない（MUST）。これは、実装済みのバージョン判定と、不一致時の無効化に従う（`src/core/ir/schema.ts:320`、`src/core/ir/fingerprint.ts:436`）。
+指紋の不一致はミスとして扱う。ただし、保存済みの `ignoredNames` が許す成分の比較で一致した場合は例外である。名前が空の対象も、ロールと正規化した名前で一意に特定する必要がある。
+
+保存済みの成分がある場合、`structure` が違えば違いの種類は `structure` になる。構造が同じで、除外していない名前のハッシュが違えば `neighbor-names` になる。変わったスロットは `parent`、`siblingBefore`、`siblingAfter` の固定順で示す。
+
+成分がなければ違いの種類を省く。厳密なエントリの指紋が異なるのに成分がすべて同じ場合も、種類とスロットを省く。この不整合な記録はミスのままとし、成分の修正も照合の緩和も行わない。
+
+resolve が許可され、意図の一致する保存済みエントリが指紋の不一致になった場合だけ、除外するスロットを追加できる。取り直したロールと正規化した名前、および構造が保存済みと同じである必要がある。取り直し時点の名前のハッシュで差を判定し、既存の一覧に重複なく加える。
+
+差がなければ既存の一覧を保つ。条件を満たさない取り直しは、除外のない厳密なエントリになる。resolve が許可されない再生も保存済みの除外を使うが、新たな除外は加えない。
+
+確定またはケースの完走後に、書き戻しの許可に従って保存する。一致したエントリは書き換えない。除外を減らすには、厳密なエントリを作り直す必要がある。
 
 `hit`、`fingerprint-mismatch`、`element-not-found`、`ambiguous-match`、`snapshot-invalid` は、それぞれ別の解決結果である。ツリーがないか形式が不正なら `element-not-found`、正規化後のロールと名前に一致するノードが複数あれば `ambiguous-match`、ハッシュが古いか異なれば `fingerprint-mismatch` になる（`src/core/ir/fingerprint.ts:348`、`src/core/ir/fingerprint.ts:436`）。対にならないサロゲートがあると、生成時にはフィンガープリントが作られず、解決時には `element-not-found` になる（`src/core/ir/fingerprint.ts:57-59`、`src/core/ir/fingerprint.ts:251-253`）。
 

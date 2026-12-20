@@ -93,6 +93,7 @@ const deps = {
           ? JSON.stringify({ targets: { 'memos-readonly': {} }, steps: [
             { id: 'username', kind: 'action', action: 'fill', target: c.target, value: 'verifier' },
             { id: 'password', kind: 'action', action: 'fill-secret', target: c.target, secretRef: '{{secrets.password}}' },
+            { id: 'go-settings', kind: 'action', action: 'click', target: c.target },
             { id: 'confirmed', kind: 'assert', check: 'text-visible', target: c.target, confirms: ['username', 'password'] },
           ] }) + '\n' : JSON.stringify({ generated: 'plan', steps: [] }) + '\n';
         write(join(opts.cwd, plan(c.id)), generatedPlan);

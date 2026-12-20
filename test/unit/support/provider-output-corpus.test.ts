@@ -23,6 +23,9 @@ import { loadCorpus } from '../../support/corpus.js';
 import { ProviderFixtureValue } from '../../support/provider-fixture.js';
 import { repeatFixture, replayThroughUseCase } from '../../support/provider-replay.js';
 import { assertDiagnosable } from '../../support/report-assertions.js';
+import { encodeCodexStrictValue } from '../../support/codex-strict-encoding.js';
+import { typedJsonSchema } from '#core/ai/typed-json-schema.js';
+import { GeneratedPlanResponseRequest } from '#core/ir/schema.js';
 
 const GENERATE_SEEDS = [
   'confirms-navigate-512',
@@ -252,7 +255,9 @@ describe('provider-output corpus replay', () => {
             expect(JSON.parse(payloadOutput() as string)).toStrictEqual(P512);
             break;
           default:
-            expect(JSON.parse(payloadOutput() as string)).toStrictEqual(withConfirms(confirmsBySeed[seed]!));
+            expect(JSON.parse(payloadOutput() as string)).toStrictEqual(value.provider === 'codex-cli'
+              ? encodeCodexStrictValue(typedJsonSchema(GeneratedPlanResponseRequest), withConfirms(confirmsBySeed[seed]!))
+              : withConfirms(confirmsBySeed[seed]!));
         }
         expect(row.value.run).toStrictEqual({ exitCode: 0 });
         expect(row.value.delayMs).toBe(0);

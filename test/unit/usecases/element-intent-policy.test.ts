@@ -46,6 +46,91 @@ function committed(): ElementIntent {
   };
 }
 
+describe('#756 element-intent retry diagnostics', () => {
+  it.each([
+    ['inner LF', 'Alpha\nBeta', 'L2', 1, 5, 'provider-only'],
+    ['whole emoji', '😀', 'L1', 1, 3, 'provider-only'],
+    ['Japanese column drift', '送信する', 'L1', 2, 4, '送信'],
+  ] as const)('reports the verbatim intent excerpt for %s', (_name, source, endAnchor, startColumn, endColumn, citation) => {
+    const range = { startAnchor: 'L1', startColumn, endAnchor, endColumn };
+    const result = attributeElementIntent(proposal({ ...range, citation, quote: undefined }), normalizeTestMd(source));
+    if (result.success) throw new Error('Expected a citation mismatch');
+    const [issue] = result.issues;
+    expect([issue?.code, issue?.path]).toStrictEqual(['intent-citation-mismatch', ['citation']]);
+    expect(issue?.rejectedRange).toStrictEqual({ ...range, actualText: startColumn === 2 ? '信す' : source });
+  });
+
+  it.each([
+    ['one-column quote drift', SOURCE, 3, 7, 'ログイン', 'グイン」', true],
+    ['whitespace-only quote', '「   」', 2, 5, 'provider-only', '   ', false],
+  ] as const)('reports the verbatim quote excerpt for %s', (_name, source, startColumn, endColumn, text, actualText, unpaired) => {
+    const range = { startAnchor: 'L1', startColumn, endAnchor: 'L1', endColumn };
+    const result = attributeElementIntent(proposal({
+      citation: source, endColumn: source.length + 1, quote: { ...range, text },
+    }), normalizeTestMd(source));
+    if (result.success) throw new Error('Expected quote issues');
+    const mismatch = result.issues.find(issue => issue.code === 'quote-text-mismatch');
+    expect([mismatch?.code, mismatch?.path]).toStrictEqual(['quote-text-mismatch', ['quote', 'text']]);
+    if (unpaired) {
+      const pairing = result.issues.find(issue => issue.code === 'quote-unpaired');
+      expect([pairing?.code, pairing?.path]).toStrictEqual(['quote-unpaired', ['quote']]);
+      expect(pairing).not.toHaveProperty('rejectedRange');
+    }
+    expect(mismatch?.rejectedRange).toStrictEqual({ ...range, actualText });
+  });
+
+  it.each([
+    ['ASCII', 4096, ''], ['ASCII', 4097, ''], ['emoji', 4096, '😀'], ['emoji', 4097, '😀'],
+  ] as const)('bounds intent and quote excerpts for %s at %i UTF-16 units', (_name, length, prefix) => {
+    // Keep provider text short so the extracted span alone determines the boundary.
+    const excerpt = prefix + 'x'.repeat(length - prefix.length);
+    const range = { startAnchor: 'L1', startColumn: 2, endAnchor: 'L1', endColumn: length + 2 };
+    const expected = length === 4096 ? { ...range, actualText: excerpt } : range;
+    const intent = proposal({ ...range, citation: 'provider-only', quote: undefined });
+    const source = `「${excerpt}」`;
+    const quote = proposal({
+      ...range, startColumn: 1, endColumn: length + 3, citation: 'provider-only',
+      quote: { ...range, text: 'provider-only' },
+    });
+    expect(GeneratedElementIntent.safeParse(intent).success).toBe(true);
+    expect(GeneratedElementIntent.safeParse(quote).success).toBe(true);
+    for (const [generated, code, path] of [
+      [intent, 'intent-citation-mismatch', ['citation']],
+      [quote, 'quote-text-mismatch', ['quote', 'text']],
+    ] as const) {
+      const result = attributeElementIntent(generated, normalizeTestMd(source));
+      if (result.success) throw new Error('Expected attribution issues');
+      const issue = result.issues.find(candidate => candidate.code === code);
+      expect([issue?.code, issue?.path]).toStrictEqual([code, path]);
+      expect.soft(issue?.rejectedRange).toStrictEqual(expected);
+      if (length === 4097 && issue?.rejectedRange) expect(issue.rejectedRange).not.toHaveProperty('actualText');
+    }
+  });
+
+  it.each([
+    ['anchor-invalid', ['endAnchor'], 'A', { endAnchor: 'L2' }],
+    ['intent-span-invalid', ['endColumn'], '😀', { endColumn: 2 }],
+    ['quote-span-invalid', ['quote'], SOURCE, { endColumn: 13, citation: SOURCE, quote: { ...proposal().quote!, endColumn: 2 } }],
+    ['intent-span-whitespace-only', ['citation'], '   ', { endColumn: 4 }],
+  ] as const)('omits the range for %s', (code, path, source, overrides) => {
+    const generated = proposal({ citation: 'A', quote: undefined, ...overrides });
+    expect(GeneratedElementIntent.safeParse(generated).success).toBe(true);
+    const result = attributeElementIntent(generated, normalizeTestMd(source));
+    if (result.success) throw new Error('Expected attribution issues');
+    expect(result.issues.map(issue => [issue.code, issue.path])).toStrictEqual([[code, path]]);
+    expect(result.issues[0]).not.toHaveProperty('rejectedRange');
+  });
+
+  it('omits the range for a committed quote mismatch', () => {
+    const result = validateCommittedElementIntent(committed(), normalizeTestMd('「ログイソ」ボタンを押す'));
+    if (result.success) throw new Error('Expected a committed quote mismatch');
+    expect(result.issues.map(issue => [issue.code, issue.path])).toStrictEqual([
+      ['quote-text-mismatch', ['quote', 'text']],
+    ]);
+    expect(result.issues[0]).not.toHaveProperty('rejectedRange');
+  });
+});
+
 describe('TEST-I2: provider element-intent attribution (SPEC-I2, SPEC-I3)', () => {
   it('commits the normal source-backed intent', () => {
     const result = attributeElementIntent(proposal(), normalizeTestMd(SOURCE));

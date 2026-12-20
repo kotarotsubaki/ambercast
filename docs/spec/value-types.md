@@ -64,7 +64,7 @@ All other chapters MUST use these definitions rather than restating their shapes
 | `Citation` | string | value | min 1; max `4096` | Exact prompt substring before attribution. | repo:src/core/ir/schema.ts:346,403 |
 | `JsonValue` | JSON scalar/array/object | value | RFC 8259 recursive union | Metadata or provider ambiguity value. | repo:src/core/ir/schema.ts:1628 |
 
-An absent secret entry in `secretSinkOrigins` defaults that secret to `baseUrl`; an explicit empty array denies all origins; a non-empty array replaces the default. [repo:src/core/ir/schema.ts:224-227] All `InstructionSourceSpan` prompt-coordinate checks are semantic validation. [repo:src/usecases/instruction-coverage-policy.ts:501-531]
+An absent secret entry in `secretSinkOrigins` defaults that secret to `baseUrl`; an explicit empty array denies all origins; a non-empty array replaces the default. [repo:src/core/ir/schema.ts:224-227] All `InstructionSourceSpan` prompt-coordinate checks are semantic validation. [repo:src/usecases/instruction-coverage-policy.ts:548-578]
 
 ## Examples {#examples}
 

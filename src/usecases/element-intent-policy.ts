@@ -5,7 +5,7 @@ import type {
   GeneratedQuotedElementIntent,
   QuotedElementIntent,
 } from '#core/ir/schema.js';
-import { extractSpan, resolveBoundaryOffset } from './instruction-coverage-policy.js';
+import { extractSpan, resolveBoundaryOffset, type RejectedRange, rejectedRange } from './instruction-coverage-policy.js';
 import { ELEMENT_INTENT_ISSUE_CODES } from '#report/schema.js';
 import type { AiResponseIssueCode } from '#report/schema.js';
 
@@ -35,6 +35,9 @@ export interface ElementIntentIssue {
   readonly code: ElementIntentIssueCode;
   readonly path: readonly (string | number)[];
   readonly message: string;
+
+  /** The mismatched intent or quote's {@link RejectedRange} for generation retry. */
+  readonly rejectedRange?: RejectedRange;
 }
 
 /** Mirrors instruction-coverage policy's success/data or failure/issues form. */
@@ -122,9 +125,13 @@ function quoteIssues(
  * issues by path. {@link prepareInstructionCoveredSteps} combines results
  * across steps and owns step-index-then-path ordering of that combined list.
  *
+ * Quote diagnostics are enriched here because committed revalidation also
+ * calls {@link quoteIssues} and must remain free of retry payloads.
+ *
  * @param generated - Provider coordinates and citation awaiting attribution.
  * @param normalizedTestMd - Exact normalized source used for extraction.
  * @returns Committed intent or all independently observable issues.
+ * Intent citation and quote text mismatches carry their respective retry ranges.
  */
 export function attributeElementIntent(
   generated: GeneratedElementIntent | GeneratedQuotedElementIntent,
@@ -157,7 +164,12 @@ export function attributeElementIntent(
     } else {
       intentSpan = candidate;
       if (!/\S/u.test(extracted)) issues.push(issue('intent-span-whitespace-only', ['citation'], 'The intent span contains only whitespace.'));
-      else if (extracted !== generated.citation) issues.push(issue('intent-citation-mismatch', ['citation'], 'The citation differs from the source.'));
+      else if (extracted !== generated.citation) {
+        issues.push({
+          ...issue('intent-citation-mismatch', ['citation'], 'The citation differs from the source.'),
+          rejectedRange: rejectedRange(generated, extracted),
+        });
+      }
     }
   }
 
@@ -173,7 +185,12 @@ export function attributeElementIntent(
         startLine: Number(quoteStart[1]), startColumn: quote.startColumn,
         endLine: Number(quoteEnd[1]), endColumn: quote.endColumn,
       };
-      issues.push(...quoteIssues(normalizedTestMd, quoteSpan, quote.text, intentSpan));
+      const span = quoteSpan;
+      issues.push(...quoteIssues(normalizedTestMd, span, quote.text, intentSpan).map((found) => (
+        found.code === 'quote-text-mismatch'
+          ? { ...found, rejectedRange: rejectedRange(quote, extractSpan(normalizedTestMd, span)!) }
+          : found
+      )));
     }
   }
 

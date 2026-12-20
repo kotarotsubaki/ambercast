@@ -1,5 +1,6 @@
 import { access, readFile, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
+import { LOCAL_FILE_READ_DISABLED, splitLocalFileReadOverrides } from '../../../../support/provider-no-file-read.js';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -82,9 +83,24 @@ describe('buildCodexInvocation', () => {
         expect(approvalRelated.sort()).toEqual(EXPECTED_TOOLS.map(
           (name) => `mcp_servers.ambercast.tools.${name}.approval_mode="approve"`,
         ).sort());
-        expect(built.overrides.every((value) => value.startsWith('mcp_servers.ambercast.'))).toBe(true);
+        expect(built.overrides.filter((value) => !LOCAL_FILE_READ_DISABLED.includes(value)).every((value) => value.startsWith('mcp_servers.ambercast.'))).toBe(true);
         expect(built.overrides.some((value) => /^mcp_servers\.ambercast\.(default_tools_)?approval_mode=/.test(value))).toBe(false);
         expect(built.overrides.some((value) => value.includes('ambercast_perform') && /read_?only/i.test(value))).toBe(false);
+      } finally { await built.cleanup(); }
+    });
+
+    it('keeps the local-file-read overrides alongside the per-tool approvals', async () => {
+      const built = await build();
+      try {
+        for (const value of LOCAL_FILE_READ_DISABLED) {
+          expect(built.args.filter((arg) => arg === value)).toHaveLength(1);
+          expect(built.args[built.args.indexOf(value) - 1]).toBe('-c');
+        }
+        for (const name of EXPECTED_TOOLS) {
+          const value = `mcp_servers.ambercast.tools.${name}.approval_mode="approve"`;
+          expect(built.args.filter((arg) => arg === value)).toHaveLength(1);
+          expect(built.overrides.filter((override) => override === value)).toHaveLength(1);
+        }
       } finally { await built.cleanup(); }
     });
 
@@ -122,7 +138,11 @@ describe('buildCodexInvocation', () => {
 
     try {
       expect(invocation.command).toBe('codex');
-      expect(invocation.args).toEqual([
+      const split = splitLocalFileReadOverrides(invocation.args);
+      expect(split.counts).toEqual(LOCAL_FILE_READ_DISABLED.map(() => 1));
+      expect(split.precededByC).toBe(true);
+      const originalArgs = split.rest;
+      expect(originalArgs).toEqual([
         'exec', '--sandbox', 'read-only', '--skip-git-repo-check', '--ignore-user-config', '--strict-config',
         '-c', 'mcp_servers.ambercast.url=http://127.0.0.1:4312/mcp',
         '-c', 'mcp_servers.ambercast.bearer_token_env_var=AMBERCAST_MCP_BEARER_TOKEN',

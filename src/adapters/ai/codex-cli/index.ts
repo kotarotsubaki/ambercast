@@ -22,7 +22,7 @@ import {
   executeAgentic,
   type BuildInvocation,
 } from '#adapters/ai/agentic/agentic-executor.js';
-import { buildCodexInvocation } from '#adapters/ai/agentic/codex-invocation.js';
+import { buildCodexInvocation, CODEX_NO_LOCAL_FILE_READ_ARGS } from '#adapters/ai/agentic/codex-invocation.js';
 import type {
   AiAgenticResult,
   AiExecuteRequest,
@@ -106,7 +106,7 @@ export function createCodexCliExecutor(
               try {
                 result = await run(
                   'codex',
-                  ['exec', '--sandbox', 'read-only', '--skip-git-repo-check', '--json', '--output-schema', schemaPath, '-o', outputPath, '-'],
+                  ['exec', ...CODEX_NO_LOCAL_FILE_READ_ARGS, '--sandbox', 'read-only', '--skip-git-repo-check', '--json', '--output-schema', schemaPath, '-o', outputPath, '-'],
                   {
                     input: buildStructuredPrompt(request),
                     cwd: directory,

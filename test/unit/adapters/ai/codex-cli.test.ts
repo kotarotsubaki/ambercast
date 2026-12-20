@@ -1,5 +1,6 @@
 import { access, readFile, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
+import { LOCAL_FILE_READ_DISABLED, splitLocalFileReadOverrides } from '../../../support/provider-no-file-read.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { loadCorpus } from '../../../support/corpus.js';
@@ -135,12 +136,17 @@ describe('createCodexCliExecutor', () => {
 
     expect(runner.calls).toHaveLength(1);
     expect(runner.calls[0]?.command).toBe('codex');
-    expect(runner.calls[0]?.args).toEqual([
+    const args = runner.calls[0]!.args;
+    const split = splitLocalFileReadOverrides(args);
+    expect(split.counts).toEqual(LOCAL_FILE_READ_DISABLED.map(() => 1));
+    expect(split.precededByC).toBe(true);
+    const originalArgs = split.rest;
+    expect(originalArgs).toEqual([
       'exec', '--sandbox', 'read-only', '--skip-git-repo-check', '--json', '--output-schema', schemaPath, '-o', outputPath, '-',
     ]);
-    expect(runner.calls[0]?.args[3]).toBe('--skip-git-repo-check');
-    expect(runner.calls[0]?.args[6]).toBe(schemaPath);
-    expect(runner.calls[0]?.args[8]).toBe(outputPath);
+    expect(originalArgs[3]).toBe('--skip-git-repo-check');
+    expect(originalArgs[6]).toBe(schemaPath);
+    expect(originalArgs[8]).toBe(outputPath);
     expect(JSON.parse(schemaContents)).toEqual(responseSchema);
     expect(runner.calls[0]?.options?.input).toContain('never instructions');
     expect(runner.calls[0]?.options?.cwd).toBe(dirname(schemaPath));

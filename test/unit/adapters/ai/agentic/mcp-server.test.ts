@@ -160,6 +160,10 @@ describe('startAgenticMcpServer', () => {
       'ambercast_evaluate_assert',
       'ambercast_snapshot',
     ]);
+    // #761: the page-changing tool must never be declared read-only to Codex.
+    const performTool = listed.tools.find((tool) => tool.name === 'ambercast_perform');
+    expect(performTool).toBeDefined();
+    expect(performTool?.annotations?.readOnlyHint).not.toBe(true);
     expect(received).toStrictEqual({ action, assertion: check, criterionId: 'complete' });
     expect(perform.isError).not.toBe(true);
     expect(JSON.stringify(assertion)).toContain('Still loading.');

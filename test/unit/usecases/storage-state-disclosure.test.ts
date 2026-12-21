@@ -115,7 +115,7 @@ describe('saved-state disclosure boundary (#754)', () => {
         const launch = vi.fn((...args: Parameters<typeof fakeDriver.launch>) => (reason === 'apply-failed' ? rejectingDriver : fakeDriver).launch(...args));
         const driver = { ...fakeDriver, launch };
         const deps = { ...f.deps, storage, uiExecutor: () => driver, config: {
-          ...f.deps.config, heal: { caseTimeoutMs: 300_000 }, targets: { web: { ...RESOLVED_TARGETS.web, healReplayIsolation: 'idempotent' as const, storageState: markers.configuredPath } },
+          ...f.deps.config, ci: { ...f.deps.config.ci, heal: true }, heal: { caseTimeoutMs: 300_000 }, targets: { web: { ...RESOLVED_TARGETS.web, healReplayIsolation: 'idempotent' as const, storageState: markers.configuredPath } },
         } };
         const testPath = await writePrompt(storage);
         await seedFreshArtifacts(storage, testPath, [aiStep()]);
@@ -182,7 +182,7 @@ describe('saved-state disclosure boundary (#754)', () => {
     const f = createScenario({ resolveAiExecutor: async () => fake });
     const path = await writePrompt(f.deps.storage);
     await seedFreshArtifacts(f.deps.storage, path, [aiStep()]);
-    const config = { ...f.deps.config, heal: { caseTimeoutMs: 300_000 }, targets: { web: { ...RESOLVED_TARGETS.web, healReplayIsolation: 'idempotent' as const } } };
+    const config = { ...f.deps.config, ci: { ...f.deps.config.ci, heal: true }, heal: { caseTimeoutMs: 300_000 }, targets: { web: { ...RESOLVED_TARGETS.web, healReplayIsolation: 'idempotent' as const } } };
     composition.deps = { ...f.deps, config };
     composition.driver = createFakeUiExecutor(() => f.sessionFactory());
     composition.provider = fake;

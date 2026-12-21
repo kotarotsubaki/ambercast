@@ -139,6 +139,7 @@ describe('createStorageStateStore', () => {
   it.each([
     ['name', 1], ['value', false], ['domain', []], ['path', null], ['expires', '123'],
     ['httpOnly', 1], ['secure', 'true'], ['sameSite', 'lax'], ['sameSite', 'Unsupported'],
+    ['partitionKey', true], ['_crHasCrossSiteAncestor', 'false'],
   ] as const)('rejects wrong cookie field %s=%j', async (field, invalid) => {
     const value = state();
     const store = createStorageStateStore({ readText: async () => JSON.stringify({ ...value, cookies: [{ ...value.cookies[0], [field]: invalid }] }) });

@@ -83,6 +83,29 @@ describe('heal saved-state preflight', () => {
     expect(launch).toHaveBeenCalledTimes(1);
   });
 
+  it('ends the case when applying state fails on the Stage 3 replay', async () => {
+    const provider = createFakeAiExecutor({ execute: async () => ({
+      data: { steps: [{ id: 'regenerated', kind: 'action', target: 'web', action: 'navigate', url: '/dashboard' }], ambiguities: [] },
+      raw: '{}',
+    }) });
+    const f = await scenario(undefined, [Step.parse({ id: 'broken', kind: 'action', target: 'web', action: 'navigate', url: 'http://[' })]);
+    const failure = new StorageStateInvalidError('web', 'apply-failed');
+    const launch = vi.fn<StateLaunch>(async (_target, options) => {
+      expect(options?.storageState).toEqual(savedState());
+      if (regeneration.calls > 0) throw failure;
+      return createFakeBrowserSession(new Map());
+    });
+    const driver = { ...createFakeUiExecutor(f.sessionFactory), launch };
+    const result = await heal({ ...f.deps, resolveAiExecutor: async () => provider, uiExecutor: () => driver }, OPTIONS);
+    expect(regeneration.calls).toBe(1);
+    expect(launch).toHaveBeenCalled();
+    expect(result.outcome.results).toEqual([]);
+    expect(report(result).envelope.errors).toEqual([expect.objectContaining({
+      scope: 'case', code: 'STORAGE_STATE_INVALID', details: { target: 'web', reason: 'apply-failed' },
+    })]);
+    expect(report(result).exitCode).toBe(2);
+  });
+
   it.each([false, true])('shares one immutable baseline across heal replays (replace file: %s)', async replace => {
     const f = await scenario(undefined, [Step.parse({ id: 'check', kind: 'assert', target: 'web', check: 'url-matches', pattern: '/dashboard' })]);
     const starts: unknown[] = [];

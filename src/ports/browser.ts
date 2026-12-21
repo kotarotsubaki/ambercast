@@ -34,6 +34,8 @@ export interface LoadedStorageState {
     readonly httpOnly: boolean;
     readonly secure: boolean;
     readonly sameSite: 'Strict' | 'Lax' | 'None';
+    readonly partitionKey?: string | undefined;
+    readonly _crHasCrossSiteAncestor?: boolean | undefined;
   }[];
   readonly origins: {
     readonly origin: string;

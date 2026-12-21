@@ -192,11 +192,11 @@ schema 将 `warnings` 定义为可选字段。不含此字段的旧版报告仍�
 
 ## 错误 {#errors}
 
-报告错误是一个严格对象，作用域为整个运行或单个用例。每个条目都有 `scope`、`kind`、`code` 和 `message`。`hint` 对所有代码都是可选的，用例作用域的条目还有一个非空白的 `caseId`。`details` 是可选的，只存在于下面的十五个代码上。
+报告错误是一个严格对象，作用域为整个运行或单个用例。每个条目都有 `scope`、`kind`、`code` 和 `message`。`hint` 对所有代码都是可选的，用例作用域的条目还有一个非空白的 `caseId`。只有下面的十六个代码具有 `details` 字段。该字段对 `STORAGE_STATE_INVALID` 是必填的，对其余十五个代码是可选的。
 
 出现 `attempts` 时，其类型为 `Array<{ attempt: integer 1–5, code: ReportErrorCode }>`。`SecretRef` 的语法为 `{{secrets.<identifier>(.<identifier>)*}}`。
 
-| 错误代码 | 可选的 `details` 形状 |
+| 错误代码 | `details` 形状 |
 | --- | --- |
 | `AGENTIC_STEP_FAILED` | `{ stepId: non-whitespace string, actions: non-negative integer, assertions: non-negative integer, passedAssertions: non-negative integer, failedAssertions: non-negative integer, targetRejections: non-negative integer, lastFailedAssertion?: { check: "text-visible" \| "element-visible" \| "text-equals" \| "url-matches" \| "element-count", expected: string } }` 仅用例作用域。计数描述已完成的工具调用。 |
 | `CASE_ABORTED` | `{ reason: "run-reference-invalid" \| "run-value-missing" \| "secret-fill-incomplete" \| "agentic-no-terminal-evidence" \| "agentic-coverage-inexact" \| "agentic-proof-invalid" \| "grounding-secret-contaminated" \| "grounding-snapshot-invalid", stepId: string }` 仅用例作用域。`reason` 有八个已定义的取值。 |
@@ -211,6 +211,7 @@ schema 将 `warnings` 定义为可选字段。不含此字段的旧版报告仍�
 | `AI_EXECUTOR_UNAVAILABLE` | `{ attempts?: ... }` |
 | `UNEXPECTED_CRASH` | `{ cause: { name: "Error" \| "TypeError" \| "RangeError" \| "SyntaxError" \| "ReferenceError" \| "AbortError" \| "TimeoutError" } }` |
 | `FS_IO_ERROR` | `{ partiallyWritten: Array<"plan" \| "grounding"> }` 仅用例作用域。 |
+| `STORAGE_STATE_INVALID` | `{ target: 非空白字符串, reason: "missing" \| "unreadable" \| "invalid-json" \| "invalid-shape" \| "unsupported-content" \| "apply-failed" }` 仅用例作用域。必填。 |
 | `PROMPT_PATH_INVALID` | `{ path: non-whitespace string, reason: "outside-test-dir" \| "not-test-md" \| "no-name" }` |
 | `GROUNDING_UNRESOLVED` | `{ stepId: string, reason: "missing" \| "recoverable-miss" \| "no-candidate" \| "ambiguous" \| "proposal-rejected" \| "candidate-changed", proposalOutcome?: "none" \| "ambiguous" \| "found", proposalRole?: string, proposalName?: string, proposalMatchCount?: non-negative integer, rejection?: "not-unique" \| "snapshot-invalid" \| "fingerprint-unavailable" \| "role-mismatch", difference?: "neighbor-names" \| "structure", changedNames?: FingerprintNameSlot[], verification?: "fingerprint-mismatch" \| "element-not-found" \| "ambiguous-match" \| "snapshot-invalid" \| "secret-contaminated" }` 对于元素步骤，`missing` 表示不存在定位条目，`recoverable-miss` 表示已有条目与当前页面不匹配。新增可选字段见下表。 |
 

@@ -11,7 +11,7 @@ export interface StorageStateStore {
   load(target: string, absolutePath: string): Promise<LoadedStorageState>;
 }
 const schema = z.object({
-  cookies: z.array(z.strictObject({ name: z.string(), value: z.string(), domain: z.string(), path: z.string(), expires: z.number(), httpOnly: z.boolean(), secure: z.boolean(), sameSite: z.enum(['Strict', 'Lax', 'None']) })),
+  cookies: z.array(z.strictObject({ name: z.string(), value: z.string(), domain: z.string(), path: z.string(), expires: z.number(), httpOnly: z.boolean(), secure: z.boolean(), sameSite: z.enum(['Strict', 'Lax', 'None']), partitionKey: z.string().optional(), _crHasCrossSiteAncestor: z.boolean().optional() })),
   origins: z.array(z.object({ origin: z.string(), localStorage: z.array(z.strictObject({ name: z.string(), value: z.string() })) })),
 });
 function object(value: unknown): value is Record<string, unknown> {

@@ -39,7 +39,7 @@ export class StorageStateInvalidError extends AmbercastError {
    * @param reason - Classification used to select a fixed message and hint.
    */
   constructor(target: string, reason: StorageStateInvalidReason) {
-    const message = STORAGE_STATE_INVALID_MESSAGES[reason].replace('{target}', target);
+    const message = STORAGE_STATE_INVALID_MESSAGES[reason].replace('{target}', () => target);
     super(message, { target, reason });
   }
 }

@@ -53,7 +53,7 @@ Provider element-bearing step proposals use transient `GeneratedElementIntent` a
 
 ## Saved browser state {#saved-browser-state}
 
-Configuration MAY set `targets.<name>.storageState` to a non-empty path such as `auth/admin.json`. Relative paths resolve from the configuration file's directory; absolute paths remain absolute. Dot segments and duplicate separators are rejected as `CONFIG_INVALID`. Tilde and environment-variable expansion are not performed. This option and file contents are excluded from `TargetDefinition` and `inputsDigest`. [repo:src/core/config/load.ts] [repo:src/core/config/schema.ts]
+Configuration MAY set `targets.<name>.storageState` to a non-empty path such as `auth/admin.json`. Relative paths resolve from the configuration file's directory; absolute paths remain absolute. Dot segments and duplicate separators are rejected as `CONFIG_INVALID`. Tilde and environment-variable expansion are not performed. This option and file contents are excluded from `TargetDefinition` and `inputsDigest`. [repo:src/config/load.ts] [repo:src/core/config/schema.ts]
 
 `run` and `heal` read only state for referenced targets, before browser or AI work. A command memoizes the first read or failure per target, and each browser context receives a detached copy. The source file is not rewritten. The supported content is Playwright cookies and `origins[].localStorage`, including origins outside the target base URL. Non-empty extra top-level or origin fields, including IndexedDB and OPFS, are rejected; empty arrays, empty objects, and null extra values are dropped. [repo:src/usecases/storage-state.ts]
 

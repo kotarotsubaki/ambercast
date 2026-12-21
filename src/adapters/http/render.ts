@@ -176,7 +176,7 @@ export function renderRunDetail(listing: RunListing): string {
     const warnings = (Array.isArray(result.warnings) ? result.warnings : []).flatMap((warning: unknown) =>
       warning !== null && typeof warning === 'object' && 'kind' in warning && warning.kind === 'storage-state-unverified'
         && 'target' in warning && typeof warning.target === 'string'
-        ? [`<p>${escapeHtml(copy.storageStateUnverified.replace('{target}', warning.target))}</p>`] : []).join('');
+        ? [`<p>${escapeHtml(copy.storageStateUnverified.replace('{target}', () => String(warning.target)))}</p>`] : []).join('');
     const auxiliary = `<p>${copy.caseAuxiliary.plan} ${escapeHtml(result.planFile)}${result.id === result.file ? '' : ` · ${copy.caseAuxiliary.id} ${escapeHtml(result.id)}`}</p><p><span>${copy.caseAuxiliary.explanation}</span> ${escapeHtml(result.explanation)}</p>`;
     const columns = Object.entries(copy.stepTable).map(([key, label]) => `<th${key === 'columnHeaderNumber' ? ' class="num"' : ''}>${label}</th>`).join('');
     const steps = result.steps.map((step, index) => {

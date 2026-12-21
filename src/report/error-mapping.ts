@@ -324,7 +324,7 @@ export function projectReportErrorDetails(
     case 'storage-state-invalid': {
       const candidate = z.strictObject({ target: z.string(), reason: z.enum(['missing', 'unreadable', 'invalid-json', 'invalid-shape', 'unsupported-content', 'apply-failed']) }).safeParse({ target: readRecordField(sourceDetails, 'target'), reason: readRecordField(sourceDetails, 'reason') });
       parsed = candidate;
-      if (candidate.success) storageStateHint = STORAGE_STATE_INVALID_HINTS[candidate.data.reason].replace('{target}', candidate.data.target);
+      if (candidate.success) storageStateHint = STORAGE_STATE_INVALID_HINTS[candidate.data.reason].replace('{target}', () => candidate.data.target);
       break;
     }
     default:

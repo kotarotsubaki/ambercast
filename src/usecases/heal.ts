@@ -1279,14 +1279,14 @@ async function tryFullPlanRepair(
     const warnings = (item.warnings ?? []).filter((warning): warning is GeneratorAssumptionWarning => warning.kind === 'generator-assumption');
     return { kind: 'replayed', plan: candidatePlan, measurement: replay, warnings };
   } catch (error) {
-    // Every IntegrityViolationError, whether an exact class or subclass and
-    // whether from generation or the internal measureReplay call, is rethrown
-    // unconditionally before restoration and generic stage-three packaging.
+    // Integrity and saved-state failures are terminal case errors, so
+    // propagate them before restoration and generic stage-three packaging.
+    // This also preserves the saved-state error when interruption races it.
     // measureReplay classifies replay-observed errors before they reach this
     // catch: a repairable error never escapes as a throw, so any replay error
     // arriving here is already non-repairable. This catch does not duplicate
     // that classification.
-    if (error instanceof IntegrityViolationError) throw error;
+    if (error instanceof IntegrityViolationError || error instanceof StorageStateInvalidError) throw error;
     overlay.restore(snapshot);
     if (deps.signal?.aborted) return { kind: 'interrupted' };
     return { kind: 'failed', stage3Error: error instanceof AmbercastErrorClass

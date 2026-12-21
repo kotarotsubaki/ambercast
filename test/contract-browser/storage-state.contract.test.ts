@@ -91,6 +91,26 @@ describe('saved browser state with real Chromium (#754)', () => {
     return { outcome, envelope };
   }
 
+  it('round-trips a Chromium partitioned cookie through the state loader', async () => {
+    const browser = await chromium.launch();
+    try {
+      const source = await browser.newContext();
+      const partitioned = {
+        ...cookie('partitioned', 'synthetic', 'example.test'),
+        secure: true, sameSite: 'None' as const,
+        partitionKey: 'https://example.test', _crHasCrossSiteAncestor: false,
+      };
+      await source.addCookies([partitioned]);
+      const saved = await source.storageState({ path: join(directory, 'partitioned.json') });
+      expect(saved.cookies).toEqual([expect.objectContaining(partitioned)]);
+      const store = createStorageStateStore({ readText: path => readFile(path, 'utf8') });
+      const restored = await browser.newContext({ storageState: await store.load('web', join(directory, 'partitioned.json')) });
+      expect(await restored.storageState()).toEqual(saved);
+    } finally {
+      await browser.close();
+    }
+  });
+
   it('fails the same dashboard case without state and passes with its login cookie', async () => {
     const browser = await chromium.launch();
     let saved;

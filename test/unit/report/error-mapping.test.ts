@@ -4,6 +4,15 @@ import { STORAGE_STATE_DIAGNOSTICS, STORAGE_STATE_MARKERS } from '../../support/
 import { assertNoSecretDisclosure } from '../../support/report-assertions.js';
 
 describe('issue 754 safe storage-state diagnostics', () => {
+  it('preserves replacement tokens in the error message and hint', () => {
+    const target = "member$&$$$`$'";
+    const { message, hint } = STORAGE_STATE_DIAGNOSTICS[0];
+    const error = new StorageStateInvalidError(target, 'missing');
+    expect.soft(error.message).toBe(message.replace('member', () => target));
+    expect(errorMapping.projectReportErrorDetails(error, { scope: 'case', caseId: 'case-a' })).toEqual({
+      ok: true, details: { target, reason: 'missing' }, hint: hint.replace('member', () => target),
+    });
+  });
   it.each(STORAGE_STATE_DIAGNOSTICS)('constructs the fixed $reason message without a cause', ({ reason, message }) => {
     const error = new StorageStateInvalidError('member', reason);
     expect(error.message).toBe(message);

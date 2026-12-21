@@ -739,6 +739,7 @@ When state expires, recreate the file with your own tool, then rerun `run` befor
 
 ```json
 {
+  "$schema": "https://kotarotsubaki.github.io/ambercast/schemas/config.schema.json",
   "targets": {
     "session": {
       "baseUrl": "https://example.test",
@@ -1849,11 +1850,11 @@ A review reports its findings as concerns on the plan.
 
 ## Errors {#errors}
 
-A report error is a strict object scoped to the whole run or to one case. Every entry has `scope`, `kind`, `code`, and `message`. `hint` is optional for every code, and a case-scoped entry also has a non-whitespace `caseId`. `details` is optional and exists only for the fifteen codes below.
+A report error is a strict object scoped to the whole run or to one case. Every entry has `scope`, `kind`, `code`, and `message`. `hint` is optional for every code, and a case-scoped entry also has a non-whitespace `caseId`. Only the sixteen codes below have a `details` field. It is required for `STORAGE_STATE_INVALID` and optional for the other fifteen.
 
 Where `attempts` appears, it is `Array<{ attempt: integer 1–5, code: ReportErrorCode }>`. A `SecretRef` has the syntax `{{secrets.<identifier>(.<identifier>)*}}`.
 
-| code | optional `details` shape |
+| code | `details` shape |
 | --- | --- |
 | `AGENTIC_STEP_FAILED` | `{ stepId: non-whitespace string, actions: non-negative integer, assertions: non-negative integer, passedAssertions: non-negative integer, failedAssertions: non-negative integer, targetRejections: non-negative integer, lastFailedAssertion?: { check: "text-visible" \| "element-visible" \| "text-equals" \| "url-matches" \| "element-count", expected: string } }` Case scope only. The counters describe completed tool calls. |
 | `CASE_ABORTED` | `{ reason: "run-reference-invalid" \| "run-value-missing" \| "secret-fill-incomplete" \| "agentic-no-terminal-evidence" \| "agentic-coverage-inexact" \| "agentic-proof-invalid" \| "grounding-secret-contaminated" \| "grounding-snapshot-invalid", stepId: string }` Case scope only. `reason` has eight defined values. |
@@ -1868,6 +1869,7 @@ Where `attempts` appears, it is `Array<{ attempt: integer 1–5, code: ReportErr
 | `AI_EXECUTOR_UNAVAILABLE` | `{ attempts?: ... }` |
 | `UNEXPECTED_CRASH` | `{ cause: { name: "Error" \| "TypeError" \| "RangeError" \| "SyntaxError" \| "ReferenceError" \| "AbortError" \| "TimeoutError" } }` |
 | `FS_IO_ERROR` | `{ partiallyWritten: Array<"plan" \| "grounding"> }` Case scope only. |
+| `STORAGE_STATE_INVALID` | `{ target: non-whitespace string, reason: "missing" \| "unreadable" \| "invalid-json" \| "invalid-shape" \| "unsupported-content" \| "apply-failed" }` Case scope only. Required. |
 | `PROMPT_PATH_INVALID` | `{ path: non-whitespace string, reason: "outside-test-dir" \| "not-test-md" \| "no-name" }` |
 | `GROUNDING_UNRESOLVED` | `{ stepId: string, reason: "missing" \| "recoverable-miss" \| "no-candidate" \| "ambiguous" \| "proposal-rejected" \| "candidate-changed", proposalOutcome?: "none" \| "ambiguous" \| "found", proposalRole?: string, proposalName?: string, proposalMatchCount?: non-negative integer, rejection?: "not-unique" \| "snapshot-invalid" \| "fingerprint-unavailable" \| "role-mismatch", difference?: "neighbor-names" \| "structure", changedNames?: FingerprintNameSlot[], verification?: "fingerprint-mismatch" \| "element-not-found" \| "ambiguous-match" \| "snapshot-invalid" \| "secret-contaminated" }` For an element step, `missing` means no grounding entry exists, and `recoverable-miss` means an existing entry does not match the current page. See the tables below for the additional optional fields. |
 
@@ -3571,7 +3573,7 @@ Provider element-bearing step proposals use transient `GeneratedElementIntent` a
 
 ## Saved browser state {#saved-browser-state}
 
-Configuration MAY set `targets.<name>.storageState` to a non-empty path such as `auth/admin.json`. Relative paths resolve from the configuration file's directory; absolute paths remain absolute. Dot segments and duplicate separators are rejected as `CONFIG_INVALID`. Tilde and environment-variable expansion are not performed. This option and file contents are excluded from `TargetDefinition` and `inputsDigest`. [repo:src/core/config/load.ts] [repo:src/core/config/schema.ts]
+Configuration MAY set `targets.<name>.storageState` to a non-empty path such as `auth/admin.json`. Relative paths resolve from the configuration file's directory; absolute paths remain absolute. Dot segments and duplicate separators are rejected as `CONFIG_INVALID`. Tilde and environment-variable expansion are not performed. This option and file contents are excluded from `TargetDefinition` and `inputsDigest`. [repo:src/config/load.ts] [repo:src/core/config/schema.ts]
 
 `run` and `heal` read only state for referenced targets, before browser or AI work. A command memoizes the first read or failure per target, and each browser context receives a detached copy. The source file is not rewritten. The supported content is Playwright cookies and `origins[].localStorage`, including origins outside the target base URL. Non-empty extra top-level or origin fields, including IndexedDB and OPFS, are rejected; empty arrays, empty objects, and null extra values are dropped. [repo:src/usecases/storage-state.ts]
 

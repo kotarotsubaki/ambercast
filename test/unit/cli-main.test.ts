@@ -54,6 +54,14 @@ describe('issue 754 saved-state human report', () => {
     expect(renderHumanReport({ ...RUN_ENVELOPE, results } as never, false)).toBe(
       `${status} case.test.md\n  warning: ${STORAGE_STATE_WARNING_TEXT}\n`);
   });
+  it('renders replacement tokens literally in the warning', () => {
+    const target = "member$&$$$`$'";
+    const results = [{ file: 'case.test.md', status: 'failed',
+      warnings: [{ kind: 'storage-state-unverified', target }] }];
+    expect(renderHumanReport({ ...RUN_ENVELOPE, results } as never, false)).toBe(
+      'failed case.test.md\n  warning: ' + STORAGE_STATE_WARNING_TEXT.replace('member', () => target) + '\n');
+  });
+
   it.each(['generate', 'heal'])('does not display the run-only warning on %s', command => {
     const base = command === 'heal' ? HEAL_ENVELOPE : ENVELOPE;
     const status = command === 'heal' ? 'completed' : 'generated';

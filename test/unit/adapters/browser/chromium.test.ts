@@ -1,3 +1,4 @@
+import { createStorageStateStore } from '#usecases/storage-state.js';
 import { describe, expect, it, vi } from 'vitest';
 import { IntegrityViolationError } from '#core/errors/integrity-violation-error.js';
 import { BoundElementRejectedError } from '#core/errors/bound-element-rejected-error.js';
@@ -1812,6 +1813,19 @@ describe('ChromiumBrowserSession evidence capture', () => {
 });
 
 describe('Chromium saved-state application boundary', () => {
+  it('passes both loaded cookie partition fields into the context', async () => {
+    const launcher = new FakePlaywrightLauncher();
+    const executor = createPlaywrightUiExecutor(EXECUTOR_CONFIG, { launcher });
+    const state = savedState();
+    const content = { ...state, cookies: state.cookies.map(cookie => ({
+      ...cookie, partitionKey: 'https://example.test', _crHasCrossSiteAncestor: false,
+    })) };
+    const store = createStorageStateStore({ readText: async () => JSON.stringify(content) });
+    const session = await executor.launch(TARGET, { targetName: 'member', storageState: await store.load('member', '/state.json') });
+    try {
+      expect(launcher.browser.newContextOptions).toEqual([{ baseURL: TARGET.baseUrl, storageState: content }]);
+    } finally { await session.close(); }
+  });
   it('passes content rather than a path and retains origins independently of secret sinks', async () => {
     const launcher = new FakePlaywrightLauncher();
     const executor = createPlaywrightUiExecutor(EXECUTOR_CONFIG, { launcher });

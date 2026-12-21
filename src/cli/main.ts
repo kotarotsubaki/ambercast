@@ -315,7 +315,7 @@ export function renderHumanReport(
         if (value === null || typeof value !== 'object') continue;
         const warning = value as { readonly kind?: unknown; readonly message?: unknown; readonly stepId?: unknown };
         if (report.command === 'run' && warning.kind === 'storage-state-unverified' && 'target' in value && typeof value.target === 'string') {
-          resultLines.push(`  ${colorize('warning', '33', color)}: ${escapeControlChars(STORAGE_STATE_UNVERIFIED_MESSAGE.replace('{target}', value.target))}`);
+          resultLines.push(`  ${colorize('warning', '33', color)}: ${escapeControlChars(STORAGE_STATE_UNVERIFIED_MESSAGE.replace('{target}', () => String(value.target)))}`);
         }
         if (warning.kind === 'assert-held-before-actions' && typeof warning.stepId === 'string') {
           resultLines.push(`  ${colorize('warning', '33', color)}: ${escapeControlChars(warning.stepId)}: this assertion already held before the preceding actions ran, so it may not verify their effect`);

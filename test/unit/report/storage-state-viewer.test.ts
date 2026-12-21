@@ -32,6 +32,12 @@ describe('issue 754 viewer diagnostics', () => {
     expect(html).toContain(escapeHtml(target));
     expect(html).not.toContain(target);
   });
+  it('renders replacement tokens literally in the HTML warning', () => {
+    const target = "member$&$$$`$'";
+    const html = renderRunDetail(listing([], [{ kind: 'storage-state-unverified', target }]) as never);
+    expect(html).toContain(escapeHtml(STORAGE_STATE_WARNING_TEXT.replace('member', () => target)));
+  });
+
   it('omits the warning when no saved state was used', () => {
     expect(renderRunDetail(listing([]) as never)).not.toContain('authentication was not verified');
   });

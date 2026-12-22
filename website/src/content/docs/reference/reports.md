@@ -11,7 +11,7 @@ All objects in the public report schemas are strict and reject unknown fields. T
 
 | field | type and contract |
 | --- | --- |
-| `schemaVersion` | literal `3.13` |
+| `schemaVersion` | literal `3.14` |
 | `command` | `generate`, `run`, `check`, `heal`, or `review` |
 | `startedAt` | UTC string shaped `YYYY-MM-DDTHH:mm:ssZ` |
 | `durationMs` | non-negative integer |
@@ -180,11 +180,11 @@ A review reports its findings as concerns on the plan.
 
 ## Errors {#errors}
 
-A report error is a strict object scoped to the whole run or to one case. Every entry has `scope`, `kind`, `code`, and `message`. `hint` is optional for every code, and a case-scoped entry also has a non-whitespace `caseId`. `details` is optional and exists only for the fifteen codes below.
+A report error is a strict object scoped to the whole run or to one case. Every entry has `scope`, `kind`, `code`, and `message`. `hint` is optional for every code, and a case-scoped entry also has a non-whitespace `caseId`. Only the sixteen codes below have a `details` field. It is required for `STORAGE_STATE_INVALID` and optional for the other fifteen.
 
 Where `attempts` appears, it is `Array<{ attempt: integer 1–5, code: ReportErrorCode }>`. A `SecretRef` has the syntax `{{secrets.<identifier>(.<identifier>)*}}`.
 
-| code | optional `details` shape |
+| code | `details` shape |
 | --- | --- |
 | `AGENTIC_STEP_FAILED` | `{ stepId: non-whitespace string, actions: non-negative integer, assertions: non-negative integer, passedAssertions: non-negative integer, failedAssertions: non-negative integer, targetRejections: non-negative integer, lastFailedAssertion?: { check: "text-visible" \| "element-visible" \| "text-equals" \| "url-matches" \| "element-count", expected: string } }` Case scope only. The counters describe completed tool calls. |
 | `CASE_ABORTED` | `{ reason: "run-reference-invalid" \| "run-value-missing" \| "secret-fill-incomplete" \| "agentic-no-terminal-evidence" \| "agentic-coverage-inexact" \| "agentic-proof-invalid" \| "grounding-secret-contaminated" \| "grounding-snapshot-invalid", stepId: string }` Case scope only. `reason` has eight defined values. |
@@ -199,6 +199,7 @@ Where `attempts` appears, it is `Array<{ attempt: integer 1–5, code: ReportErr
 | `AI_EXECUTOR_UNAVAILABLE` | `{ attempts?: ... }` |
 | `UNEXPECTED_CRASH` | `{ cause: { name: "Error" \| "TypeError" \| "RangeError" \| "SyntaxError" \| "ReferenceError" \| "AbortError" \| "TimeoutError" } }` |
 | `FS_IO_ERROR` | `{ partiallyWritten: Array<"plan" \| "grounding"> }` Case scope only. |
+| `STORAGE_STATE_INVALID` | `{ target: non-whitespace string, reason: "missing" \| "unreadable" \| "invalid-json" \| "invalid-shape" \| "unsupported-content" \| "apply-failed" }` Case scope only. Required. |
 | `PROMPT_PATH_INVALID` | `{ path: non-whitespace string, reason: "outside-test-dir" \| "not-test-md" \| "no-name" }` |
 | `GROUNDING_UNRESOLVED` | `{ stepId: string, reason: "missing" \| "recoverable-miss" \| "no-candidate" \| "ambiguous" \| "proposal-rejected" \| "candidate-changed", proposalOutcome?: "none" \| "ambiguous" \| "found", proposalRole?: string, proposalName?: string, proposalMatchCount?: non-negative integer, rejection?: "not-unique" \| "snapshot-invalid" \| "fingerprint-unavailable" \| "role-mismatch", difference?: "neighbor-names" \| "structure", changedNames?: FingerprintNameSlot[], verification?: "fingerprint-mismatch" \| "element-not-found" \| "ambiguous-match" \| "snapshot-invalid" \| "secret-contaminated" }` For an element step, `missing` means no grounding entry exists, and `recoverable-miss` means an existing entry does not match the current page. See the tables below for the additional optional fields. |
 
@@ -286,16 +287,16 @@ The `reportPersistence` property records the write outcome:
 Only the writer is pinned to the current schema version. The viewer reads any 3.x report leniently. The examples below show one envelope per command.
 
 ```json
-{"schemaVersion":"3.13","command":"generate","startedAt":"2026-09-06T00:00:00Z","durationMs":120,"summary":{"total":1,"passed":1,"failed":0,"errored":0,"skipped":0},"results":[{"id":"checkout.test.md","file":"checkout.test.md","planFile":"checkout.ambercast.plan.json","status":"generated","dryRun":false,"ambiguities":[],"secrets":[{"name":"LOGIN_PASSWORD","stepId":"fill-password","envVar":"AMBERCAST_SECRET_LOGIN_PASSWORD","allowed":true,"selectionSource":"target-slug"}],"durationMs":120,"aiCalls":1}],"errors":[]}
+{"schemaVersion":"3.14","command":"generate","startedAt":"2026-09-06T00:00:00Z","durationMs":120,"summary":{"total":1,"passed":1,"failed":0,"errored":0,"skipped":0},"results":[{"id":"checkout.test.md","file":"checkout.test.md","planFile":"checkout.ambercast.plan.json","status":"generated","dryRun":false,"ambiguities":[],"secrets":[{"name":"LOGIN_PASSWORD","stepId":"fill-password","envVar":"AMBERCAST_SECRET_LOGIN_PASSWORD","allowed":true,"selectionSource":"target-slug"}],"durationMs":120,"aiCalls":1}],"errors":[]}
 ```
 ```json
-{"schemaVersion":"3.13","command":"run","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[],"reportPersistence":"not-attempted"}
+{"schemaVersion":"3.14","command":"run","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[],"reportPersistence":"not-attempted"}
 ```
 ```json
-{"schemaVersion":"3.13","command":"check","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
+{"schemaVersion":"3.14","command":"check","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
 ```
 ```json
-{"schemaVersion":"3.13","command":"heal","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
+{"schemaVersion":"3.14","command":"heal","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
 ```
 
 ## Persistence compatibility anchor {#report-persistence}
@@ -337,7 +338,7 @@ If `saved` is false, the same line ends with `; this was not saved, so the next 
 | `siblingBefore` | `the element before it` |
 | `siblingAfter` | `the element after it` |
 
-The human output does not print `binding.ignoredNames` separately. Stored reports from 3.12 and earlier remain readable without synthesizing new fields. Newly emitted reports and the published report schema accept only 3.13.
+The human output does not print `binding.ignoredNames` separately. Stored reports from 3.12 and earlier remain readable without synthesizing new fields. Newly emitted reports and the published report schema accept only 3.14.
 
 ## Recoverable fingerprint differences {#recoverable-differences}
 
@@ -367,3 +368,11 @@ The element was found, but the elements around it differ from the stored groundi
 ```
 
 The structure hint remains unchanged. Unknown differences and other verification outcomes keep their existing message and hint.
+
+## Saved browser state {#saved-browser-state}
+
+Saved-state failures use `STORAGE_STATE_INVALID` (usage, case scope, exit 2). Details contain only `{target, reason}`. The original exception and file content are omitted.
+
+Report 3.14 adds `STORAGE_STATE_INVALID` and the run warning `storage-state-unverified` with `{target}`. A failed or error case receives one warning per acquired target session that applied saved state, ordered by target name. Passing cases, unacquired sessions, and heal results do not receive this warning. The warning does not change the status, summary, or exit code.
+
+Loading state does not verify authentication. If sign-in is required, recreate the state file and rerun the case. An expired cookie alone does not trigger the warning.

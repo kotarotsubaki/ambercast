@@ -60,3 +60,27 @@ npx ambercast check --list
 <LinkCard title="执行计划中的机密" href="/ambercast/zh-cn/spec/secrets/" description="了解决定机密可在何处填入的规则。" />
 
 <LinkCard title="UI 变更后的测试自愈" href="/ambercast/zh-cn/tutorials/repair-your-first-drift/" description="在练习应用中尝试修复发生漂移的执行计划。" />
+
+## 保存的浏览器状态 \{#saved-browser-state}
+
+将 `auth/admin.json` 等状态文件加入 `.gitignore`，并将其视为凭据。不要将文件内容粘贴到提示词、报告或聊天中。使用仅具备测试所需权限的测试账号。避免使用真实个人账号或管理员账号；测试管理员角色时，应使用专用测试账号。
+
+如果测试依赖当前登录身份，为 `admin`、`member`、`guest` 等角色分别定义目标。让这些目标使用相同的 `baseUrl` 和不同的状态文件。在授权测试中，明确断言页面显示预期的用户或角色。过期或错误的状态可能使测试因错误的原因通过或失败。
+
+至少保留一个不配置 `storageState` 的目标，用于测试登录流程本身。保存的状态会跳过登录操作。
+
+状态过期后，使用自己的工具重新创建文件。在考虑 `heal` 之前，先重新执行 `run`。失败用例中的 `storage-state-unverified` 警告提示你检查登录状态。不要用 `heal` 掩盖登录过期的问题。
+
+`targets.<name>.storageState` 使用保存的 Cookie 和 localStorage 启动 `run` 及非列表模式的 `heal`。文件验证和命令范围见[配置](/ambercast/zh-cn/reference/configuration/#saved-browser-state)。加载状态不代表验证了身份。
+
+```json
+{
+  "$schema": "https://kotarotsubaki.github.io/ambercast/schemas/config.schema.json",
+  "targets": {
+    "session": {
+      "baseUrl": "https://example.test",
+      "storageState": "auth/admin.json"
+    }
+  }
+}
+```

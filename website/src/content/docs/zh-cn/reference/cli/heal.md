@@ -66,3 +66,7 @@ heal 会缓冲执行计划和定位缓存的写入，直到获得授权后才结
 进程退出码的取值及其优先级由[退出码](/ambercast/zh-cn/reference/exit-codes/#aggregation-priority)规定，各个退出码列在[退出码表](/ambercast/zh-cn/reference/exit-codes/#exit-code-table)中。
 
 相关页面：[配置](/ambercast/zh-cn/reference/configuration/#grounding)、[报告](/ambercast/zh-cn/reference/reports/#heal-results)、[文件布局](/ambercast/zh-cn/reference/file-layout/#run-artifacts)
+
+## 保存的浏览器状态 {#saved-browser-state}
+
+`targets.<name>.storageState` 使用保存的 Cookie 和 localStorage 启动 `run` 及非列表模式的 `heal`。文件验证和命令范围见[配置](/ambercast/zh-cn/reference/configuration/#saved-browser-state)。加载状态不代表验证了身份。

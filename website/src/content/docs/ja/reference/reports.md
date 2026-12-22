@@ -11,7 +11,7 @@ description: ambercast の構造化 JSON レポートのエンベロープ、コ
 
 | フィールド | 型と規則 |
 | --- | --- |
-| `schemaVersion` | リテラル `3.13` |
+| `schemaVersion` | リテラル `3.14` |
 | `command` | `generate`、`run`、`check`、`heal`、`review` のいずれか |
 | `startedAt` | `YYYY-MM-DDTHH:mm:ssZ` 形式の UTC 文字列 |
 | `durationMs` | 非負の整数 |
@@ -184,11 +184,11 @@ Stage 3 が、論理的なシークレット名の集合が変わったことを
 
 ## エラー {#errors}
 
-レポートのエラーは、実行全体またはケース 1 つを範囲とする厳格なオブジェクトである。すべての項目が `scope`、`kind`、`code`、`message` を持つ。`hint` はどのコードでも任意で、ケースを範囲とする項目はさらに空白でない `caseId` を持つ。`details` は任意で、次の 15 個のコードにだけ存在する。
+レポートのエラーは、実行全体またはケース 1 つを範囲とする厳格なオブジェクトである。すべての項目が `scope`、`kind`、`code`、`message` を持つ。`hint` はどのコードでも任意で、ケースを範囲とする項目はさらに空白でない `caseId` を持つ。`details` を持つのは次の 16 個のコードのみである。`STORAGE_STATE_INVALID` では必須で、残りの 15 個では任意である。
 
 `attempts` が現れる場合、型は `Array<{ attempt: integer 1–5, code: ReportErrorCode }>` である。`SecretRef` の構文は `{{secrets.<identifier>(.<identifier>)*}}` である。
 
-| コード | 任意の `details` の形 |
+| コード | `details` の形 |
 | --- | --- |
 | `AGENTIC_STEP_FAILED` | `{ stepId: non-whitespace string, actions: non-negative integer, assertions: non-negative integer, passedAssertions: non-negative integer, failedAssertions: non-negative integer, targetRejections: non-negative integer, lastFailedAssertion?: { check: "text-visible" \| "element-visible" \| "text-equals" \| "url-matches" \| "element-count", expected: string } }` ケースの範囲のみ。カウンターは完了したツール呼び出しを数える。 |
 | `CASE_ABORTED` | `{ reason: "run-reference-invalid" \| "run-value-missing" \| "secret-fill-incomplete" \| "agentic-no-terminal-evidence" \| "agentic-coverage-inexact" \| "agentic-proof-invalid" \| "grounding-secret-contaminated" \| "grounding-snapshot-invalid", stepId: string }` ケースの範囲のみ。`reason` の定義済みの値は 8 つである。 |
@@ -203,6 +203,7 @@ Stage 3 が、論理的なシークレット名の集合が変わったことを
 | `AI_EXECUTOR_UNAVAILABLE` | `{ attempts?: ... }` |
 | `UNEXPECTED_CRASH` | `{ cause: { name: "Error" \| "TypeError" \| "RangeError" \| "SyntaxError" \| "ReferenceError" \| "AbortError" \| "TimeoutError" } }` |
 | `FS_IO_ERROR` | `{ partiallyWritten: Array<"plan" \| "grounding"> }` ケースの範囲のみ。 |
+| `STORAGE_STATE_INVALID` | `{ target: 空白だけではない文字列, reason: "missing" \| "unreadable" \| "invalid-json" \| "invalid-shape" \| "unsupported-content" \| "apply-failed" }` ケースの範囲のみ。必須。 |
 | `PROMPT_PATH_INVALID` | `{ path: non-whitespace string, reason: "outside-test-dir" \| "not-test-md" \| "no-name" }` |
 | `GROUNDING_UNRESOLVED` | `{ stepId: string, reason: "missing" \| "recoverable-miss" \| "no-candidate" \| "ambiguous" \| "proposal-rejected" \| "candidate-changed", proposalOutcome?: "none" \| "ambiguous" \| "found", proposalRole?: string, proposalName?: string, proposalMatchCount?: non-negative integer, rejection?: "not-unique" \| "snapshot-invalid" \| "fingerprint-unavailable" \| "role-mismatch", difference?: "neighbor-names" \| "structure", changedNames?: FingerprintNameSlot[], verification?: "fingerprint-mismatch" \| "element-not-found" \| "ambiguous-match" \| "snapshot-invalid" \| "secret-contaminated" }` 要素ステップでは、`missing` はグラウンディングの項目が存在しないことを、`recoverable-miss` は既存の項目が現在のページと合わないことを示す。追加の任意項目は下表を参照する。 |
 
@@ -290,16 +291,16 @@ Stage 3 が、論理的なシークレット名の集合が変わったことを
 現在のスキーマのバージョンに固定されるのは、書き込み側だけである。ビューアーは、3.x のレポートであれば寛容に読む。次の例は、コマンドごとのエンベロープを 1 つずつ示す。
 
 ```json
-{"schemaVersion":"3.13","command":"generate","startedAt":"2026-09-06T00:00:00Z","durationMs":120,"summary":{"total":1,"passed":1,"failed":0,"errored":0,"skipped":0},"results":[{"id":"checkout.test.md","file":"checkout.test.md","planFile":"checkout.ambercast.plan.json","status":"generated","dryRun":false,"ambiguities":[],"secrets":[{"name":"LOGIN_PASSWORD","stepId":"fill-password","envVar":"AMBERCAST_SECRET_LOGIN_PASSWORD","allowed":true,"selectionSource":"target-slug"}],"durationMs":120,"aiCalls":1}],"errors":[]}
+{"schemaVersion":"3.14","command":"generate","startedAt":"2026-09-06T00:00:00Z","durationMs":120,"summary":{"total":1,"passed":1,"failed":0,"errored":0,"skipped":0},"results":[{"id":"checkout.test.md","file":"checkout.test.md","planFile":"checkout.ambercast.plan.json","status":"generated","dryRun":false,"ambiguities":[],"secrets":[{"name":"LOGIN_PASSWORD","stepId":"fill-password","envVar":"AMBERCAST_SECRET_LOGIN_PASSWORD","allowed":true,"selectionSource":"target-slug"}],"durationMs":120,"aiCalls":1}],"errors":[]}
 ```
 ```json
-{"schemaVersion":"3.13","command":"run","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[],"reportPersistence":"not-attempted"}
+{"schemaVersion":"3.14","command":"run","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[],"reportPersistence":"not-attempted"}
 ```
 ```json
-{"schemaVersion":"3.13","command":"check","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
+{"schemaVersion":"3.14","command":"check","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
 ```
 ```json
-{"schemaVersion":"3.13","command":"heal","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
+{"schemaVersion":"3.14","command":"heal","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
 ```
 
 ## 永続化の互換アンカー {#report-persistence}
@@ -341,7 +342,7 @@ runの `{ kind: 'neighbor-name-ignored', stepId, names, saved }` は、この実
 | `siblingBefore` | `the element before it` |
 | `siblingAfter` | `the element after it` |
 
-人向けの出力は `binding.ignoredNames` を別途表示しない。保存済みの3.12以前のレポートは、新項目を補わずに読める。新しい出力と公開スキーマは3.13だけを受け入れる。
+人向けの出力は `binding.ignoredNames` を別途表示しない。保存済みの3.12以前のレポートは、新項目を補わずに読める。新しい出力と公開スキーマは3.14だけを受け入れる。
 
 ## 回復可能な指紋の違い {#recoverable-differences}
 
@@ -369,3 +370,11 @@ The element was found, but the elements around it differ from the stored groundi
 ```
 
 `structure` のhintは変わらない。種類が不明な場合と、ほかの照合結果のmessageとhintも変わらない。
+
+## 保存したブラウザー状態 {#saved-browser-state}
+
+保存状態の失敗は `STORAGE_STATE_INVALID`（usage、ケース単位、終了コード 2）になる。details は `{target, reason}` のみである。元の例外とファイルの内容は含めない。
+
+レポート 3.14 は `STORAGE_STATE_INVALID` と、`{target}` を持つ run の警告 `storage-state-unverified` を追加する。ケースが failed または error の場合、保存状態を適用した取得済みセッションごとに一件をターゲット名順で付ける。passed、未取得のセッション、heal の結果には付けない。警告はステータス、集計、終了コードを変えない。
+
+状態の読み込みは認証の確認ではない。サインインが必要なら状態ファイルを作り直してケースを再実行する。Cookie の期限切れだけでは警告を出さない。

@@ -56,7 +56,7 @@ const UiCapability = z.enum([
  * Persisted older reports remain reader concerns: the lenient
  * run-report path preserves their evidence without inventing missing fields.
  */
-export const REPORT_SCHEMA_VERSION = '3.13' as const;
+export const REPORT_SCHEMA_VERSION = '3.14' as const;
 /**
  * Fixed disclaimer required on accessibility evidence in a structured report.
  *
@@ -90,6 +90,7 @@ export const USAGE_REPORT_ERROR_CODES = [
   'GROUNDING_UNRESOLVED',
   'EXECUTOR_UNSUPPORTED',
   'PROMPT_AMBIGUOUS',
+  'STORAGE_STATE_INVALID',
 ] as const;
 
 export const ENVIRONMENT_REPORT_ERROR_CODES = [
@@ -477,6 +478,7 @@ const CaseUsageReportError = z.discriminatedUnion('code', [
   CaseUsageErrorBase.extend({ code: z.literal('GROUNDING_UNRESOLVED'), details: GroundingUnresolvedDetails.optional() }),
   CaseUsageErrorBase.extend({ code: z.literal('EXECUTOR_UNSUPPORTED'), details: ExecutorUnsupportedDetails.optional() }),
   CaseUsageErrorBase.extend({ code: z.literal('PROMPT_AMBIGUOUS'), details: PromptAmbiguousDetails.optional() }),
+  CaseUsageErrorBase.extend({ code: z.literal('STORAGE_STATE_INVALID'), details: z.strictObject({ target: z.string(), reason: z.enum(['missing', 'unreadable', 'invalid-json', 'invalid-shape', 'unsupported-content', 'apply-failed']) }) }),
 ]);
 
 const CaseOtherEnvironmentReportError = z.discriminatedUnion('code', [
@@ -783,7 +785,7 @@ export const ExecutedRunResult = z.strictObject({
    * Kept run-only because heal rows omit observation and retain their own
    * generator-assumption warnings on adopted repairs.
    */
-  warnings: z.array(z.discriminatedUnion('kind', [AssertHeldBeforeActionsWarning, NeighborNameIgnoredWarning])).optional(),
+  warnings: z.array(z.discriminatedUnion('kind', [AssertHeldBeforeActionsWarning, NeighborNameIgnoredWarning, z.strictObject({ kind: z.literal('storage-state-unverified'), target: z.string() })])).optional(),
 });
 
 /**

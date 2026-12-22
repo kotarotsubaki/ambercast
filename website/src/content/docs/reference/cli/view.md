@@ -55,3 +55,7 @@ A run directory without `report.json`, for example mid-write or after a failed p
 `view` is the only ambercast command that uses a network port. The MCP server uses stdio.
 
 Related pages: [CLI overview](/ambercast/reference/cli/overview/#command-surface), [Reports](/ambercast/reference/reports/#envelope), [Configuration](/ambercast/reference/configuration/#key-table), and [ambercast mcp](/ambercast/reference/cli/mcp/#usage).
+
+## Saved browser state {#saved-browser-state}
+
+`targets.<name>.storageState` starts `run` and non-list `heal` contexts with saved cookies and localStorage. See [Configuration](/ambercast/reference/configuration/#saved-browser-state) for file validation and command scope. Loading state does not verify authentication.

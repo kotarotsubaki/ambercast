@@ -50,3 +50,17 @@ ambercast 在发送或保存无障碍树的字符串和键之前，会隐去其�
 机密值只在运行时从 `AMBERCAST_SECRET_<NAME>` 解析。提供方只能看到名称，看不到值。但描述性的名称并非无害，批准之前请检查每个被提议的名称。
 
 相关链接：[管理机密](/ambercast/zh-cn/how-to/manage-secrets/)、[环境变量](/ambercast/zh-cn/reference/environment-variables/)、[安全策略](/ambercast/zh-cn/reference/security-policy/)
+
+## 保存的浏览器状态 {#saved-browser-state}
+
+将 `auth/admin.json` 等状态文件加入 `.gitignore`，并将其视为凭据。不要将文件内容粘贴到提示词、报告或聊天中。使用仅具备测试所需权限的测试账号。避免使用真实个人账号或管理员账号；测试管理员角色时，应使用专用测试账号。
+
+如果测试依赖当前登录身份，为 `admin`、`member`、`guest` 等角色分别定义目标。让这些目标使用相同的 `baseUrl` 和不同的状态文件。在授权测试中，明确断言页面显示预期的用户或角色。过期或错误的状态可能使测试因错误的原因通过或失败。
+
+至少保留一个不配置 `storageState` 的目标，用于测试登录流程本身。保存的状态会跳过登录操作。
+
+状态过期后，使用自己的工具重新创建文件。在考虑 `heal` 之前，先重新执行 `run`。失败用例中的 `storage-state-unverified` 警告提示你检查登录状态。不要用 `heal` 掩盖登录过期的问题。
+
+`targets.<name>.storageState` 使用保存的 Cookie 和 localStorage 启动 `run` 及非列表模式的 `heal`。文件验证和命令范围见[配置](/ambercast/zh-cn/reference/configuration/#saved-browser-state)。加载状态不代表验证了身份。
+
+ambercast 不将保存状态的内容复制到执行计划、定位缓存、跟踪记录、报告、标准输出、标准错误或提供商提示词中。状态值不注册为密钥。屏幕上显示的值、`DEBUG=pw:*` 输出，以及你自己添加到 Codex 配置中的 MCP 工具不在此保护范围内。命令使用 AI 时，提供商可能看到登录后的页面。使用 Codex 作为提供商时，状态文件的内容不会通过 Codex 内置工具传给 AI。

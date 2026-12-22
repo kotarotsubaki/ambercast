@@ -155,6 +155,35 @@ const PRIORITY_PAIRS = [
 ] as const;
 
 describe('buildRunReport', () => {
+  it('issue 754 preserves the entire report of an existing case without saved state', () => {
+    const output = report({ outcome: { noTestsFound: false, results: [caseOutcome('passed', 'case.test.md')] } });
+    const { schemaVersion, ...unchanged } = output.envelope;
+    expect(output.exitCode).toBe(0);
+    expect(unchanged).toEqual({ command: 'run', startedAt: '2026-08-08T00:00:00Z', durationMs: 42,
+      summary: { total: 1, passed: 1, failed: 0, errored: 0, skipped: 0 }, errors: [],
+      reportPersistence: 'not-attempted', results: [{ id: 'case.test.md', file: 'case.test.md',
+        planFile: 'case.test.md.ambercast.plan.json', status: 'passed', durationMs: 7, aiCalls: 0,
+        steps: [], sessions: {}, explanation: 'The case.test.md case passed.' }] });
+    assertDiagnosable(output.envelope);
+    assertZeroAiCalls(output.envelope);
+    expect(schemaVersion).toBe('3.14');
+  });
+  it.each(['failed', 'error'] as const)('issue 754 keeps %s accounting unchanged by the warning', status => {
+    const error = status === 'error' ? new FsIoError('Case storage failed.') : undefined;
+    const base = caseOutcome(status, 'case.test.md', error);
+    const row = status === 'failed' ? { ...base, result: { ...base.result, steps: [{ id: 'check',
+      type: 'assert' as const, target: 'web', status: 'failed' as const, kind: 'assertion' as const,
+      expected: 'Dashboard', actual: 'Sign in' }] } } : base;
+    const baseline = report({ outcome: { noTestsFound: false, results: [row] } });
+    const warnings = [{ kind: 'storage-state-unverified', target: 'member' }];
+    const output = report({ outcome: { noTestsFound: false,
+      results: [{ ...row, result: { ...row.result, warnings } } as never] } });
+    expect(output.exitCode).toBe(status === 'failed' ? 1 : 3);
+    expect(output.exitCode).toBe(baseline.exitCode);
+    expect(output.envelope).toEqual({ ...baseline.envelope, results: [{ ...row.result, warnings }] });
+    assertDiagnosable(output.envelope);
+    assertZeroAiCalls(output.envelope);
+  });
   it('rejects a case-only abort at run scope', () => {
     expect(() => reportError(new CaseAbortedError('case aborted', 'run-value-missing', 'fill'), { scope: 'run' })).toThrow();
   });
@@ -430,7 +459,7 @@ describe('buildRunReport v3 interruption accounting', () => {
     } } as unknown as Omit<RunReportInput, keyof typeof BASE>);
 
     expect(output.exitCode).toBe(2);
-    expect(output.envelope.schemaVersion).toBe('3.13');
+    expect(output.envelope.schemaVersion).toBe('3.14');
     expect(output.envelope.summary).toEqual({ total: 2, passed: 0, failed: 0, errored: 1, skipped: 1 });
     expect(output.envelope.results).toContainEqual({ id: 'pending.test.md', file: 'pending.test.md', status: 'skipped' });
     expect(output.envelope.errors).toContainEqual(expect.objectContaining({ scope: 'run', code: 'INTERRUPTED' }));

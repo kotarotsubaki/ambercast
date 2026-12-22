@@ -154,3 +154,7 @@ description: ambercast 全体で使う用語の規範的な定義と、翻訳で
 ## 違いの種類 {#difference-kind}
 
 `difference` は成分のある指紋の不一致を分類する。`neighbor-names` は除外していない隣の名前のハッシュだけが異なり、`structure` は構造のハッシュが異なることを表す。成分がなければ、この分類を省く。
+
+## 保存したブラウザー状態 {#saved-browser-state}
+
+`targets.<name>.storageState` は保存した Cookie と localStorage から `run` と一覧表示以外の `heal` を開始する。ファイルの検証と対象コマンドは[設定](/ambercast/ja/reference/configuration/#saved-browser-state)を参照する。状態の読み込みは認証の確認ではない。

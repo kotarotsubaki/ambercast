@@ -725,6 +725,30 @@ npx ambercast check --list
 
 <LinkCard title="UI 变更后的测试自愈" href="/ambercast/zh-cn/tutorials/repair-your-first-drift/" description="在练习应用中尝试修复发生漂移的执行计划。" />
 
+## 保存的浏览器状态 \{#saved-browser-state}
+
+将 `auth/admin.json` 等状态文件加入 `.gitignore`，并将其视为凭据。不要将文件内容粘贴到提示词、报告或聊天中。使用仅具备测试所需权限的测试账号。避免使用真实个人账号或管理员账号；测试管理员角色时，应使用专用测试账号。
+
+如果测试依赖当前登录身份，为 `admin`、`member`、`guest` 等角色分别定义目标。让这些目标使用相同的 `baseUrl` 和不同的状态文件。在授权测试中，明确断言页面显示预期的用户或角色。过期或错误的状态可能使测试因错误的原因通过或失败。
+
+至少保留一个不配置 `storageState` 的目标，用于测试登录流程本身。保存的状态会跳过登录操作。
+
+状态过期后，使用自己的工具重新创建文件。在考虑 `heal` 之前，先重新执行 `run`。失败用例中的 `storage-state-unverified` 警告提示你检查登录状态。不要用 `heal` 掩盖登录过期的问题。
+
+`targets.<name>.storageState` 使用保存的 Cookie 和 localStorage 启动 `run` 及非列表模式的 `heal`。文件验证和命令范围见[配置](/ambercast/zh-cn/reference/configuration/#saved-browser-state)。加载状态不代表验证了身份。
+
+```json
+{
+  "$schema": "https://kotarotsubaki.github.io/ambercast/schemas/config.schema.json",
+  "targets": {
+    "session": {
+      "baseUrl": "https://example.test",
+      "storageState": "auth/admin.json"
+    }
+  }
+}
+```
+
 ---
 
 # 选择 AI 提供商
@@ -1447,6 +1471,7 @@ ambercast 按下面的顺序选择文件：
 | `testMatch` | string[] | `["**/*.test.md"]` | 受限的 `*`/`**` 匹配器。每个模式都必须以 `.test.md` 结尾，否则加载会以 `CONFIG_INVALID` 失败 | generate、run、check、heal（发现） |
 | `testIgnore` | string[] | `["**/.runs/**","**/*.ambercast.plan.json","**/*.ambercast.grounding.json"]` | 在包含匹配之后排除 | generate、run、check、heal（发现） |
 | `secrets.allow` | `SecretName[] \| "*"` | `[]` | 空数组表示每个机密名称都需要同意。`"*"` 不经同意就允许所有名称（不推荐）。非空数组只允许其中列出的名称 | generate、run、heal |
+| `targets.<name>.storageState` | string | 无 | 非空路径，见[保存状态](#saved-browser-state) | run, heal |
 | `targets.<name>.baseUrl` | string | `web-user` 上为 `http://localhost:3000` | 你写的每个目标都必须有；是不含字面量 `{{secrets.` 的 http(s) URL。替换整个目标记录 | generate（输入）；run、check、heal（执行计划引用的目标） |
 | `targets.<name>.surface` | `web` | — | TP1 中只有 `web`。这个可选字段在使用时解析为 `web`，而不是通过 schema 默认值 | generate；执行计划中的目标定义 |
 | `targets.<name>.description` | string | — | 可选的生成上下文 | generate |
@@ -1504,6 +1529,16 @@ heal 回放中的等待会计入 `heal.caseTimeoutMs`。`heal.caseTimeoutMs` 小
 - [发现模式](/ambercast/zh-cn/reference/discovery-patterns/#pattern-language)
 - [环境变量](/ambercast/zh-cn/reference/environment-variables/#configuration)
 - [ambercast run](/ambercast/zh-cn/reference/cli/run/#grounding-write-back)
+
+## 保存的浏览器状态 {#saved-browser-state}
+
+可选配置 `targets.<name>.storageState` 接受非空路径，例如 `auth/admin.json`。相对路径以配置文件所在目录为基准，也支持绝对路径。ambercast 不展开 `~` 或环境变量。`./`、`../` 等点路径段和重复分隔符会产生 `CONFIG_INVALID`。
+
+`run` 和非列表模式的 `heal` 在每次命令中只为每个引用的目标读取一次文件，包括读取失败。每个浏览器上下文接收首次内容的独立副本。未引用的目标、`generate`、`check`、列表模式及 `view` 均不读取该文件。
+
+文件必须采用 Playwright storage-state JSON 格式，包含 `cookies` 和 `origins` 数组。ambercast 应用所有来源的 Cookie 和 `origins[].localStorage`，不受 `secretSinkOrigins` 限制。顶层或 origin 的额外字段仅允许空数组、空对象或 null，随后会丢弃这些字段。非空 IndexedDB、OPFS 和未知额外数据会产生 `STORAGE_STATE_INVALID`。
+
+路径和内容均不进入执行计划或 `inputsDigest`。修改它们无需重新生成执行计划。
 
 ---
 
@@ -1646,7 +1681,7 @@ Source: https://kotarotsubaki.github.io/ambercast/zh-cn/reference/reports/
 
 | 字段 | 类型与约定 |
 | --- | --- |
-| `schemaVersion` | 字面量 `3.13` |
+| `schemaVersion` | 字面量 `3.14` |
 | `command` | `generate`、`run`、`check`、`heal` 或 `review` |
 | `startedAt` | 格式为 `YYYY-MM-DDTHH:mm:ssZ` 的 UTC 字符串 |
 | `durationMs` | 非负整数 |
@@ -1827,11 +1862,11 @@ schema 将 `warnings` 定义为可选字段。不含此字段的旧版报告仍�
 
 ## 错误 {#errors}
 
-报告错误是一个严格对象，作用域为整个运行或单个用例。每个条目都有 `scope`、`kind`、`code` 和 `message`。`hint` 对所有代码都是可选的，用例作用域的条目还有一个非空白的 `caseId`。`details` 是可选的，只存在于下面的十五个代码上。
+报告错误是一个严格对象，作用域为整个运行或单个用例。每个条目都有 `scope`、`kind`、`code` 和 `message`。`hint` 对所有代码都是可选的，用例作用域的条目还有一个非空白的 `caseId`。只有下面的十六个代码具有 `details` 字段。该字段对 `STORAGE_STATE_INVALID` 是必填的，对其余十五个代码是可选的。
 
 出现 `attempts` 时，其类型为 `Array<{ attempt: integer 1–5, code: ReportErrorCode }>`。`SecretRef` 的语法为 `{{secrets.<identifier>(.<identifier>)*}}`。
 
-| 错误代码 | 可选的 `details` 形状 |
+| 错误代码 | `details` 形状 |
 | --- | --- |
 | `AGENTIC_STEP_FAILED` | `{ stepId: non-whitespace string, actions: non-negative integer, assertions: non-negative integer, passedAssertions: non-negative integer, failedAssertions: non-negative integer, targetRejections: non-negative integer, lastFailedAssertion?: { check: "text-visible" \| "element-visible" \| "text-equals" \| "url-matches" \| "element-count", expected: string } }` 仅用例作用域。计数描述已完成的工具调用。 |
 | `CASE_ABORTED` | `{ reason: "run-reference-invalid" \| "run-value-missing" \| "secret-fill-incomplete" \| "agentic-no-terminal-evidence" \| "agentic-coverage-inexact" \| "agentic-proof-invalid" \| "grounding-secret-contaminated" \| "grounding-snapshot-invalid", stepId: string }` 仅用例作用域。`reason` 有八个已定义的取值。 |
@@ -1846,6 +1881,7 @@ schema 将 `warnings` 定义为可选字段。不含此字段的旧版报告仍�
 | `AI_EXECUTOR_UNAVAILABLE` | `{ attempts?: ... }` |
 | `UNEXPECTED_CRASH` | `{ cause: { name: "Error" \| "TypeError" \| "RangeError" \| "SyntaxError" \| "ReferenceError" \| "AbortError" \| "TimeoutError" } }` |
 | `FS_IO_ERROR` | `{ partiallyWritten: Array<"plan" \| "grounding"> }` 仅用例作用域。 |
+| `STORAGE_STATE_INVALID` | `{ target: 非空白字符串, reason: "missing" \| "unreadable" \| "invalid-json" \| "invalid-shape" \| "unsupported-content" \| "apply-failed" }` 仅用例作用域。必填。 |
 | `PROMPT_PATH_INVALID` | `{ path: non-whitespace string, reason: "outside-test-dir" \| "not-test-md" \| "no-name" }` |
 | `GROUNDING_UNRESOLVED` | `{ stepId: string, reason: "missing" \| "recoverable-miss" \| "no-candidate" \| "ambiguous" \| "proposal-rejected" \| "candidate-changed", proposalOutcome?: "none" \| "ambiguous" \| "found", proposalRole?: string, proposalName?: string, proposalMatchCount?: non-negative integer, rejection?: "not-unique" \| "snapshot-invalid" \| "fingerprint-unavailable" \| "role-mismatch", difference?: "neighbor-names" \| "structure", changedNames?: FingerprintNameSlot[], verification?: "fingerprint-mismatch" \| "element-not-found" \| "ambiguous-match" \| "snapshot-invalid" \| "secret-contaminated" }` 对于元素步骤，`missing` 表示不存在定位条目，`recoverable-miss` 表示已有条目与当前页面不匹配。新增可选字段见下表。 |
 
@@ -1933,16 +1969,16 @@ schema 将 `warnings` 定义为可选字段。不含此字段的旧版报告仍�
 只有写入方固定在当前的 schema 版本，查看器会宽松地读取任何 3.x 报告。下面的示例各展示一个命令的信封。
 
 ```json
-{"schemaVersion":"3.13","command":"generate","startedAt":"2026-09-06T00:00:00Z","durationMs":120,"summary":{"total":1,"passed":1,"failed":0,"errored":0,"skipped":0},"results":[{"id":"checkout.test.md","file":"checkout.test.md","planFile":"checkout.ambercast.plan.json","status":"generated","dryRun":false,"ambiguities":[],"secrets":[{"name":"LOGIN_PASSWORD","stepId":"fill-password","envVar":"AMBERCAST_SECRET_LOGIN_PASSWORD","allowed":true,"selectionSource":"target-slug"}],"durationMs":120,"aiCalls":1}],"errors":[]}
+{"schemaVersion":"3.14","command":"generate","startedAt":"2026-09-06T00:00:00Z","durationMs":120,"summary":{"total":1,"passed":1,"failed":0,"errored":0,"skipped":0},"results":[{"id":"checkout.test.md","file":"checkout.test.md","planFile":"checkout.ambercast.plan.json","status":"generated","dryRun":false,"ambiguities":[],"secrets":[{"name":"LOGIN_PASSWORD","stepId":"fill-password","envVar":"AMBERCAST_SECRET_LOGIN_PASSWORD","allowed":true,"selectionSource":"target-slug"}],"durationMs":120,"aiCalls":1}],"errors":[]}
 ```
 ```json
-{"schemaVersion":"3.13","command":"run","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[],"reportPersistence":"not-attempted"}
+{"schemaVersion":"3.14","command":"run","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[],"reportPersistence":"not-attempted"}
 ```
 ```json
-{"schemaVersion":"3.13","command":"check","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
+{"schemaVersion":"3.14","command":"check","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
 ```
 ```json
-{"schemaVersion":"3.13","command":"heal","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
+{"schemaVersion":"3.14","command":"heal","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
 ```
 
 ## 持久化兼容锚点 {#report-persistence}
@@ -1984,7 +2020,7 @@ run 的 `{ kind: 'neighbor-name-ignored', stepId, names, saved }` 表示本次�
 | `siblingBefore` | `the element before it` |
 | `siblingAfter` | `the element after it` |
 
-面向人的输出不单独显示 `binding.ignoredNames`。已保存的 3.12 及更早报告仍可读取，不补充新字段。新输出和公开 Schema 只接受 3.13。
+面向人的输出不单独显示 `binding.ignoredNames`。已保存的 3.12 及更早报告仍可读取，不补充新字段。新输出和公开 Schema 只接受 3.14。
 
 ## 可恢复的指纹差异 {#recoverable-differences}
 
@@ -2013,6 +2049,14 @@ The element was found, but the elements around it differ from the stored groundi
 
 `structure` 的 hint 保持不变。未知差异和其他验证结果的 message 和 hint 也保持不变。
 
+## 保存的浏览器状态 {#saved-browser-state}
+
+保存状态失败时返回 `STORAGE_STATE_INVALID`，类型为 usage，作用域为用例，退出码为 2。details 仅包含 `{target, reason}`。不包含原始异常或文件内容。
+
+报告 3.14 新增 `STORAGE_STATE_INVALID` 和带有 `{target}` 的 run 警告 `storage-state-unverified`。当用例为 failed 或 error 时，已获取且应用保存状态的每个目标会按目标名称顺序获得一条警告。passed、未获取的会话及 heal 结果不产生此警告。警告不改变状态、汇总或退出码。
+
+加载状态不代表验证了身份。若需要登录，请重新创建状态文件并重新运行用例。仅 Cookie 过期不会触发警告。
+
 ---
 
 # 错误代码
@@ -2026,6 +2070,7 @@ ambercast 用一组固定的错误代码报告运行级和用例级的失败。�
 
 | 错误代码 | 类别 | 作用域 | 退出码 | 触发条件 |
 | --- | --- | --- | --- | --- |
+| STORAGE_STATE_INVALID | usage | case | 2 | saved browser state invalid |
 | CONFIG_INVALID | usage | run/case | 2 | 配置无效 |
 | PROMPT_PATH_INVALID | usage | run only | 2 | 所选提示词路径不符合要求 |
 | SECRET_UNRESOLVED | usage | run/case | 2 | 机密未解析 |
@@ -2088,6 +2133,19 @@ ambercast 用一组固定的错误代码报告运行级和用例级的失败。�
 - [报告](/ambercast/zh-cn/reference/reports/#errors)
 - [退出码](/ambercast/zh-cn/reference/exit-codes/#exit-code-table)
 - [常见故障排查](/ambercast/zh-cn/how-to/troubleshoot/)
+
+## 保存的浏览器状态 {#saved-browser-state}
+
+保存状态失败时返回 `STORAGE_STATE_INVALID`，类型为 usage，作用域为用例，退出码为 2。details 仅包含 `{target, reason}`。不包含原始异常或文件内容。
+
+| reason | condition | recovery |
+| --- | --- | --- |
+| `missing` | 文件不存在。 | 创建配置的文件；相对路径以配置目录为基准。 |
+| `unreadable` | 无法读取文件。 | 指定可读文件。 |
+| `invalid-json` | JSON 无效。 | 使用浏览器状态准备工具重新创建文件。 |
+| `invalid-shape` | 状态格式无效。 | 提供 Playwright 格式的 cookies 和 origins[].localStorage。 |
+| `unsupported-content` | 包含非空的不支持数据。 | 仅导出 Cookie 和 localStorage。 |
+| `apply-failed` | 浏览器无法应用状态。 | 使用浏览器状态准备工具重新创建文件。 |
 
 ---
 
@@ -2244,7 +2302,7 @@ Ambercast 发布 JSON Schema draft 2020-12 文件，用来验证配置文件、�
 | config | `https://kotarotsubaki.github.io/ambercast/schemas/config.schema.json` | 未指定版本；config 无 `schemaVersion` | `ambercast config schema` | `Validates the parsed contents of a present Ambercast configuration file.` | 当前存在的配置文档。 | 可用 |
 | plan | `https://kotarotsubaki.github.io/ambercast/schemas/plan.v5.schema.json` | 5 | `ambercast plan schema v5` | `Validates the complete generated plan document that is reviewed and committed beside its source test prompt.` | 当前完整的 `PlanDocument`，包含目标（targets）与步骤（steps）。 | 可用 |
 | grounding | `https://kotarotsubaki.github.io/ambercast/schemas/grounding.v5.schema.json` | 5 | `ambercast grounding schema v5` | `Validates the committed grounding cache associated with one plan digest.` | 包含 `planDigest` 及以步骤为键的记录项的 `GroundingDocument`。 | 可用 |
-| report | `https://kotarotsubaki.github.io/ambercast/schemas/report.v3.schema.json` | 3 (`schemaVersion: "3.13"`) | `ambercast report schema v3.0` | `Zod schema for the complete versioned output of a reporting command.` | 结构化报告信封（envelope）及其命令专属结果。 | 可用 |
+| report | `https://kotarotsubaki.github.io/ambercast/schemas/report.v3.schema.json` | 3 (`schemaVersion: "3.14"`) | `ambercast report schema v3.0` | `Zod schema for the complete versioned output of a reporting command.` | 结构化报告信封（envelope）及其命令专属结果。 | 可用 |
 
 另有 6 个冻结快照，保留旧契约；定位缓存 v4 仍可读取。站点从已提交的文件发布这些快照，npm 软件包不导出它们。
 
@@ -2268,7 +2326,7 @@ Ambercast 发布 JSON Schema draft 2020-12 文件，用来验证配置文件、�
 | `plan.schema.json` | 执行计划 `schemaVersion` 为 5，并包含来源出处（provenance source）、目标（targets）与步骤（steps）的当前完整 `PlanDocument`。 | 转换为 JSON Schema 2020-12 的 Zod `PlanDocument`。 | `ambercast/schema/plan.json` → `./dist/schema/plan.schema.json` |
 | `grounding.schema.json` | 定位缓存 `schemaVersion` 为 5，并包含 `planDigest` 及以步骤为键的记录项的 `GroundingDocument`。 | 转换为 JSON Schema 2020-12 的 Zod `GroundingDocument`。 | `ambercast/schema/grounding.json` → `./dist/schema/grounding.schema.json` |
 | `config.schema.json` | `$schema` 为必填项，其余声明的设置项均为可选项的当前配置文档。 | 转换为 JSON Schema 2020-12 的 Zod `RawConfig`。 | `ambercast/schema/config.json` → `./dist/schema/config.schema.json` |
-| `report.schema.json` | Report `schemaVersion` 为 3.13 的结构化报告信封（envelope）及其命令专属结果。 | 转换为 JSON Schema 2020-12 的 Zod `ReportEnvelope`。 | `ambercast/schema/report.json` → `./dist/schema/report.schema.json` |
+| `report.schema.json` | Report `schemaVersion` 为 3.14 的结构化报告信封（envelope）及其命令专属结果。 | 转换为 JSON Schema 2020-12 的 Zod `ReportEnvelope`。 | `ambercast/schema/report.json` → `./dist/schema/report.schema.json` |
 
 `npm run build` 先编译软件包，再运行 `node dist/schema-gen.js`。该脚本递归创建 Schema 目录，并写入上述 4 个 Schema 文件。它还会在 `dist/manifest/` 下写入清单文件。
 
@@ -2284,7 +2342,7 @@ Ambercast 发布 JSON Schema draft 2020-12 文件，用来验证配置文件、�
 
 ## 报告 Schema {#report-schema}
 
-`report.schema.json` 与其他 Schema 一同生成，并导出为 `ambercast/schema/report.json` → `./dist/schema/report.schema.json`。它验证结构化报告信封及其命令专属结果。验证范围包括 Report `schemaVersion` 3.13、必需的步骤 Target 标识，以及已执行的 run 与已完成的 heal 结果中的会话清单。
+`report.schema.json` 与其他 Schema 一同生成，并导出为 `ambercast/schema/report.json` → `./dist/schema/report.schema.json`。它验证结构化报告信封及其命令专属结果。验证范围包括 Report `schemaVersion` 3.14、必需的步骤 Target 标识，以及已执行的 run 与已完成的 heal 结果中的会话清单。
 
 ## 另请参阅 {#see-also}
 
@@ -2293,6 +2351,10 @@ Ambercast 发布 JSON Schema draft 2020-12 文件，用来验证配置文件、�
 - [配置](/ambercast/zh-cn/reference/configuration/#key-table)
 - [符合性](/ambercast/zh-cn/spec/conformance/)
 - [报告](/ambercast/zh-cn/reference/reports/#envelope)
+
+## 保存的浏览器状态 {#saved-browser-state}
+
+`targets.<name>.storageState` 使用保存的 Cookie 和 localStorage 启动 `run` 及非列表模式的 `heal`。文件验证和命令范围见[配置](/ambercast/zh-cn/reference/configuration/#saved-browser-state)。加载状态不代表验证了身份。
 
 ---
 
@@ -2357,6 +2419,14 @@ schema 变更都不会就地迁移。每次变更的处理方式如下。
 - [新鲜度与摘要](/ambercast/zh-cn/spec/freshness/)
 - [新鲜度后果](/ambercast/zh-cn/spec/freshness/#freshness-consequences)
 - [规范变更日志](/ambercast/zh-cn/spec/changelog/)
+
+## 保存的浏览器状态 {#saved-browser-state}
+
+| package | Plan | Grounding | report |
+| --- | --- | --- | --- |
+| unreleased | `5` | `5` | `3.14` |
+
+`targets.<name>.storageState` 使用保存的 Cookie 和 localStorage 启动 `run` 及非列表模式的 `heal`。文件验证和命令范围见[配置](/ambercast/zh-cn/reference/configuration/#saved-browser-state)。加载状态不代表验证了身份。
 
 ---
 
@@ -2555,6 +2625,14 @@ Source: https://kotarotsubaki.github.io/ambercast/zh-cn/reference/changelog/
 - [在不同版本间升级](/ambercast/zh-cn/how-to/upgrade/)
 - [规范变更日志](/ambercast/zh-cn/spec/changelog/)
 
+## 保存的浏览器状态 {#saved-browser-state}
+
+`targets.<name>.storageState` 使用保存的 Cookie 和 localStorage 启动 `run` 及非列表模式的 `heal`。文件验证和命令范围见[配置](/ambercast/zh-cn/reference/configuration/#saved-browser-state)。加载状态不代表验证了身份。
+
+报告 3.14 新增 `STORAGE_STATE_INVALID` 和带有 `{target}` 的 run 警告 `storage-state-unverified`。当用例为 failed 或 error 时，已获取且应用保存状态的每个目标会按目标名称顺序获得一条警告。passed、未获取的会话及 heal 结果不产生此警告。警告不改变状态、汇总或退出码。
+
+加载状态不代表验证了身份。若需要登录，请重新创建状态文件并重新运行用例。仅 Cookie 过期不会触发警告。
+
 ---
 
 # 安全策略
@@ -2736,6 +2814,10 @@ Source: https://kotarotsubaki.github.io/ambercast/zh-cn/reference/glossary/
 ## 差异类型 {#difference-kind}
 
 `difference` 对含成分的指纹不匹配分类。`neighbor-names` 表示只有未忽略的邻近名称哈希不同；`structure` 表示结构哈希不同。没有成分时，ambercast 省略此分类。
+
+## 保存的浏览器状态 {#saved-browser-state}
+
+`targets.<name>.storageState` 使用保存的 Cookie 和 localStorage 启动 `run` 及非列表模式的 `heal`。文件验证和命令范围见[配置](/ambercast/zh-cn/reference/configuration/#saved-browser-state)。加载状态不代表验证了身份。
 
 ---
 
@@ -2966,6 +3048,10 @@ Source: https://kotarotsubaki.github.io/ambercast/zh-cn/reference/cli/generate/
 
 进程退出码的取值及其优先级由[退出码](/ambercast/zh-cn/reference/exit-codes/#aggregation-priority)规定，各个退出码列在[退出码表](/ambercast/zh-cn/reference/exit-codes/#exit-code-table)中。`--allow-empty` 决定空选择是否贡献退出码 `5`，详见[配置](/ambercast/zh-cn/reference/configuration/#file-selection)。
 
+## 保存的浏览器状态 {#saved-browser-state}
+
+`targets.<name>.storageState` 使用保存的 Cookie 和 localStorage 启动 `run` 及非列表模式的 `heal`。文件验证和命令范围见[配置](/ambercast/zh-cn/reference/configuration/#saved-browser-state)。加载状态不代表验证了身份。
+
 ---
 
 # ambercast run
@@ -3055,6 +3141,10 @@ v5 之前写入的定位缓存没有成分，因此会多停止一次。第一�
 
 resolve 文字变化前，先确认页面显示的是预期记录。[报告](/ambercast/zh-cn/reference/reports/#neighbor-name-warnings)说明本次新增的忽略槽位及保存结果。
 
+## 保存的浏览器状态 {#saved-browser-state}
+
+`targets.<name>.storageState` 使用保存的 Cookie 和 localStorage 启动 `run` 及非列表模式的 `heal`。文件验证和命令范围见[配置](/ambercast/zh-cn/reference/configuration/#saved-browser-state)。加载状态不代表验证了身份。
+
 ---
 
 # ambercast check
@@ -3116,6 +3206,10 @@ Source: https://kotarotsubaki.github.io/ambercast/zh-cn/reference/cli/check/
 
 - 不可信的产物贡献退出码 `4`。
 - 未被允许的空选择贡献退出码 `5`。
+
+## 保存的浏览器状态 {#saved-browser-state}
+
+`targets.<name>.storageState` 使用保存的 Cookie 和 localStorage 启动 `run` 及非列表模式的 `heal`。文件验证和命令范围见[配置](/ambercast/zh-cn/reference/configuration/#saved-browser-state)。加载状态不代表验证了身份。
 
 ---
 
@@ -3185,6 +3279,10 @@ heal 会缓冲执行计划和定位缓存的写入，直到获得授权后才结
 进程退出码的取值及其优先级由[退出码](/ambercast/zh-cn/reference/exit-codes/#aggregation-priority)规定，各个退出码列在[退出码表](/ambercast/zh-cn/reference/exit-codes/#exit-code-table)中。
 
 相关页面：[配置](/ambercast/zh-cn/reference/configuration/#grounding)、[报告](/ambercast/zh-cn/reference/reports/#heal-results)、[文件布局](/ambercast/zh-cn/reference/file-layout/#run-artifacts)
+
+## 保存的浏览器状态 {#saved-browser-state}
+
+`targets.<name>.storageState` 使用保存的 Cookie 和 localStorage 启动 `run` 及非列表模式的 `heal`。文件验证和命令范围见[配置](/ambercast/zh-cn/reference/configuration/#saved-browser-state)。加载状态不代表验证了身份。
 
 ---
 
@@ -3306,6 +3404,10 @@ view requires --allow-headless when no interactive terminal is attached.
 
 相关页面：[CLI 概览](/ambercast/zh-cn/reference/cli/overview/#command-surface)、[报告](/ambercast/zh-cn/reference/reports/#envelope)、[配置](/ambercast/zh-cn/reference/configuration/#key-table)、[ambercast mcp](/ambercast/zh-cn/reference/cli/mcp/#usage)
 
+## 保存的浏览器状态 {#saved-browser-state}
+
+`targets.<name>.storageState` 使用保存的 Cookie 和 localStorage 启动 `run` 及非列表模式的 `heal`。文件验证和命令范围见[配置](/ambercast/zh-cn/reference/configuration/#saved-browser-state)。加载状态不代表验证了身份。
+
 ---
 
 # ambercast mcp
@@ -3415,7 +3517,7 @@ Source: https://kotarotsubaki.github.io/ambercast/zh-cn/spec/overview/
 | 执行计划的 `schemaVersion` | `5` | `src/core/ir/schema.ts:62` |
 | 定位缓存的 `schemaVersion` | `5`, `4` | `src/core/ir/schema.ts:74` |
 | 指纹算法 | `a11y-neighborhood-v2` | `src/core/ir/schema.ts:303` |
-| Report `schemaVersion` | `3.13` | `src/report/schema.ts:58` |
+| Report `schemaVersion` | `3.14` | `src/report/schema.ts:58` |
 
 ## 阅读顺序 {#reading-order}
 
@@ -3482,6 +3584,31 @@ Source: https://kotarotsubaki.github.io/ambercast/zh-cn/spec/plan-document/
 |  | `assertion` | `TraceAssert` | required | strict trace assertion | 瞬态终态证据。 | `src/core/ir/schema.ts:1188` |
 
 `GeneratedPlanResponseForPolicy` 把 AI 的 `verificationIntent` 断言放宽为 `JsonValue`。`GeneratedPlanResponseRequest` 允许空的 `verificationIntent`。两者都是瞬态形式，绝不会成为已提交的执行计划形式 (`src/core/ir/schema.ts:1636,1672`)。
+
+## 保存的浏览器状态 {#saved-browser-state}
+
+可选配置 `targets.<name>.storageState` 接受非空路径，例如 `auth/admin.json`。相对路径以配置文件所在目录为基准，也支持绝对路径。ambercast 不展开 `~` 或环境变量。`./`、`../` 等点路径段和重复分隔符会产生 `CONFIG_INVALID`。
+
+`run` 和非列表模式的 `heal` 在每次命令中只为每个引用的目标读取一次文件，包括读取失败。每个浏览器上下文接收首次内容的独立副本。未引用的目标、`generate`、`check`、列表模式及 `view` 均不读取该文件。
+
+文件必须采用 Playwright storage-state JSON 格式，包含 `cookies` 和 `origins` 数组。ambercast 应用所有来源的 Cookie 和 `origins[].localStorage`，不受 `secretSinkOrigins` 限制。顶层或 origin 的额外字段仅允许空数组、空对象或 null，随后会丢弃这些字段。非空 IndexedDB、OPFS 和未知额外数据会产生 `STORAGE_STATE_INVALID`。
+
+路径和内容均不进入执行计划或 `inputsDigest`。修改它们无需重新生成执行计划。
+
+保存状态失败时返回 `STORAGE_STATE_INVALID`，类型为 usage，作用域为用例，退出码为 2。details 仅包含 `{target, reason}`。不包含原始异常或文件内容。
+
+| reason | condition |
+| --- | --- |
+| `missing` | 文件不存在。 |
+| `unreadable` | 无法读取文件。 |
+| `invalid-json` | JSON 无效。 |
+| `invalid-shape` | 状态格式无效。 |
+| `unsupported-content` | 包含非空的不支持数据。 |
+| `apply-failed` | 浏览器无法应用状态。 |
+
+报告 3.14 新增 `STORAGE_STATE_INVALID` 和带有 `{target}` 的 run 警告 `storage-state-unverified`。当用例为 failed 或 error 时，已获取且应用保存状态的每个目标会按目标名称顺序获得一条警告。passed、未获取的会话及 heal 结果不产生此警告。警告不改变状态、汇总或退出码。
+
+加载状态不代表验证了身份。若需要登录，请重新创建状态文件并重新运行用例。仅 Cookie 过期不会触发警告。
 
 ## 设计理由 {#rationale}
 
@@ -4311,6 +4438,7 @@ Source: https://kotarotsubaki.github.io/ambercast/zh-cn/spec/changelog/
 
 | 变更 | 证据 | 迁移义务 |
 | --- | --- | --- |
+| report 3.13 → 3.14: `STORAGE_STATE_INVALID`, `storage-state-unverified`, `targets.<name>.storageState` | `repo:src/report/schema.ts`, `repo:src/core/config/schema.ts` | 路径或内容变更无需重新生成执行计划或定位缓存。 |
 | 带截止时间的轮询也适用于已保存元素条目的比对。出现未命中后，ambercast 最多等待 100ms 后重新比对，直到条目匹配或步骤截止时间已过；比对本身另需时间。截止时间的最终观测匹配则回放继续，不匹配则停止或重新解析。定位缓存、执行计划、报告和配置的格式不变。 | `repo:src/usecases/run.ts` | 无需迁移。依赖已保存条目未命中后立即停止的测试，需要预留最长 `resolveTimeoutMs` 的等待。 |
 | report 3.12 → 3.13 新增步骤 `binding.ignoredNames`、`neighbor-name-ignored` 警告，以及 recoverable-miss 的 `verification`、`difference` 和 `changedNames`。 | `repo:src/report/schema.ts`, `repo:src/usecases/run.ts` | 已保存的 3.12 及更早报告仍可读取，不补充新字段。新输出和公开 Schema 只接受 3.13。 |
 | 定位缓存 v4 → v5 为元素记录项添加可选的 `components` 和 `ignoredNames`。跨次回放可使用已保存的邻近名称忽略槽位；同次回放的操作仍由完整指纹保护。 | `src/core/ir/schema.ts`、`src/core/ir/fingerprint.ts` | v4 仍可读取，无须重新生成。新写入的文档使用 v5；没有改动的运行保持文件不变。v5 Schema 仅接受 v5，v4 Schema 保持冻结。旧版 ambercast 无法读取 v5；回退时通过 `ambercast run --resolve --update-cache` 重新生成定位缓存。 |
@@ -4509,6 +4637,10 @@ resolve 文字变化前，先确认页面显示的是预期记录。[报告](/am
 
 相关链接：[自愈模型](/ambercast/zh-cn/explanation/healing-model/#three-stages)、[UI 变更后的测试自愈](/ambercast/zh-cn/tutorials/repair-your-first-drift/)
 
+## 保存的浏览器状态 {#saved-browser-state}
+
+`targets.<name>.storageState` 使用保存的 Cookie 和 localStorage 启动 `run` 及非列表模式的 `heal`。文件验证和命令范围见[配置](/ambercast/zh-cn/reference/configuration/#saved-browser-state)。加载状态不代表验证了身份。
+
 ---
 
 # 自愈模型
@@ -4624,6 +4756,20 @@ ambercast 在发送或保存无障碍树的字符串和键之前，会隐去其�
 机密值只在运行时从 `AMBERCAST_SECRET_<NAME>` 解析。提供方只能看到名称，看不到值。但描述性的名称并非无害，批准之前请检查每个被提议的名称。
 
 相关链接：[管理机密](/ambercast/zh-cn/how-to/manage-secrets/)、[环境变量](/ambercast/zh-cn/reference/environment-variables/)、[安全策略](/ambercast/zh-cn/reference/security-policy/)
+
+## 保存的浏览器状态 {#saved-browser-state}
+
+将 `auth/admin.json` 等状态文件加入 `.gitignore`，并将其视为凭据。不要将文件内容粘贴到提示词、报告或聊天中。使用仅具备测试所需权限的测试账号。避免使用真实个人账号或管理员账号；测试管理员角色时，应使用专用测试账号。
+
+如果测试依赖当前登录身份，为 `admin`、`member`、`guest` 等角色分别定义目标。让这些目标使用相同的 `baseUrl` 和不同的状态文件。在授权测试中，明确断言页面显示预期的用户或角色。过期或错误的状态可能使测试因错误的原因通过或失败。
+
+至少保留一个不配置 `storageState` 的目标，用于测试登录流程本身。保存的状态会跳过登录操作。
+
+状态过期后，使用自己的工具重新创建文件。在考虑 `heal` 之前，先重新执行 `run`。失败用例中的 `storage-state-unverified` 警告提示你检查登录状态。不要用 `heal` 掩盖登录过期的问题。
+
+`targets.<name>.storageState` 使用保存的 Cookie 和 localStorage 启动 `run` 及非列表模式的 `heal`。文件验证和命令范围见[配置](/ambercast/zh-cn/reference/configuration/#saved-browser-state)。加载状态不代表验证了身份。
+
+ambercast 不将保存状态的内容复制到执行计划、定位缓存、跟踪记录、报告、标准输出、标准错误或提供商提示词中。状态值不注册为密钥。屏幕上显示的值、`DEBUG=pw:*` 输出，以及你自己添加到 Codex 配置中的 MCP 工具不在此保护范围内。命令使用 AI 时，提供商可能看到登录后的页面。使用 Codex 作为提供商时，状态文件的内容不会通过 Codex 内置工具传给 AI。
 
 ---
 
@@ -4813,11 +4959,12 @@ Source: https://kotarotsubaki.github.io/ambercast/zh-cn/agents/operating-contrac
 
 ## 按报告错误决定下一步 {#next-action-by-report-error}
 
-报告 schema 定义了十五种用法代码与八种环境代码。`INTERRUPTED` 属于整次运行，受影响的用例以 `skipped` 行表示。每个会被产生的错误码恰好属于下表的一行。遗留的 `SECRET_GRANT_UNATTRIBUTABLE` 不会被产生，也没有对应的行。
+报告 schema 定义了十六种用法代码与八种环境代码。`INTERRUPTED` 属于整次运行，受影响的用例以 `skipped` 行表示。每个会被产生的错误码恰好属于下表的一行。遗留的 `SECRET_GRANT_UNATTRIBUTABLE` 不会被产生，也没有对应的行。
 
 | 错误码 | 下一步安全动作 |
 | --- | --- |
 | `CONFIG_INVALID`、`PROMPT_PATH_INVALID`、`TARGET_UNRESOLVED`、`EXECUTOR_UNSUPPORTED`、`PROMPT_AMBIGUOUS` | 阅读对应的参考页，不要猜测取值，直接修正边界。 |
+| `STORAGE_STATE_INVALID` | 检查 `details.reason` 并修正或重新创建状态文件。 |
 | `SECRET_UNRESOLVED`、`SECRET_LITERAL_REJECTED`、`SECRET_ENV_VAR_COLLISION`、`SECRET_SYNTAX_REJECTED` | 修正机密引用或环境变量，不要把值写进提示词。 |
 | `SECRET_CONSENT_REQUIRED` | 以交互方式取得批准，或把评审过的名称加入 `secrets.allow`。不要当作已同意而重试。 |
 | `MISSING_PLAN`、`STALE_PLAN`、`INTEGRITY_VIOLATION` | 视产物为不可信，走过期产物恢复流程。 |
@@ -4827,6 +4974,12 @@ Source: https://kotarotsubaki.github.io/ambercast/zh-cn/agents/operating-contrac
 | `INTERRUPTED` | 视剩余工作为未完成，不要推断用例结果。 |
 
 相关链接：[错误代码](/ambercast/zh-cn/reference/error-codes/)、[读取结构化输出](/ambercast/zh-cn/agents/reading-structured-output/#decision-tree)、[常见故障排查](/ambercast/zh-cn/how-to/troubleshoot/)
+
+## 保存的浏览器状态 {#saved-browser-state}
+
+`targets.<name>.storageState` 使用保存的 Cookie 和 localStorage 启动 `run` 及非列表模式的 `heal`。文件验证和命令范围见[配置](/ambercast/zh-cn/reference/configuration/#saved-browser-state)。加载状态不代表验证了身份。
+
+ambercast 不将保存状态的内容复制到执行计划、定位缓存、跟踪记录、报告、标准输出、标准错误或提供商提示词中。状态值不注册为密钥。屏幕上显示的值、`DEBUG=pw:*` 输出，以及你自己添加到 Codex 配置中的 MCP 工具不在此保护范围内。命令使用 AI 时，提供商可能看到登录后的页面。使用 Codex 作为提供商时，状态文件的内容不会通过 Codex 内置工具传给 AI。
 
 ---
 

@@ -61,6 +61,8 @@ import { runInitCommand, type InitCommandDeps, type InitCommandInput, type InitC
 import { runMcpCommand } from '#runtime/mcp-command.js';
 import { runRunCommand } from '#runtime/run-command.js';
 import { AmbercastError, prepareViewCommand, VIEW_COPY } from '#runtime/view-command.js';
+
+export const STORAGE_STATE_UNVERIFIED_MESSAGE = VIEW_COPY.detail.storageStateUnverified;
 import { startLocalReportServer } from '#adapters/http/local-report-server.js';
 
 interface ParsedGenerateCommand {
@@ -312,6 +314,9 @@ export function renderHumanReport(
       for (const value of item.warnings as readonly unknown[]) {
         if (value === null || typeof value !== 'object') continue;
         const warning = value as { readonly kind?: unknown; readonly message?: unknown; readonly stepId?: unknown };
+        if (report.command === 'run' && warning.kind === 'storage-state-unverified' && 'target' in value && typeof value.target === 'string') {
+          resultLines.push(`  ${colorize('warning', '33', color)}: ${escapeControlChars(STORAGE_STATE_UNVERIFIED_MESSAGE.replace('{target}', () => String(value.target)))}`);
+        }
         if (warning.kind === 'assert-held-before-actions' && typeof warning.stepId === 'string') {
           resultLines.push(`  ${colorize('warning', '33', color)}: ${escapeControlChars(warning.stepId)}: this assertion already held before the preceding actions ran, so it may not verify their effect`);
         }

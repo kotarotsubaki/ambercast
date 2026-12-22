@@ -83,3 +83,5 @@ resolveの前に、ページが意図したレコードを表示しているか�
 ヒーリングは、フェイルクローズの基準再生から始め、失敗が残るときだけ修復を試みる。
 
 関連リンク: [ヒーリングモデル](/ambercast/ja/explanation/healing-model/#three-stages)、[UI変更後にテストを修復する](/ambercast/ja/tutorials/repair-your-first-drift/)
+
+## [状態](/ambercast/ja/reference/configuration/#saved-browser-state) {#saved-browser-state}

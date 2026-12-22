@@ -61,3 +61,11 @@ schema 变更都不会就地迁移。每次变更的处理方式如下。
 - [新鲜度与摘要](/ambercast/zh-cn/spec/freshness/)
 - [新鲜度后果](/ambercast/zh-cn/spec/freshness/#freshness-consequences)
 - [规范变更日志](/ambercast/zh-cn/spec/changelog/)
+
+## 保存的浏览器状态 {#saved-browser-state}
+
+| package | Plan | Grounding | report |
+| --- | --- | --- | --- |
+| unreleased | `5` | `5` | `3.14` |
+
+`targets.<name>.storageState` 使用保存的 Cookie 和 localStorage 启动 `run` 及非列表模式的 `heal`。文件验证和命令范围见[配置](/ambercast/zh-cn/reference/configuration/#saved-browser-state)。加载状态不代表验证了身份。

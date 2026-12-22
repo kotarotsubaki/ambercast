@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import type { AmbercastError, ReportableErrorKind } from '#core/errors/types.js';
 import {
   AgenticStepFailedDetails,
@@ -19,7 +20,22 @@ import {
   type ReportErrorCode,
 } from './schema.js';
 
+// STORAGE_STATE_INVALID maps to case-only usage evidence and exit 2. Project
+// only target and the closed reason, never paths, validation issues, or causes.
+// Fixed reason-specific messages and hints keep parser/browser text out of
+// reports even in debug mode. The run-only unverified warning is advisory and
+// cannot alter this error mapping or the case's result.
 const CAUSE_NAMES = new Set(['Error', 'TypeError', 'RangeError', 'SyntaxError', 'ReferenceError', 'AbortError', 'TimeoutError']);
+
+/** Remediation uses classified reasons without retaining source exceptions. */
+export const STORAGE_STATE_INVALID_HINTS = {
+  missing: "Create the file configured by targets.{target}.storageState. Relative paths are resolved from the configuration file's directory.",
+  unreadable: 'Check that targets.{target}.storageState points to a readable file.',
+  'invalid-json': 'Recreate the file with your browser-state setup tool. Its contents were omitted.',
+  'invalid-shape': 'Provide cookies and origins[].localStorage in the Playwright storage-state format.',
+  'unsupported-content': 'Export only cookies and localStorage.',
+  'apply-failed': 'Recreate the file with your browser-state setup tool. Its contents were omitted.',
+} as const;
 
 function readRecordField(value: unknown, key: string): unknown {
   try {
@@ -105,6 +121,7 @@ export const REPORT_ERROR_DETAILS = {
   interrupted: { kind: 'environment', code: 'INTERRUPTED' },
   'case-aborted': { kind: 'environment', code: 'CASE_ABORTED' },
   'prompt-ambiguous': { kind: 'usage', code: 'PROMPT_AMBIGUOUS' },
+  'storage-state-invalid': { kind: 'usage', code: 'STORAGE_STATE_INVALID' },
 } as const satisfies Record<ReportableErrorKind, {
   readonly kind: 'usage' | 'environment';
   readonly code: ReportErrorCode;
@@ -205,7 +222,7 @@ export function projectReportErrorDetails(
   }
   if ((error.kind === 'secret-env-var-collision' || error.kind === 'secret-consent-required' ||
     error.kind === 'secret-syntax-rejected' || error.kind === 'agentic-step-failed' ||
-    error.kind === 'case-aborted' || error.kind === 'prompt-ambiguous') && location.scope === 'run') {
+    error.kind === 'case-aborted' || error.kind === 'prompt-ambiguous' || error.kind === 'storage-state-invalid') && location.scope === 'run') {
     throw new Error(`Error kind ${error.kind} cannot be serialized at run scope.`);
   }
 
@@ -213,6 +230,7 @@ export function projectReportErrorDetails(
   let parsed: { success: boolean; data?: unknown; error?: { issues: readonly { path: PropertyKey[]; message: string }[] } } | undefined;
   let fsIoDetails: { partiallyWritten: ('plan' | 'grounding')[] } | undefined;
   let groundingHint: string | undefined;
+  let storageStateHint: string | undefined;
   const reportableKind = error.kind as ReportableErrorKind;
   switch (reportableKind) {
     case 'ai-response-invalid':
@@ -303,6 +321,12 @@ export function projectReportErrorDetails(
     case 'config-invalid': case 'secret-unresolved': case 'target-unresolved': case 'missing-plan':
     case 'stale-ir': case 'integrity-violation': case 'interrupted':
       break;
+    case 'storage-state-invalid': {
+      const candidate = z.strictObject({ target: z.string(), reason: z.enum(['missing', 'unreadable', 'invalid-json', 'invalid-shape', 'unsupported-content', 'apply-failed']) }).safeParse({ target: readRecordField(sourceDetails, 'target'), reason: readRecordField(sourceDetails, 'reason') });
+      parsed = candidate;
+      if (candidate.success) storageStateHint = STORAGE_STATE_INVALID_HINTS[candidate.data.reason].replace('{target}', () => candidate.data.target);
+      break;
+    }
     default:
       assertNever(reportableKind);
   }
@@ -311,7 +335,9 @@ export function projectReportErrorDetails(
   }
   const tableHint = 'hint' in mapping ? mapping.hint : undefined;
   const instanceHint = readRecordField(sourceDetails, 'hint');
-  const hint = error.kind === 'grounding-unresolved' && parsed?.success
+  const hint = error.kind === 'storage-state-invalid' && parsed?.success
+    ? storageStateHint
+    : error.kind === 'grounding-unresolved' && parsed?.success
     ? groundingHint
     : tableHint ?? (typeof instanceHint === 'string' ? instanceHint : undefined);
   return { ok: true, ...(parsed?.success ? { details: parsed.data } : fsIoDetails ? { details: fsIoDetails } : {}),

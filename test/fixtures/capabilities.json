@@ -16,7 +16,7 @@
   "schemaVersions": {
     "plan": 5,
     "grounding": 5,
-    "report": "3.13"
+    "report": "3.14"
   },
   "fingerprintAlgorithm": "a11y-neighborhood-v2",
   "exitCodes": [
@@ -43,6 +43,7 @@
     "GROUNDING_UNRESOLVED",
     "EXECUTOR_UNSUPPORTED",
     "PROMPT_AMBIGUOUS",
+    "STORAGE_STATE_INVALID",
     "BROWSER_LAUNCH_FAILED",
     "AI_EXECUTOR_UNAVAILABLE",
     "AI_RESPONSE_INVALID",

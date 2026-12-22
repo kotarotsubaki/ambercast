@@ -154,3 +154,7 @@ This registry is the index of literal tokens that translators keep verbatim acro
 ## Difference kind {#difference-kind}
 
 `difference` classifies a fingerprint mismatch with components: `neighbor-names` means only non-ignored neighboring name hashes differ; `structure` means the structure hash differs. Without components, ambercast omits this classification.
+
+## Saved browser state {#saved-browser-state}
+
+`targets.<name>.storageState` starts `run` and non-list `heal` contexts with saved cookies and localStorage. See [Configuration](/ambercast/reference/configuration/#saved-browser-state) for file validation and command scope. Loading state does not verify authentication.

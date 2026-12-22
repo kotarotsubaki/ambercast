@@ -725,6 +725,32 @@ npx ambercast check --list
 
 <LinkCard title="UI変更後にテストを修復する" href="/ambercast/ja/tutorials/repair-your-first-drift/" description="練習用アプリで、ドリフトした計画を修復する流れを試す。" />
 
+## 保存したブラウザー状態 \{#saved-browser-state}
+
+保存状態ファイルは認証情報として扱い、`auth/admin.json` などを `.gitignore` に追加する。内容をプロンプト、レポート、チャットへ貼り付けてはならない。テストには必要最小限の権限を持つテストアカウントを使う。実在の個人アカウントや管理者アカウントは避け、管理者ロールの検証には専用のテストアカウントを使う。
+
+サインイン中の利用者に依存するテストでは、`admin`、`member`、`guest` などのロールごとにターゲットを定義する。同じ `baseUrl` に異なる状態ファイルを指定する。
+
+認可テストでは、期待する利用者やロールがページに表示されることを明示的に検証する。古い状態や別の利用者の状態は、誤った理由でテストを成功または失敗させる可能性がある。
+
+サインイン操作自体のテスト用に、`storageState` を指定しないターゲットを最低1つ残す。保存状態を使うとサインイン操作を省略するためである。
+
+状態の有効期限が切れたら、自分のツールでファイルを再作成する。`heal` を検討する前に `run` を再実行する。失敗したケースの `storage-state-unverified` 警告は、サインイン状態を確認する手掛かりである。期限切れのサインインを隠すために `heal` を使ってはならない。
+
+`targets.<name>.storageState` は保存した Cookie と localStorage から `run` と一覧表示以外の `heal` を開始する。ファイルの検証と対象コマンドは[設定](/ambercast/ja/reference/configuration/#saved-browser-state)を参照する。状態の読み込みは認証の確認ではない。
+
+```json
+{
+  "$schema": "https://kotarotsubaki.github.io/ambercast/schemas/config.schema.json",
+  "targets": {
+    "session": {
+      "baseUrl": "https://example.test",
+      "storageState": "auth/admin.json"
+    }
+  }
+}
+```
+
 ---
 
 # AIプロバイダーの選択
@@ -1447,6 +1473,7 @@ ambercast は、次の順でファイルを選ぶ。
 | `testMatch` | string[] | `["**/*.test.md"]` | `*`/`**` に限った一致規則。すべてのパターンは `.test.md` で終わる必要があり、そうでなければ読み込みは `CONFIG_INVALID` で失敗する | generate、run、check、heal（検出） |
 | `testIgnore` | string[] | `["**/.runs/**","**/*.ambercast.plan.json","**/*.ambercast.grounding.json"]` | 包含の判定のあとで除外する | generate、run、check、heal（検出） |
 | `secrets.allow` | `SecretName[] \| "*"` | `[]` | 空配列は、すべてのシークレット名に同意を求める。`"*"` は同意なしですべての名前を許可する（非推奨）。空でない配列は、列挙した名前だけを許可する | generate、run、heal |
+| `targets.<name>.storageState` | string | なし | 空でないパス。[保存状態](#saved-browser-state)を参照 | run, heal |
 | `targets.<name>.baseUrl` | string | `web-user` では `http://localhost:3000` | 自分で書くすべてのターゲットで必須。リテラルの `{{secrets.` を含まない http(s) URL。ターゲットのレコード全体を置き換える | generate（入力）、run、check、heal（計画が参照するターゲット） |
 | `targets.<name>.surface` | `web` | — | TP1 では `web` だけである。省略可能なフィールドで、スキーマの既定値ではなく、使用時に `web` に解決される | generate、計画のターゲット定義 |
 | `targets.<name>.description` | string | — | 任意の生成コンテキスト | generate |
@@ -1504,6 +1531,16 @@ heal の再生の中の待ちは、`heal.caseTimeoutMs` の経過に数える。
 - [ディスカバリーパターン](/ambercast/ja/reference/discovery-patterns/#pattern-language)
 - [環境変数](/ambercast/ja/reference/environment-variables/#configuration)
 - [ambercast run](/ambercast/ja/reference/cli/run/#grounding-write-back)
+
+## 保存したブラウザー状態 {#saved-browser-state}
+
+任意の `targets.<name>.storageState` に `auth/admin.json` などの空でないパスを指定する。相対パスの基準は設定ファイルのディレクトリであり、絶対パスも指定できる。`~` や環境変数は展開しない。`./`、`../` などのドット区間と重複した区切り文字は `CONFIG_INVALID` になる。
+
+`run` と一覧表示以外の `heal` は、参照するターゲットごとにコマンド内で一度だけファイルを読む。失敗した読み取りも共有する。各ブラウザーコンテキストには最初の内容の独立したコピーを渡す。未参照のターゲット、`generate`、`check`、一覧表示、`view` はファイルを読まない。
+
+ファイルには Playwright の storage-state 形式で `cookies` と `origins` の配列を指定する。`secretSinkOrigins` に関係なく、全オリジンの Cookie と `origins[].localStorage` を適用する。トップレベルと各 origin の追加フィールドは空配列、空オブジェクト、null の場合だけ許可し、破棄する。空でない IndexedDB、OPFS、未知の追加データは `STORAGE_STATE_INVALID` になる。
+
+パスと内容は計画や `inputsDigest` に含まれない。変更しても計画の再生成は不要である。
 
 ---
 
@@ -1646,7 +1683,7 @@ Source: https://kotarotsubaki.github.io/ambercast/ja/reference/reports/
 
 | フィールド | 型と規則 |
 | --- | --- |
-| `schemaVersion` | リテラル `3.13` |
+| `schemaVersion` | リテラル `3.14` |
 | `command` | `generate`、`run`、`check`、`heal`、`review` のいずれか |
 | `startedAt` | `YYYY-MM-DDTHH:mm:ssZ` 形式の UTC 文字列 |
 | `durationMs` | 非負の整数 |
@@ -1819,11 +1856,11 @@ Stage 3 が、論理的なシークレット名の集合が変わったことを
 
 ## エラー {#errors}
 
-レポートのエラーは、実行全体またはケース 1 つを範囲とする厳格なオブジェクトである。すべての項目が `scope`、`kind`、`code`、`message` を持つ。`hint` はどのコードでも任意で、ケースを範囲とする項目はさらに空白でない `caseId` を持つ。`details` は任意で、次の 15 個のコードにだけ存在する。
+レポートのエラーは、実行全体またはケース 1 つを範囲とする厳格なオブジェクトである。すべての項目が `scope`、`kind`、`code`、`message` を持つ。`hint` はどのコードでも任意で、ケースを範囲とする項目はさらに空白でない `caseId` を持つ。`details` を持つのは次の 16 個のコードのみである。`STORAGE_STATE_INVALID` では必須で、残りの 15 個では任意である。
 
 `attempts` が現れる場合、型は `Array<{ attempt: integer 1–5, code: ReportErrorCode }>` である。`SecretRef` の構文は `{{secrets.<identifier>(.<identifier>)*}}` である。
 
-| コード | 任意の `details` の形 |
+| コード | `details` の形 |
 | --- | --- |
 | `AGENTIC_STEP_FAILED` | `{ stepId: non-whitespace string, actions: non-negative integer, assertions: non-negative integer, passedAssertions: non-negative integer, failedAssertions: non-negative integer, targetRejections: non-negative integer, lastFailedAssertion?: { check: "text-visible" \| "element-visible" \| "text-equals" \| "url-matches" \| "element-count", expected: string } }` ケースの範囲のみ。カウンターは完了したツール呼び出しを数える。 |
 | `CASE_ABORTED` | `{ reason: "run-reference-invalid" \| "run-value-missing" \| "secret-fill-incomplete" \| "agentic-no-terminal-evidence" \| "agentic-coverage-inexact" \| "agentic-proof-invalid" \| "grounding-secret-contaminated" \| "grounding-snapshot-invalid", stepId: string }` ケースの範囲のみ。`reason` の定義済みの値は 8 つである。 |
@@ -1838,6 +1875,7 @@ Stage 3 が、論理的なシークレット名の集合が変わったことを
 | `AI_EXECUTOR_UNAVAILABLE` | `{ attempts?: ... }` |
 | `UNEXPECTED_CRASH` | `{ cause: { name: "Error" \| "TypeError" \| "RangeError" \| "SyntaxError" \| "ReferenceError" \| "AbortError" \| "TimeoutError" } }` |
 | `FS_IO_ERROR` | `{ partiallyWritten: Array<"plan" \| "grounding"> }` ケースの範囲のみ。 |
+| `STORAGE_STATE_INVALID` | `{ target: 空白だけではない文字列, reason: "missing" \| "unreadable" \| "invalid-json" \| "invalid-shape" \| "unsupported-content" \| "apply-failed" }` ケースの範囲のみ。必須。 |
 | `PROMPT_PATH_INVALID` | `{ path: non-whitespace string, reason: "outside-test-dir" \| "not-test-md" \| "no-name" }` |
 | `GROUNDING_UNRESOLVED` | `{ stepId: string, reason: "missing" \| "recoverable-miss" \| "no-candidate" \| "ambiguous" \| "proposal-rejected" \| "candidate-changed", proposalOutcome?: "none" \| "ambiguous" \| "found", proposalRole?: string, proposalName?: string, proposalMatchCount?: non-negative integer, rejection?: "not-unique" \| "snapshot-invalid" \| "fingerprint-unavailable" \| "role-mismatch", difference?: "neighbor-names" \| "structure", changedNames?: FingerprintNameSlot[], verification?: "fingerprint-mismatch" \| "element-not-found" \| "ambiguous-match" \| "snapshot-invalid" \| "secret-contaminated" }` 要素ステップでは、`missing` はグラウンディングの項目が存在しないことを、`recoverable-miss` は既存の項目が現在のページと合わないことを示す。追加の任意項目は下表を参照する。 |
 
@@ -1925,16 +1963,16 @@ Stage 3 が、論理的なシークレット名の集合が変わったことを
 現在のスキーマのバージョンに固定されるのは、書き込み側だけである。ビューアーは、3.x のレポートであれば寛容に読む。次の例は、コマンドごとのエンベロープを 1 つずつ示す。
 
 ```json
-{"schemaVersion":"3.13","command":"generate","startedAt":"2026-09-06T00:00:00Z","durationMs":120,"summary":{"total":1,"passed":1,"failed":0,"errored":0,"skipped":0},"results":[{"id":"checkout.test.md","file":"checkout.test.md","planFile":"checkout.ambercast.plan.json","status":"generated","dryRun":false,"ambiguities":[],"secrets":[{"name":"LOGIN_PASSWORD","stepId":"fill-password","envVar":"AMBERCAST_SECRET_LOGIN_PASSWORD","allowed":true,"selectionSource":"target-slug"}],"durationMs":120,"aiCalls":1}],"errors":[]}
+{"schemaVersion":"3.14","command":"generate","startedAt":"2026-09-06T00:00:00Z","durationMs":120,"summary":{"total":1,"passed":1,"failed":0,"errored":0,"skipped":0},"results":[{"id":"checkout.test.md","file":"checkout.test.md","planFile":"checkout.ambercast.plan.json","status":"generated","dryRun":false,"ambiguities":[],"secrets":[{"name":"LOGIN_PASSWORD","stepId":"fill-password","envVar":"AMBERCAST_SECRET_LOGIN_PASSWORD","allowed":true,"selectionSource":"target-slug"}],"durationMs":120,"aiCalls":1}],"errors":[]}
 ```
 ```json
-{"schemaVersion":"3.13","command":"run","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[],"reportPersistence":"not-attempted"}
+{"schemaVersion":"3.14","command":"run","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[],"reportPersistence":"not-attempted"}
 ```
 ```json
-{"schemaVersion":"3.13","command":"check","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
+{"schemaVersion":"3.14","command":"check","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
 ```
 ```json
-{"schemaVersion":"3.13","command":"heal","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
+{"schemaVersion":"3.14","command":"heal","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
 ```
 
 ## 永続化の互換アンカー {#report-persistence}
@@ -1976,7 +2014,7 @@ runの `{ kind: 'neighbor-name-ignored', stepId, names, saved }` は、この実
 | `siblingBefore` | `the element before it` |
 | `siblingAfter` | `the element after it` |
 
-人向けの出力は `binding.ignoredNames` を別途表示しない。保存済みの3.12以前のレポートは、新項目を補わずに読める。新しい出力と公開スキーマは3.13だけを受け入れる。
+人向けの出力は `binding.ignoredNames` を別途表示しない。保存済みの3.12以前のレポートは、新項目を補わずに読める。新しい出力と公開スキーマは3.14だけを受け入れる。
 
 ## 回復可能な指紋の違い {#recoverable-differences}
 
@@ -2005,6 +2043,14 @@ The element was found, but the elements around it differ from the stored groundi
 
 `structure` のhintは変わらない。種類が不明な場合と、ほかの照合結果のmessageとhintも変わらない。
 
+## 保存したブラウザー状態 {#saved-browser-state}
+
+保存状態の失敗は `STORAGE_STATE_INVALID`（usage、ケース単位、終了コード 2）になる。details は `{target, reason}` のみである。元の例外とファイルの内容は含めない。
+
+レポート 3.14 は `STORAGE_STATE_INVALID` と、`{target}` を持つ run の警告 `storage-state-unverified` を追加する。ケースが failed または error の場合、保存状態を適用した取得済みセッションごとに一件をターゲット名順で付ける。passed、未取得のセッション、heal の結果には付けない。警告はステータス、集計、終了コードを変えない。
+
+状態の読み込みは認証の確認ではない。サインインが必要なら状態ファイルを作り直してケースを再実行する。Cookie の期限切れだけでは警告を出さない。
+
 ---
 
 # エラーコード
@@ -2018,6 +2064,7 @@ ambercast は、実行単位とケース単位の失敗を、固定のエラー�
 
 | コード | 種別 | スコープ | 終了コード | 条件 |
 | --- | --- | --- | --- | --- |
+| STORAGE_STATE_INVALID | usage | case | 2 | saved browser state invalid |
 | CONFIG_INVALID | usage | run/case | 2 | 設定が不正である |
 | PROMPT_PATH_INVALID | usage | run only | 2 | 選んだプロンプトのパスが条件を満たさない |
 | SECRET_UNRESOLVED | usage | run/case | 2 | シークレットが未解決である |
@@ -2080,6 +2127,19 @@ ambercast は、実行単位とケース単位の失敗を、固定のエラー�
 - [レポート](/ambercast/ja/reference/reports/#errors)
 - [終了コード](/ambercast/ja/reference/exit-codes/#exit-code-table)
 - [一般的な障害のトラブルシューティング](/ambercast/ja/how-to/troubleshoot/)
+
+## 保存したブラウザー状態 {#saved-browser-state}
+
+保存状態の失敗は `STORAGE_STATE_INVALID`（usage、ケース単位、終了コード 2）になる。details は `{target, reason}` のみである。元の例外とファイルの内容は含めない。
+
+| reason | condition | recovery |
+| --- | --- | --- |
+| `missing` | ファイルがない。 | 設定したファイルを作成する。相対パスは設定ディレクトリを基準にする。 |
+| `unreadable` | ファイルを読めない。 | 読み取り可能なファイルを指定する。 |
+| `invalid-json` | JSON が不正である。 | ブラウザー状態の準備ツールで作り直す。 |
+| `invalid-shape` | 形式が不正である。 | Playwright 形式の cookies と origins[].localStorage を用意する。 |
+| `unsupported-content` | 空でない未対応データがある。 | Cookie と localStorage のみを書き出す。 |
+| `apply-failed` | ブラウザーへの適用に失敗した。 | ブラウザー状態の準備ツールで作り直す。 |
 
 ---
 
@@ -2238,7 +2298,7 @@ ambercast は JSON Schema draft 2020-12 のファイルを公開する。これ�
 | config | `https://kotarotsubaki.github.io/ambercast/schemas/config.schema.json` | バージョンなし（config には `schemaVersion` がない） | `ambercast config schema` | `Validates the parsed contents of a present Ambercast configuration file.` | 存在する設定ドキュメント。 | 利用可能 |
 | plan | `https://kotarotsubaki.github.io/ambercast/schemas/plan.v5.schema.json` | 5 | `ambercast plan schema v5` | `Validates the complete generated plan document that is reviewed and committed beside its source test prompt.` | targets と steps を含む、現在の完成した `PlanDocument`。 | 利用可能 |
 | grounding | `https://kotarotsubaki.github.io/ambercast/schemas/grounding.v5.schema.json` | 5 | `ambercast grounding schema v5` | `Validates the committed grounding cache associated with one plan digest.` | `planDigest` とステップをキーとするエントリを持つ `GroundingDocument`。 | 利用可能 |
-| report | `https://kotarotsubaki.github.io/ambercast/schemas/report.v3.schema.json` | 3 (`schemaVersion: "3.13"`) | `ambercast report schema v3.0` | `Zod schema for the complete versioned output of a reporting command.` | 構造化されたレポートエンベロープとコマンド固有の結果。 | 利用可能 |
+| report | `https://kotarotsubaki.github.io/ambercast/schemas/report.v3.schema.json` | 3 (`schemaVersion: "3.14"`) | `ambercast report schema v3.0` | `Zod schema for the complete versioned output of a reporting command.` | 構造化されたレポートエンベロープとコマンド固有の結果。 | 利用可能 |
 
 6つの凍結スナップショットが旧契約を保持する。v4のグラウンディングは引き続き読み取れる。サイトはコミット済みのファイルからこれらを公開し、npm パッケージはエクスポートしない。
 
@@ -2262,7 +2322,7 @@ ambercast は JSON Schema draft 2020-12 のファイルを公開する。これ�
 | `plan.schema.json` | 計画の `schemaVersion` が 5 であり、provenance source、targets、steps を含む現在の完成した `PlanDocument`。 | JSON Schema 2020-12 に変換した Zod の `PlanDocument`。 | `ambercast/schema/plan.json` → `./dist/schema/plan.schema.json` |
 | `grounding.schema.json` | グラウンディングの `schemaVersion` が 5 であり、`planDigest` とステップをキーとするエントリを持つ `GroundingDocument`。 | JSON Schema 2020-12 に変換した Zod の `GroundingDocument`。 | `ambercast/schema/grounding.json` → `./dist/schema/grounding.schema.json` |
 | `config.schema.json` | `$schema` が必須で、宣言される設定はそれ以外すべて任意である、存在する設定ドキュメント。 | JSON Schema 2020-12 に変換した Zod の `RawConfig`。 | `ambercast/schema/config.json` → `./dist/schema/config.schema.json` |
-| `report.schema.json` | Report の `schemaVersion` 3.13 を持つ、構造化されたレポートエンベロープとコマンド固有の結果。 | JSON Schema 2020-12 に変換した Zod の `ReportEnvelope`。 | `ambercast/schema/report.json` → `./dist/schema/report.schema.json` |
+| `report.schema.json` | Report の `schemaVersion` 3.14 を持つ、構造化されたレポートエンベロープとコマンド固有の結果。 | JSON Schema 2020-12 に変換した Zod の `ReportEnvelope`。 | `ambercast/schema/report.json` → `./dist/schema/report.schema.json` |
 
 `npm run build` はパッケージをコンパイルした後に `node dist/schema-gen.js` を実行する。このスクリプトはスキーマディレクトリを再帰的に作成し、上記 4 つのスキーマファイルを書き出す。`dist/manifest/` 配下にはマニフェストファイルも書き出す。
 
@@ -2278,7 +2338,7 @@ ambercast は JSON Schema draft 2020-12 のファイルを公開する。これ�
 
 ## レポートスキーマ {#report-schema}
 
-`report.schema.json` は他のスキーマとともに生成され、`ambercast/schema/report.json` → `./dist/schema/report.schema.json` としてエクスポートされる。このスキーマは、構造化されたレポートエンベロープとコマンド固有の結果を検証する。対象には、Report の `schemaVersion` 3.13、必須のステップ Target 識別情報、実行された run と完了した heal の結果にあるセッション一覧が含まれる。
+`report.schema.json` は他のスキーマとともに生成され、`ambercast/schema/report.json` → `./dist/schema/report.schema.json` としてエクスポートされる。このスキーマは、構造化されたレポートエンベロープとコマンド固有の結果を検証する。対象には、Report の `schemaVersion` 3.14、必須のステップ Target 識別情報、実行された run と完了した heal の結果にあるセッション一覧が含まれる。
 
 ## 関連項目 {#see-also}
 
@@ -2287,6 +2347,10 @@ ambercast は JSON Schema draft 2020-12 のファイルを公開する。これ�
 - [設定](/ambercast/ja/reference/configuration/#key-table)
 - [適合性](/ambercast/ja/spec/conformance/)
 - [レポート](/ambercast/ja/reference/reports/#envelope)
+
+## 保存したブラウザー状態 {#saved-browser-state}
+
+`targets.<name>.storageState` は保存した Cookie と localStorage から `run` と一覧表示以外の `heal` を開始する。ファイルの検証と対象コマンドは[設定](/ambercast/ja/reference/configuration/#saved-browser-state)を参照する。状態の読み込みは認証の確認ではない。
 
 ---
 
@@ -2351,6 +2415,14 @@ Source: https://kotarotsubaki.github.io/ambercast/ja/reference/compatibility/
 - [鮮度とダイジェスト](/ambercast/ja/spec/freshness/)
 - [鮮度の帰結](/ambercast/ja/spec/freshness/#freshness-consequences)
 - [仕様変更履歴](/ambercast/ja/spec/changelog/)
+
+## 保存したブラウザー状態 {#saved-browser-state}
+
+| package | Plan | Grounding | report |
+| --- | --- | --- | --- |
+| unreleased | `5` | `5` | `3.14` |
+
+`targets.<name>.storageState` は保存した Cookie と localStorage から `run` と一覧表示以外の `heal` を開始する。ファイルの検証と対象コマンドは[設定](/ambercast/ja/reference/configuration/#saved-browser-state)を参照する。状態の読み込みは認証の確認ではない。
 
 ---
 
@@ -2549,6 +2621,14 @@ Source: https://kotarotsubaki.github.io/ambercast/ja/reference/changelog/
 - [バージョン間のアップグレード](/ambercast/ja/how-to/upgrade/)
 - [仕様変更履歴](/ambercast/ja/spec/changelog/)
 
+## 保存したブラウザー状態 {#saved-browser-state}
+
+`targets.<name>.storageState` は保存した Cookie と localStorage から `run` と一覧表示以外の `heal` を開始する。ファイルの検証と対象コマンドは[設定](/ambercast/ja/reference/configuration/#saved-browser-state)を参照する。状態の読み込みは認証の確認ではない。
+
+レポート 3.14 は `STORAGE_STATE_INVALID` と、`{target}` を持つ run の警告 `storage-state-unverified` を追加する。ケースが failed または error の場合、保存状態を適用した取得済みセッションごとに一件をターゲット名順で付ける。passed、未取得のセッション、heal の結果には付けない。警告はステータス、集計、終了コードを変えない。
+
+状態の読み込みは認証の確認ではない。サインインが必要なら状態ファイルを作り直してケースを再実行する。Cookie の期限切れだけでは警告を出さない。
+
 ---
 
 # セキュリティポリシー
@@ -2730,6 +2810,10 @@ Source: https://kotarotsubaki.github.io/ambercast/ja/reference/glossary/
 ## 違いの種類 {#difference-kind}
 
 `difference` は成分のある指紋の不一致を分類する。`neighbor-names` は除外していない隣の名前のハッシュだけが異なり、`structure` は構造のハッシュが異なることを表す。成分がなければ、この分類を省く。
+
+## 保存したブラウザー状態 {#saved-browser-state}
+
+`targets.<name>.storageState` は保存した Cookie と localStorage から `run` と一覧表示以外の `heal` を開始する。ファイルの検証と対象コマンドは[設定](/ambercast/ja/reference/configuration/#saved-browser-state)を参照する。状態の読み込みは認証の確認ではない。
 
 ---
 
@@ -2962,6 +3046,10 @@ Source: https://kotarotsubaki.github.io/ambercast/ja/reference/cli/generate/
 
 終了コードの値と優先順位は[終了コード](/ambercast/ja/reference/exit-codes/#aggregation-priority)が定め、個々のコードは[終了コードの表](/ambercast/ja/reference/exit-codes/#exit-code-table)にある。`--allow-empty` は、空の選択が終了コード `5` に寄与するかどうかを決める（[設定](/ambercast/ja/reference/configuration/#file-selection)を参照する）。
 
+## 保存したブラウザー状態 {#saved-browser-state}
+
+`targets.<name>.storageState` は保存した Cookie と localStorage から `run` と一覧表示以外の `heal` を開始する。ファイルの検証と対象コマンドは[設定](/ambercast/ja/reference/configuration/#saved-browser-state)を参照する。状態の読み込みは認証の確認ではない。
+
 ---
 
 # ambercast run
@@ -3047,6 +3135,10 @@ v5より前のグラウンディングには成分がないため、停止がも
 
 表示の変化をresolveする前に、ページが意図したレコードを表示しているか確認する。[レポート](/ambercast/ja/reference/reports/#neighbor-name-warnings)で、新たに除外したスロットと保存の成否を確認できる。
 
+## 保存したブラウザー状態 {#saved-browser-state}
+
+`targets.<name>.storageState` は保存した Cookie と localStorage から `run` と一覧表示以外の `heal` を開始する。ファイルの検証と対象コマンドは[設定](/ambercast/ja/reference/configuration/#saved-browser-state)を参照する。状態の読み込みは認証の確認ではない。
+
 ---
 
 # ambercast check
@@ -3108,6 +3200,10 @@ Source: https://kotarotsubaki.github.io/ambercast/ja/reference/cli/check/
 
 - 信頼できない成果物は、終了コード `4` に寄与する。
 - 許可されていない空の選択は、終了コード `5` に寄与する。
+
+## 保存したブラウザー状態 {#saved-browser-state}
+
+`targets.<name>.storageState` は保存した Cookie と localStorage から `run` と一覧表示以外の `heal` を開始する。ファイルの検証と対象コマンドは[設定](/ambercast/ja/reference/configuration/#saved-browser-state)を参照する。状態の読み込みは認証の確認ではない。
 
 ---
 
@@ -3177,6 +3273,10 @@ heal は、認可された確定まで計画とグラウンディングの書き
 終了コードの値と優先順位は[終了コード](/ambercast/ja/reference/exit-codes/#aggregation-priority)が定め、個々のコードは[終了コードの表](/ambercast/ja/reference/exit-codes/#exit-code-table)にある。
 
 関連ページ: [設定](/ambercast/ja/reference/configuration/#grounding)、[レポート](/ambercast/ja/reference/reports/#heal-results)、[ファイルレイアウト](/ambercast/ja/reference/file-layout/#run-artifacts)
+
+## 保存したブラウザー状態 {#saved-browser-state}
+
+`targets.<name>.storageState` は保存した Cookie と localStorage から `run` と一覧表示以外の `heal` を開始する。ファイルの検証と対象コマンドは[設定](/ambercast/ja/reference/configuration/#saved-browser-state)を参照する。状態の読み込みは認証の確認ではない。
 
 ---
 
@@ -3298,6 +3398,10 @@ view requires --allow-headless when no interactive terminal is attached.
 
 関連ページ: [CLIの概要](/ambercast/ja/reference/cli/overview/#command-surface)、[レポート](/ambercast/ja/reference/reports/#envelope)、[設定](/ambercast/ja/reference/configuration/#key-table)、[ambercast mcp](/ambercast/ja/reference/cli/mcp/#usage)
 
+## 保存したブラウザー状態 {#saved-browser-state}
+
+`targets.<name>.storageState` は保存した Cookie と localStorage から `run` と一覧表示以外の `heal` を開始する。ファイルの検証と対象コマンドは[設定](/ambercast/ja/reference/configuration/#saved-browser-state)を参照する。状態の読み込みは認証の確認ではない。
+
 ---
 
 # ambercast mcp
@@ -3407,7 +3511,7 @@ Source: https://kotarotsubaki.github.io/ambercast/ja/spec/overview/
 | 計画の `schemaVersion` | `5` | `src/core/ir/schema.ts:62` |
 | グラウンディングの `schemaVersion` | `5`, `4` | `src/core/ir/schema.ts:74` |
 | フィンガープリントのアルゴリズム | `a11y-neighborhood-v2` | `src/core/ir/schema.ts:303` |
-| Report `schemaVersion` | `3.13` | `src/report/schema.ts:58` |
+| Report `schemaVersion` | `3.14` | `src/report/schema.ts:58` |
 
 ## 読解順序 {#reading-order}
 
@@ -3478,6 +3582,31 @@ Source: https://kotarotsubaki.github.io/ambercast/ja/spec/plan-document/
 |  | `assertion` | `TraceAssert` | required | strict trace assertion | 一時的な終端エビデンス。 | `src/core/ir/schema.ts:1188` |
 
 `GeneratedPlanResponseForPolicy` は、AI の `verificationIntent` のアサーションを `JsonValue` に緩める。`GeneratedPlanResponseRequest` は、空の `verificationIntent` を許す。どちらも一時的な形式であり、コミットする計画の形式にはならない（`src/core/ir/schema.ts:1636,1672`）。
+
+## 保存したブラウザー状態 {#saved-browser-state}
+
+任意の `targets.<name>.storageState` に `auth/admin.json` などの空でないパスを指定する。相対パスの基準は設定ファイルのディレクトリであり、絶対パスも指定できる。`~` や環境変数は展開しない。`./`、`../` などのドット区間と重複した区切り文字は `CONFIG_INVALID` になる。
+
+`run` と一覧表示以外の `heal` は、参照するターゲットごとにコマンド内で一度だけファイルを読む。失敗した読み取りも共有する。各ブラウザーコンテキストには最初の内容の独立したコピーを渡す。未参照のターゲット、`generate`、`check`、一覧表示、`view` はファイルを読まない。
+
+ファイルには Playwright の storage-state 形式で `cookies` と `origins` の配列を指定する。`secretSinkOrigins` に関係なく、全オリジンの Cookie と `origins[].localStorage` を適用する。トップレベルと各 origin の追加フィールドは空配列、空オブジェクト、null の場合だけ許可し、破棄する。空でない IndexedDB、OPFS、未知の追加データは `STORAGE_STATE_INVALID` になる。
+
+パスと内容は計画や `inputsDigest` に含まれない。変更しても計画の再生成は不要である。
+
+保存状態の失敗は `STORAGE_STATE_INVALID`（usage、ケース単位、終了コード 2）になる。details は `{target, reason}` のみである。元の例外とファイルの内容は含めない。
+
+| reason | condition |
+| --- | --- |
+| `missing` | ファイルがない。 |
+| `unreadable` | ファイルを読めない。 |
+| `invalid-json` | JSON が不正である。 |
+| `invalid-shape` | 形式が不正である。 |
+| `unsupported-content` | 空でない未対応データがある。 |
+| `apply-failed` | ブラウザーへの適用に失敗した。 |
+
+レポート 3.14 は `STORAGE_STATE_INVALID` と、`{target}` を持つ run の警告 `storage-state-unverified` を追加する。ケースが failed または error の場合、保存状態を適用した取得済みセッションごとに一件をターゲット名順で付ける。passed、未取得のセッション、heal の結果には付けない。警告はステータス、集計、終了コードを変えない。
+
+状態の読み込みは認証の確認ではない。サインインが必要なら状態ファイルを作り直してケースを再実行する。Cookie の期限切れだけでは警告を出さない。
 
 ## 設計根拠 {#rationale}
 
@@ -4323,6 +4452,7 @@ Source: https://kotarotsubaki.github.io/ambercast/ja/spec/changelog/
 
 | 変更 | エビデンス | 移行義務 |
 | --- | --- | --- |
+| report 3.13 → 3.14: `STORAGE_STATE_INVALID`, `storage-state-unverified`, `targets.<name>.storageState` | `repo:src/report/schema.ts`, `repo:src/core/config/schema.ts` | パスや内容の変更による計画・グラウンディングの再生成は不要である。 |
 | 締切つきのポーリングを、保存済みの要素エントリの照合にも適用する。ミスの後は、最大 100ms 待って、エントリが一致するかステップの締切を過ぎるまで照合し直す。照合そのものの時間は別にかかる。締切の時点の最終観測で一致すれば再生が続き、一致しなければ止まるか、取り直す。グラウンディング、計画、レポート、設定の形式は変わらない。 | `repo:src/usecases/run.ts` | 移行は不要。保存済みエントリのミスですぐ止まることに頼るテストは、最大 `resolveTimeoutMs` の待ちを見込む。 |
 | report 3.12 → 3.13 は step の `binding.ignoredNames`、`neighbor-name-ignored` 警告と、recoverable-miss の `verification`、`difference`、`changedNames` を追加する。 | `repo:src/report/schema.ts`, `repo:src/usecases/run.ts` | 保存済みの3.12以前のレポートは、新項目を補わずに読める。新しい出力と公開スキーマは3.13だけを受け入れる。 |
 | グラウンディング v4 → v5 は、要素エントリに省略可能な `components` と `ignoredNames` を追加する。実行をまたぐ照合は保存済みの隣接する名前の除外を使える。同じ実行内の操作は完全な指紋で保護する。 | `src/core/ir/schema.ts`、`src/core/ir/fingerprint.ts` | v4は読み取れるため、再生成は不要である。文書の新しい書き込みはv5になり、変更のない実行はファイルを変更しない。v5スキーマはv5だけを受け入れ、v4スキーマは凍結版として残る。旧版の ambercast はv5を読み取れない。旧版へ戻す場合は `ambercast run --resolve --update-cache` でグラウンディングを再生成する。 |
@@ -4515,6 +4645,8 @@ resolveの前に、ページが意図したレコードを表示しているか�
 
 関連リンク: [ヒーリングモデル](/ambercast/ja/explanation/healing-model/#three-stages)、[UI変更後にテストを修復する](/ambercast/ja/tutorials/repair-your-first-drift/)
 
+## [状態](/ambercast/ja/reference/configuration/#saved-browser-state) {#saved-browser-state}
+
 ---
 
 # ヒーリングモデル
@@ -4630,6 +4762,22 @@ ambercastは、アクセシビリティツリーの文字列とキーに含ま�
 シークレットの値は、実行時に `AMBERCAST_SECRET_<NAME>` から解決する。プロバイダーが見るのは名前だけで、値は見ない。ただし、説明的な名前が無害とは限らない。承認する前に、提案された名前を確かめる。
 
 関連リンク: [シークレットの管理](/ambercast/ja/how-to/manage-secrets/)、[環境変数](/ambercast/ja/reference/environment-variables/)、[セキュリティポリシー](/ambercast/ja/reference/security-policy/)
+
+## 保存したブラウザー状態 {#saved-browser-state}
+
+保存状態ファイルは認証情報として扱い、`auth/admin.json` などを `.gitignore` に追加する。内容をプロンプト、レポート、チャットへ貼り付けてはならない。テストには必要最小限の権限を持つテストアカウントを使う。実在の個人アカウントや管理者アカウントは避け、管理者ロールの検証には専用のテストアカウントを使う。
+
+サインイン中の利用者に依存するテストでは、`admin`、`member`、`guest` などのロールごとにターゲットを定義する。同じ `baseUrl` に異なる状態ファイルを指定する。
+
+認可テストでは、期待する利用者やロールがページに表示されることを明示的に検証する。古い状態や別の利用者の状態は、誤った理由でテストを成功または失敗させる可能性がある。
+
+サインイン操作自体のテスト用に、`storageState` を指定しないターゲットを最低1つ残す。保存状態を使うとサインイン操作を省略するためである。
+
+状態の有効期限が切れたら、自分のツールでファイルを再作成する。`heal` を検討する前に `run` を再実行する。失敗したケースの `storage-state-unverified` 警告は、サインイン状態を確認する手掛かりである。期限切れのサインインを隠すために `heal` を使ってはならない。
+
+`targets.<name>.storageState` は保存した Cookie と localStorage から `run` と一覧表示以外の `heal` を開始する。ファイルの検証と対象コマンドは[設定](/ambercast/ja/reference/configuration/#saved-browser-state)を参照する。状態の読み込みは認証の確認ではない。
+
+ambercast は保存状態の内容を計画、グラウンディング、トレース、レポート、標準出力、標準エラー、プロバイダーへのプロンプトにコピーしない。状態の値はシークレットとして登録しない。画面に表示された値、`DEBUG=pw:*` の出力、自分の Codex の設定に追加した MCP ツールによる読み取りは保護の対象外である。AI を使うコマンドではプロバイダーがサインイン後の画面を見る場合がある。プロバイダーに Codex を使うとき、状態ファイルの内容が Codex に内蔵のツールから AI に渡ることはない。
 
 ---
 
@@ -4819,11 +4967,12 @@ Source: https://kotarotsubaki.github.io/ambercast/ja/agents/operating-contract/
 
 ## レポートのエラーごとの次の行動 {#next-action-by-report-error}
 
-レポートスキーマは、15個の使用方法コードと8個の環境コードを定義している。`INTERRUPTED`は実行単位のエラーで、影響を受けたケースは`skipped`の行に表れる。生成されうるコードは、次のどれか1行に当てはまる。レガシーの`SECRET_GRANT_UNATTRIBUTABLE`は生成されず、行を持たない。
+レポートスキーマは、16個の使用方法コードと8個の環境コードを定義している。`INTERRUPTED`は実行単位のエラーで、影響を受けたケースは`skipped`の行に表れる。生成されうるコードは、次のどれか1行に当てはまる。レガシーの`SECRET_GRANT_UNATTRIBUTABLE`は生成されず、行を持たない。
 
 | コード | 次の安全な行動 |
 | --- | --- |
 | `CONFIG_INVALID`、`PROMPT_PATH_INVALID`、`TARGET_UNRESOLVED`、`EXECUTOR_UNSUPPORTED`、`PROMPT_AMBIGUOUS` | 該当するリファレンスを読み、値を推測せずに境界を直す |
+| `STORAGE_STATE_INVALID` | `details.reason` を確認し、保存状態のファイルを修正または再作成する。 |
 | `SECRET_UNRESOLVED`、`SECRET_LITERAL_REJECTED`、`SECRET_ENV_VAR_COLLISION`、`SECRET_SYNTAX_REJECTED` | シークレットの参照と環境変数を直す。値をプロンプトへ書かない |
 | `SECRET_CONSENT_REQUIRED` | 対話で承認を得るか、レビュー済みの名前を`secrets.allow`へ加える。同意済みとして再試行しない |
 | `MISSING_PLAN`、`STALE_PLAN`、`INTEGRITY_VIOLATION` | 成果物を信頼せず、古い成果物の復旧手順に従う |
@@ -4833,6 +4982,12 @@ Source: https://kotarotsubaki.github.io/ambercast/ja/agents/operating-contract/
 | `INTERRUPTED` | 残りの作業を未完了として扱い、ケースの結果を推測しない |
 
 関連リンク: [エラーコード](/ambercast/ja/reference/error-codes/)、[構造化出力の読み取り](/ambercast/ja/agents/reading-structured-output/#decision-tree)、[一般的な障害のトラブルシューティング](/ambercast/ja/how-to/troubleshoot/)
+
+## 保存したブラウザー状態 {#saved-browser-state}
+
+`targets.<name>.storageState` は保存した Cookie と localStorage から `run` と一覧表示以外の `heal` を開始する。ファイルの検証と対象コマンドは[設定](/ambercast/ja/reference/configuration/#saved-browser-state)を参照する。状態の読み込みは認証の確認ではない。
+
+ambercast は保存状態の内容を計画、グラウンディング、トレース、レポート、標準出力、標準エラー、プロバイダーへのプロンプトにコピーしない。状態の値はシークレットとして登録しない。画面に表示された値、`DEBUG=pw:*` の出力、自分の Codex の設定に追加した MCP ツールによる読み取りは保護の対象外である。AI を使うコマンドではプロバイダーがサインイン後の画面を見る場合がある。プロバイダーに Codex を使うとき、状態ファイルの内容が Codex に内蔵のツールから AI に渡ることはない。
 
 ---
 

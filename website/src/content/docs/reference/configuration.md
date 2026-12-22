@@ -42,6 +42,7 @@ The setting stops there. It does not set the timezone, an application-side langu
 | `testMatch` | string[] | `["**/*.test.md"]` | limited `*`/`**` matcher. Every pattern must end in `.test.md`, or loading fails with `CONFIG_INVALID` | generate, run, check, heal (discovery) |
 | `testIgnore` | string[] | `["**/.runs/**","**/*.ambercast.plan.json","**/*.ambercast.grounding.json"]` | excludes after inclusion match | generate, run, check, heal (discovery) |
 | `secrets.allow` | `SecretName[] \| "*"` | `[]` | an empty array requires consent for every secret name. `"*"` allows every name without consent (not recommended). A non-empty array allows exactly those names | generate, run, heal |
+| `targets.<name>.storageState` | string | absent | non-empty path; see [saved browser state](#saved-browser-state) | run, heal |
 | `targets.<name>.baseUrl` | string | `http://localhost:3000` on `web-user` | required in every target you write; an http(s) URL without a literal `{{secrets.`. Replaces the whole target record | generate (input); run, check, heal (plan-referenced targets) |
 | `targets.<name>.surface` | `web` | absent | only `web` in TP1. The optional field resolves to `web` at use, not through a schema default | generate; plan target definition |
 | `targets.<name>.description` | string | absent | optional generation context | generate |
@@ -99,3 +100,13 @@ See [ambercast run](/ambercast/reference/cli/run/#grounding-write-back) for the 
 - [Discovery patterns](/ambercast/reference/discovery-patterns/#pattern-language)
 - [Environment variables](/ambercast/reference/environment-variables/#configuration)
 - [ambercast run](/ambercast/reference/cli/run/#grounding-write-back)
+
+## Saved browser state {#saved-browser-state}
+
+Set the optional `targets.<name>.storageState` to a non-empty path such as `auth/admin.json`. Relative paths start at the configuration file's directory; absolute paths are allowed. ambercast does not expand `~` or environment variables. Dot segments (`./`, `../`) and duplicate separators fail with `CONFIG_INVALID`.
+
+`run` and non-list `heal` read the file once per referenced target per command, including failed reads. Each browser context receives a fresh copy of the first content. Unreferenced targets do not trigger reads. `generate`, `check`, list mode, and `view` never read the file.
+
+The file must contain Playwright storage-state JSON with `cookies` and `origins` arrays. ambercast applies cookies and `origins[].localStorage` for all origins, independently of `secretSinkOrigins`. Other top-level or origin fields may contain only empty arrays, empty objects, or null; ambercast drops these fields. Non-empty IndexedDB, OPFS, and unknown extra content fail with `STORAGE_STATE_INVALID`.
+
+The path and file content do not enter the plan or `inputsDigest`. Changing either does not require regeneration.

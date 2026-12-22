@@ -41,3 +41,7 @@ description: ambercast generate のフラグ、プロバイダーの解決、シ
 結果ステータスは `generated`・`would-generate`・`skipped-fresh`・`listed`・`failed`・`skipped` である（[レポート](/ambercast/ja/reference/reports/#generate-results)を参照する）。`would-generate` は、生成が必要な対象に対する `--dry-run` のステータスである。`skipped-fresh` は `--dry-run` でも返る。
 
 終了コードの値と優先順位は[終了コード](/ambercast/ja/reference/exit-codes/#aggregation-priority)が定め、個々のコードは[終了コードの表](/ambercast/ja/reference/exit-codes/#exit-code-table)にある。`--allow-empty` は、空の選択が終了コード `5` に寄与するかどうかを決める（[設定](/ambercast/ja/reference/configuration/#file-selection)を参照する）。
+
+## 保存したブラウザー状態 {#saved-browser-state}
+
+`targets.<name>.storageState` は保存した Cookie と localStorage から `run` と一覧表示以外の `heal` を開始する。ファイルの検証と対象コマンドは[設定](/ambercast/ja/reference/configuration/#saved-browser-state)を参照する。状態の読み込みは認証の確認ではない。

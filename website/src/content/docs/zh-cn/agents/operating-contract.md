@@ -52,11 +52,12 @@ description: 针对每个命令，说明运行前必须满足什么条件、会�
 
 ## 按报告错误决定下一步 {#next-action-by-report-error}
 
-报告 schema 定义了十五种用法代码与八种环境代码。`INTERRUPTED` 属于整次运行，受影响的用例以 `skipped` 行表示。每个会被产生的错误码恰好属于下表的一行。遗留的 `SECRET_GRANT_UNATTRIBUTABLE` 不会被产生，也没有对应的行。
+报告 schema 定义了十六种用法代码与八种环境代码。`INTERRUPTED` 属于整次运行，受影响的用例以 `skipped` 行表示。每个会被产生的错误码恰好属于下表的一行。遗留的 `SECRET_GRANT_UNATTRIBUTABLE` 不会被产生，也没有对应的行。
 
 | 错误码 | 下一步安全动作 |
 | --- | --- |
 | `CONFIG_INVALID`、`PROMPT_PATH_INVALID`、`TARGET_UNRESOLVED`、`EXECUTOR_UNSUPPORTED`、`PROMPT_AMBIGUOUS` | 阅读对应的参考页，不要猜测取值，直接修正边界。 |
+| `STORAGE_STATE_INVALID` | 检查 `details.reason` 并修正或重新创建状态文件。 |
 | `SECRET_UNRESOLVED`、`SECRET_LITERAL_REJECTED`、`SECRET_ENV_VAR_COLLISION`、`SECRET_SYNTAX_REJECTED` | 修正机密引用或环境变量，不要把值写进提示词。 |
 | `SECRET_CONSENT_REQUIRED` | 以交互方式取得批准，或把评审过的名称加入 `secrets.allow`。不要当作已同意而重试。 |
 | `MISSING_PLAN`、`STALE_PLAN`、`INTEGRITY_VIOLATION` | 视产物为不可信，走过期产物恢复流程。 |
@@ -66,3 +67,9 @@ description: 针对每个命令，说明运行前必须满足什么条件、会�
 | `INTERRUPTED` | 视剩余工作为未完成，不要推断用例结果。 |
 
 相关链接：[错误代码](/ambercast/zh-cn/reference/error-codes/)、[读取结构化输出](/ambercast/zh-cn/agents/reading-structured-output/#decision-tree)、[常见故障排查](/ambercast/zh-cn/how-to/troubleshoot/)
+
+## 保存的浏览器状态 {#saved-browser-state}
+
+`targets.<name>.storageState` 使用保存的 Cookie 和 localStorage 启动 `run` 及非列表模式的 `heal`。文件验证和命令范围见[配置](/ambercast/zh-cn/reference/configuration/#saved-browser-state)。加载状态不代表验证了身份。
+
+ambercast 不将保存状态的内容复制到执行计划、定位缓存、跟踪记录、报告、标准输出、标准错误或提供商提示词中。状态值不注册为密钥。屏幕上显示的值、`DEBUG=pw:*` 输出，以及你自己添加到 Codex 配置中的 MCP 工具不在此保护范围内。命令使用 AI 时，提供商可能看到登录后的页面。使用 Codex 作为提供商时，状态文件的内容不会通过 Codex 内置工具传给 AI。

@@ -195,3 +195,11 @@ Release date: 2026-09-03.
 - [Regeneration boundary](/ambercast/reference/compatibility/#regeneration-boundary)
 - [Upgrade between versions](/ambercast/how-to/upgrade/)
 - [Specification changelog](/ambercast/spec/changelog/)
+
+## Saved browser state {#saved-browser-state}
+
+`targets.<name>.storageState` starts `run` and non-list `heal` contexts with saved cookies and localStorage. See [Configuration](/ambercast/reference/configuration/#saved-browser-state) for file validation and command scope. Loading state does not verify authentication.
+
+Report 3.14 adds `STORAGE_STATE_INVALID` and the run warning `storage-state-unverified` with `{target}`. A failed or error case receives one warning per acquired target session that applied saved state, ordered by target name. Passing cases, unacquired sessions, and heal results do not receive this warning. The warning does not change the status, summary, or exit code.
+
+Loading state does not verify authentication. If sign-in is required, recreate the state file and rerun the case. An expired cookie alone does not trigger the warning.

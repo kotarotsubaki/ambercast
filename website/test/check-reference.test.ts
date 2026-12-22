@@ -581,19 +581,19 @@ describe('error family counts', () => {
           'agents/operating-contract.md': [
             '## Next action by report error {#next-action-by-report-error}',
             '',
-            'The report schema defines fifteen usage codes and eight environment codes, structurally separated by kind in the report schema.',
+            'The report schema defines sixteen usage codes and eight environment codes, structurally separated by kind in the report schema.',
             '',
           ].join('\n'),
           'ja/agents/operating-contract.md': [
             '## Next action by report error {#next-action-by-report-error}',
             '',
-            'レポートスキーマは、15個の使用方法コードと8つの環境コードを定義しています。',
+            'レポートスキーマは、16個の使用方法コードと8つの環境コードを定義しています。',
             '',
           ].join('\n'),
           'zh-cn/agents/operating-contract.md': [
             '## Next action by report error {#next-action-by-report-error}',
             '',
-            '报告 schema 定义了十五种用法代码与八种环境代码。',
+            '报告 schema 定义了十六种用法代码与八种环境代码。',
             '',
           ].join('\n'),
         },
@@ -611,7 +611,7 @@ describe('error family counts', () => {
         'zh-cn/agents/operating-contract',
       ]);
       for (const violation of usageViolations) {
-        expect(violation).toMatchObject({ expected: '16', actual: '15' });
+        expect(violation).toMatchObject({ expected: '17', actual: '16' });
       }
       expect(violations.filter((v: Violation) => v.check === 'error-family-counts' && v.rule === 'environment-count')).toEqual([]);
     } finally {

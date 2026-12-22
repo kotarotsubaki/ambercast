@@ -11,6 +11,7 @@ ambercast は、実行単位とケース単位の失敗を、固定のエラー�
 
 | コード | 種別 | スコープ | 終了コード | 条件 |
 | --- | --- | --- | --- | --- |
+| STORAGE_STATE_INVALID | usage | case | 2 | saved browser state invalid |
 | CONFIG_INVALID | usage | run/case | 2 | 設定が不正である |
 | PROMPT_PATH_INVALID | usage | run only | 2 | 選んだプロンプトのパスが条件を満たさない |
 | SECRET_UNRESOLVED | usage | run/case | 2 | シークレットが未解決である |
@@ -73,3 +74,16 @@ ambercast は、実行単位とケース単位の失敗を、固定のエラー�
 - [レポート](/ambercast/ja/reference/reports/#errors)
 - [終了コード](/ambercast/ja/reference/exit-codes/#exit-code-table)
 - [一般的な障害のトラブルシューティング](/ambercast/ja/how-to/troubleshoot/)
+
+## 保存したブラウザー状態 {#saved-browser-state}
+
+保存状態の失敗は `STORAGE_STATE_INVALID`（usage、ケース単位、終了コード 2）になる。details は `{target, reason}` のみである。元の例外とファイルの内容は含めない。
+
+| reason | condition | recovery |
+| --- | --- | --- |
+| `missing` | ファイルがない。 | 設定したファイルを作成する。相対パスは設定ディレクトリを基準にする。 |
+| `unreadable` | ファイルを読めない。 | 読み取り可能なファイルを指定する。 |
+| `invalid-json` | JSON が不正である。 | ブラウザー状態の準備ツールで作り直す。 |
+| `invalid-shape` | 形式が不正である。 | Playwright 形式の cookies と origins[].localStorage を用意する。 |
+| `unsupported-content` | 空でない未対応データがある。 | Cookie と localStorage のみを書き出す。 |
+| `apply-failed` | ブラウザーへの適用に失敗した。 | ブラウザー状態の準備ツールで作り直す。 |

@@ -60,3 +60,29 @@ npx ambercast check --list
 <LinkCard title="計画におけるシークレット" href="/ambercast/ja/spec/secrets/" description="シークレットの送信先を決める規則を確かめる。" />
 
 <LinkCard title="UI変更後にテストを修復する" href="/ambercast/ja/tutorials/repair-your-first-drift/" description="練習用アプリで、ドリフトした計画を修復する流れを試す。" />
+
+## 保存したブラウザー状態 \{#saved-browser-state}
+
+保存状態ファイルは認証情報として扱い、`auth/admin.json` などを `.gitignore` に追加する。内容をプロンプト、レポート、チャットへ貼り付けてはならない。テストには必要最小限の権限を持つテストアカウントを使う。実在の個人アカウントや管理者アカウントは避け、管理者ロールの検証には専用のテストアカウントを使う。
+
+サインイン中の利用者に依存するテストでは、`admin`、`member`、`guest` などのロールごとにターゲットを定義する。同じ `baseUrl` に異なる状態ファイルを指定する。
+
+認可テストでは、期待する利用者やロールがページに表示されることを明示的に検証する。古い状態や別の利用者の状態は、誤った理由でテストを成功または失敗させる可能性がある。
+
+サインイン操作自体のテスト用に、`storageState` を指定しないターゲットを最低1つ残す。保存状態を使うとサインイン操作を省略するためである。
+
+状態の有効期限が切れたら、自分のツールでファイルを再作成する。`heal` を検討する前に `run` を再実行する。失敗したケースの `storage-state-unverified` 警告は、サインイン状態を確認する手掛かりである。期限切れのサインインを隠すために `heal` を使ってはならない。
+
+`targets.<name>.storageState` は保存した Cookie と localStorage から `run` と一覧表示以外の `heal` を開始する。ファイルの検証と対象コマンドは[設定](/ambercast/ja/reference/configuration/#saved-browser-state)を参照する。状態の読み込みは認証の確認ではない。
+
+```json
+{
+  "$schema": "https://kotarotsubaki.github.io/ambercast/schemas/config.schema.json",
+  "targets": {
+    "session": {
+      "baseUrl": "https://example.test",
+      "storageState": "auth/admin.json"
+    }
+  }
+}
+```

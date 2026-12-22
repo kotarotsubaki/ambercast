@@ -42,13 +42,13 @@ describe('neighbor-name notice public contract', () => {
     expect(ReportEnvelope.safeParse(document).success).toBe(false);
     expect(validate(document)).toBe(false);
   });
-  it.each(['3.13', '3.12'])('accepts only the current output version: %s', (schemaVersion) => {
+  it.each(['3.14', '3.13', '3.12'])('accepts only the current output version: %s', (schemaVersion) => {
     const document = { ...envelope(), schemaVersion };
     expect({ runtime: ReportEnvelope.safeParse(document).success, publicSchema: validate(document) })
-      .toEqual({ runtime: schemaVersion === '3.13', publicSchema: schemaVersion === '3.13' });
+      .toEqual({ runtime: schemaVersion === '3.14', publicSchema: schemaVersion === '3.14' });
   });
   it('publishes the new output version', () => {
-    expect(REPORT_SCHEMA_VERSION).toBe('3.13');
+    expect(REPORT_SCHEMA_VERSION).toBe('3.14');
   });
 });
 const currentHint = 'Run `ambercast run --resolve` to allow AI resolution for grounding misses.';

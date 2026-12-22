@@ -6,6 +6,8 @@
  * Keeps the report detail field order canonical for CLI and HTTP view consumers.
  * Projection is shared here so each consumer can apply escaping at its own boundary.
  */
+// STORAGE_STATE_INVALID projects target before reason so CLI and viewer share
+// safe diagnostics without ever rendering configured paths or source content.
 export const ERROR_DETAILS_KEY_ORDER: Readonly<Record<string, readonly string[]>> = {
   EXECUTOR_UNSUPPORTED: ['target', 'executor', 'reason', 'missing', 'surface'],
   BROWSER_LAUNCH_FAILED: ['reason', 'engine'],
@@ -24,6 +26,7 @@ export const ERROR_DETAILS_KEY_ORDER: Readonly<Record<string, readonly string[]>
   GROUNDING_UNRESOLVED: ['stepId', 'reason', 'proposalOutcome', 'proposalRole', 'proposalName', 'proposalMatchCount', 'rejection', 'verification'],
   CASE_ABORTED: ['reason', 'stepId'],
   PROMPT_AMBIGUOUS: ['ambiguities'],
+  STORAGE_STATE_INVALID: ['target', 'reason'],
 };
 
 /**

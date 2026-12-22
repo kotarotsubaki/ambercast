@@ -194,3 +194,11 @@ description: 记录 ambercast 各版本中用户可见的产品行为与公共�
 - [重新生成的边界](/ambercast/zh-cn/reference/compatibility/#regeneration-boundary)
 - [在不同版本间升级](/ambercast/zh-cn/how-to/upgrade/)
 - [规范变更日志](/ambercast/zh-cn/spec/changelog/)
+
+## 保存的浏览器状态 {#saved-browser-state}
+
+`targets.<name>.storageState` 使用保存的 Cookie 和 localStorage 启动 `run` 及非列表模式的 `heal`。文件验证和命令范围见[配置](/ambercast/zh-cn/reference/configuration/#saved-browser-state)。加载状态不代表验证了身份。
+
+报告 3.14 新增 `STORAGE_STATE_INVALID` 和带有 `{target}` 的 run 警告 `storage-state-unverified`。当用例为 failed 或 error 时，已获取且应用保存状态的每个目标会按目标名称顺序获得一条警告。passed、未获取的会话及 heal 结果不产生此警告。警告不改变状态、汇总或退出码。
+
+加载状态不代表验证了身份。若需要登录，请重新创建状态文件并重新运行用例。仅 Cookie 过期不会触发警告。

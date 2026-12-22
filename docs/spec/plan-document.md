@@ -51,6 +51,27 @@ Provider element-bearing step proposals use transient `GeneratedElementIntent` a
 
 `GeneratedPlanResponseForPolicy` relaxes an AI `verificationIntent` assertion to `JsonValue`; `GeneratedPlanResponseRequest` permits an empty `verificationIntent`. Both are transient, never committed Plan forms. [repo:src/core/ir/schema.ts:1748,1784]
 
+## Saved browser state {#saved-browser-state}
+
+Configuration MAY set `targets.<name>.storageState` to a non-empty path such as `auth/admin.json`. Relative paths resolve from the configuration file's directory; absolute paths remain absolute. Dot segments and duplicate separators are rejected as `CONFIG_INVALID`. Tilde and environment-variable expansion are not performed. This option and file contents are excluded from `TargetDefinition` and `inputsDigest`. [repo:src/config/load.ts] [repo:src/core/config/schema.ts]
+
+`run` and `heal` read only state for referenced targets, before browser or AI work. A command memoizes the first read or failure per target, and each browser context receives a detached copy. The source file is not rewritten. The supported content is Playwright cookies and `origins[].localStorage`, including origins outside the target base URL. Non-empty extra top-level or origin fields, including IndexedDB and OPFS, are rejected; empty arrays, empty objects, and null extra values are dropped. [repo:src/usecases/storage-state.ts]
+
+Report 3.14 adds `STORAGE_STATE_INVALID`, a case-scoped usage error (exit 2), with details exactly `{target, reason}`. Diagnostics omit the configured path, contents, and original exception. The reason is one of:
+
+| Reason | Meaning |
+| --- | --- |
+| `missing` | The file was not found. |
+| `unreadable` | The file could not be read. |
+| `invalid-json` | The file is not valid JSON. |
+| `invalid-shape` | Required cookies or origins/localStorage structures or field types are invalid. |
+| `unsupported-content` | Non-empty unsupported content is present. |
+| `apply-failed` | The browser rejected the supplied state when creating its context. |
+
+Recreate or fix the configured file; never paste its contents into diagnostics. These failures stop the case; heal does not attempt AI repair for them. [repo:src/core/errors/storage-state-invalid-error.ts] [repo:src/runtime/error-details.ts] [repo:src/usecases/heal.ts]
+
+A final failed or error `run` result adds `{kind: "storage-state-unverified", target}` for each acquired target session with applied state, once per target in name order. Passed cases and heal rows do not receive this warning. It does not change status, summary, or exit code, and loading state does not verify authentication. If sign-in is required, recreate the state file and rerun the case. [repo:src/usecases/run.ts] [repo:src/report/schema.ts] [repo:src/cli/main.ts]
+
 ## Rationale {#rationale}
 
 The problem is preserving reviewed test intent while allowing generated execution details to be reproducible. A plan is derived data, so it exposes generation provenance without becoming the source prompt. 

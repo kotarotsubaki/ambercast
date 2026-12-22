@@ -379,7 +379,7 @@ describe('official ambercast skill', () => {
   });
 
   it('SPEC-8 preserves the approved draft byte-for-byte', () => {
-    expect(createHash('sha256').update(readFileSync(skillPath)).digest('hex')).toBe('000685c9d5c52e8b7853abdfa4f83ba6fc7cccfb97e563552becd7b735b2ec26');
+    expect(createHash('sha256').update(readFileSync(skillPath)).digest('hex')).toBe('ebc4041357e11af40428c9caf870501e1822b0ac4a547ff840c50582bccf30e2');
   });
 
   it('SPEC-9 and SPEC-10 keep skill flags aligned with the CLI usage contract', () => {

@@ -59,3 +59,7 @@ description: 检查执行计划与定位缓存新鲜度的 ambercast check 的�
 
 - 不可信的产物贡献退出码 `4`。
 - 未被允许的空选择贡献退出码 `5`。
+
+## 保存的浏览器状态 {#saved-browser-state}
+
+`targets.<name>.storageState` 使用保存的 Cookie 和 localStorage 启动 `run` 及非列表模式的 `heal`。文件验证和命令范围见[配置](/ambercast/zh-cn/reference/configuration/#saved-browser-state)。加载状态不代表验证了身份。

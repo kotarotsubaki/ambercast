@@ -17,6 +17,7 @@ const CASES = [
   ['GROUNDING_UNRESOLVED', { reason: 'missing-target', stepId: 'step-a' }, [['stepId', 'step-a'], ['reason', 'missing-target']]],
   ['CASE_ABORTED', { stepId: 'step-2', reason: 'run-value-missing' }, [['reason', 'run-value-missing'], ['stepId', 'step-2']]],
   ['PROMPT_AMBIGUOUS', { ambiguities: 2 }, [['ambiguities', '2']]],
+  ['STORAGE_STATE_INVALID', { target: 'admin', reason: 'missing' }, [['target', 'admin'], ['reason', 'missing']]],
 ] as const;
 
 describe('errorDetailEntries', () => {

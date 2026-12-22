@@ -35,6 +35,41 @@ vi.mock('#runtime/mcp-command.js', () => ({ runMcpCommand }));
 import { ERROR_DETAILS_KEY_ORDER, main, renderHumanReport, REPORT_PERSISTENCE_FAILED_WARNING } from '../../src/cli/main.js';
 import { ERROR_DETAILS_KEY_ORDER as SHARED_ERROR_DETAILS_KEY_ORDER } from '../../src/core/report-format/error-details.js';
 import { CAUSE_NAMES } from './report/cause-name-fixtures.js';
+import { STORAGE_STATE_DIAGNOSTICS, STORAGE_STATE_WARNING_TEXT } from '../support/storage-state-report-contract.js';
+
+describe('issue 754 saved-state human report', () => {
+  it('pins the shared detail order independently of rendering', () => {
+    expect(ERROR_DETAILS_KEY_ORDER.STORAGE_STATE_INVALID).toEqual(['target', 'reason']);
+  });
+  it.each(STORAGE_STATE_DIAGNOSTICS)('renders $reason with fixed hint and target before reason', ({ reason, message, hint }) => {
+    const errors = [{ scope: 'case', caseId: 'case-a', kind: 'usage', code: 'STORAGE_STATE_INVALID',
+      message, hint, details: { reason, target: 'member' } }];
+    expect(renderHumanReport({ ...RUN_ENVELOPE, errors } as never, false)).toBe(
+      `error STORAGE_STATE_INVALID [case-a]: ${message}\n  hint: ${hint}\n  details: target=member; reason=${reason}\n`);
+  });
+  it.each(['failed', 'error'])('renders the fixed warning for a %s run', status => {
+    const results = [{ id: 'case-a', file: 'case.test.md', status, planFile: 'case.ambercast.plan.json',
+      steps: [], sessions: {}, durationMs: 1, aiCalls: 0, explanation: 'Case stopped.',
+      warnings: [{ kind: 'storage-state-unverified', target: 'member' }] }];
+    expect(renderHumanReport({ ...RUN_ENVELOPE, results } as never, false)).toBe(
+      `${status} case.test.md\n  warning: ${STORAGE_STATE_WARNING_TEXT}\n`);
+  });
+  it('renders replacement tokens literally in the warning', () => {
+    const target = "member$&$$$`$'";
+    const results = [{ file: 'case.test.md', status: 'failed',
+      warnings: [{ kind: 'storage-state-unverified', target }] }];
+    expect(renderHumanReport({ ...RUN_ENVELOPE, results } as never, false)).toBe(
+      'failed case.test.md\n  warning: ' + STORAGE_STATE_WARNING_TEXT.replace('member', () => target) + '\n');
+  });
+
+  it.each(['generate', 'heal'])('does not display the run-only warning on %s', command => {
+    const base = command === 'heal' ? HEAL_ENVELOPE : ENVELOPE;
+    const status = command === 'heal' ? 'completed' : 'generated';
+    const results = [{ id: 'case-a', file: 'case.test.md', status,
+      warnings: [{ kind: 'storage-state-unverified', target: 'member' }] }];
+    expect(renderHumanReport({ ...base, results } as never, false)).toBe(`${status} case.test.md\n`);
+  });
+});
 
 describe('human replay readiness guidance', () => {
   const unresolved = { status: 'not-ready', reason: 'steps-unresolved', steps: [{ id: 'submit', reason: 'no-entry' }] } as const;
@@ -144,7 +179,7 @@ class MemoryWritable extends Writable {
 }
 
 const ENVELOPE = {
-  schemaVersion: '3.13' as const,
+  schemaVersion: '3.14' as const,
   command: 'generate' as const,
   startedAt: '2026-08-08T00:00:00Z',
   durationMs: 0,
@@ -154,7 +189,7 @@ const ENVELOPE = {
 };
 
 const RUN_ENVELOPE = {
-  schemaVersion: '3.13' as const,
+  schemaVersion: '3.14' as const,
   command: 'run' as const,
   startedAt: '2026-08-09T00:00:00Z',
   durationMs: 0,
@@ -165,7 +200,7 @@ const RUN_ENVELOPE = {
 };
 
 const CHECK_ENVELOPE = {
-  schemaVersion: '3.13' as const,
+  schemaVersion: '3.14' as const,
   command: 'check' as const,
   startedAt: '2026-08-17T00:00:00Z',
   durationMs: 0,
@@ -190,7 +225,7 @@ const CHECK_ENVELOPE = {
 };
 
 const HEAL_ENVELOPE = {
-  schemaVersion: '3.13' as const,
+  schemaVersion: '3.14' as const,
   command: 'heal' as const,
   startedAt: '2026-08-25T00:00:00Z',
   durationMs: 0,
@@ -359,7 +394,7 @@ describe('main()', () => {
     runCheckCommand.mockResolvedValue({
       exitCode: 3,
       envelope: {
-        schemaVersion: '3.13', command: 'check', startedAt: '2026-08-17T00:00:00Z', durationMs: 0,
+        schemaVersion: '3.14', command: 'check', startedAt: '2026-08-17T00:00:00Z', durationMs: 0,
         summary: { total: 1, passed: 0, failed: 0, errored: 0, skipped: 1 },
         errors: [{ scope: 'run', kind: 'environment', code: 'INTERRUPTED', message: 'The command was interrupted before all discovered cases reached a terminal state.' }],
         results: [{ id: 'pending.test.md', file: 'pending.test.md', status: 'skipped' }],
@@ -380,7 +415,7 @@ describe('main()', () => {
     runCheckCommand.mockResolvedValue({
       exitCode: 4,
       envelope: {
-        schemaVersion: '3.13', command: 'check', startedAt: '2026-08-17T00:00:00Z', durationMs: 0,
+        schemaVersion: '3.14', command: 'check', startedAt: '2026-08-17T00:00:00Z', durationMs: 0,
         summary: { total: 1, passed: 0, failed: 1, errored: 0, skipped: 0 }, errors: [],
         results: [{ id: 'deleted.test.md', file: 'deleted.test.md', planFile: 'deleted.ambercast.plan.json', groundingFile: artifactPath, status: 'orphaned-grounding', reason: 'No corresponding test file exists for this grounding artifact.' }],
       },
@@ -1265,6 +1300,7 @@ describe('main()', () => {
         { code: 'GROUNDING_UNRESOLVED', kind: 'usage', details: { reason: 'missing-target', stepId: 'step-a' } },
         { code: 'CASE_ABORTED', kind: 'environment', details: { stepId: 'step-2', reason: 'run-value-missing' } },
         { code: 'PROMPT_AMBIGUOUS', kind: 'usage', details: { ambiguities: 2 } },
+        { code: 'STORAGE_STATE_INVALID', kind: 'usage', details: { reason: 'missing', target: 'member' } },
       ].map((error) => ({ scope: 'case', caseId: 'example', message: 'representative error', ...error }));
       const golden = readFileSync(new URL('../fixtures/cli/error-details.golden.txt', import.meta.url), 'utf8');
 

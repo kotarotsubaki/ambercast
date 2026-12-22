@@ -61,3 +61,11 @@ description: パッケージのバージョンごとのアーティファクト�
 - [鮮度とダイジェスト](/ambercast/ja/spec/freshness/)
 - [鮮度の帰結](/ambercast/ja/spec/freshness/#freshness-consequences)
 - [仕様変更履歴](/ambercast/ja/spec/changelog/)
+
+## 保存したブラウザー状態 {#saved-browser-state}
+
+| package | Plan | Grounding | report |
+| --- | --- | --- | --- |
+| unreleased | `5` | `5` | `3.14` |
+
+`targets.<name>.storageState` は保存した Cookie と localStorage から `run` と一覧表示以外の `heal` を開始する。ファイルの検証と対象コマンドは[設定](/ambercast/ja/reference/configuration/#saved-browser-state)を参照する。状態の読み込みは認証の確認ではない。

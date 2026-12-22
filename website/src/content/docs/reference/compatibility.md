@@ -18,6 +18,7 @@ Each release pins schema versions and an element fingerprint tag. The tables bel
 | `0.10.0` | `5` | `4` | `a11y-neighborhood-v2` | `3.11` |
 | `0.11.0` | `5` | `5` | `a11y-neighborhood-v2` | `3.13` |
 | `0.11.1` | `5` | `5` | `a11y-neighborhood-v2` | `3.13` |
+| `0.12.0` | `5` | `5` | `a11y-neighborhood-v2` | `3.14` |
 
 Rows list 0.1.0, 0.2.0, each release that changed the Plan or Grounding schema version, and every release from 0.8.0 on. Schema versions on `main` after the latest release appear in this table when they are released. See [JSON Schemas](/ambercast/reference/json-schemas/#publication-metadata) for the schemas currently published.
 
@@ -60,6 +61,6 @@ Grounding freshness is a direct equality check between its recorded `planDigest`
 
 | package | Plan | Grounding | report |
 | --- | --- | --- | --- |
-| unreleased | `5` | `5` | `3.14` |
+| `0.12.0` | `5` | `5` | `3.14` |
 
 `targets.<name>.storageState` starts `run` and non-list `heal` contexts with saved cookies and localStorage. See [Configuration](/ambercast/reference/configuration/#saved-browser-state) for file validation and command scope. Loading state does not verify authentication.

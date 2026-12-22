@@ -18,6 +18,7 @@ description: パッケージのバージョンごとのアーティファクト�
 | `0.10.0` | `5` | `4` | `a11y-neighborhood-v2` | `3.11` |
 | `0.11.0` | `5` | `5` | `a11y-neighborhood-v2` | `3.13` |
 | `0.11.1` | `5` | `5` | `a11y-neighborhood-v2` | `3.13` |
+| `0.12.0` | `5` | `5` | `a11y-neighborhood-v2` | `3.14` |
 
 表には 0.1.0、0.2.0、0.8.0 以降のすべてのリリース、計画またはグラウンディングのスキーマバージョンが変わった各リリースを載せる。最新リリースより後に `main` で変わったスキーマバージョンは、リリース時にこの表へ載る。現在公開中のスキーマは [JSON スキーマ](/ambercast/ja/reference/json-schemas/#publication-metadata) を参照する。
 
@@ -66,6 +67,6 @@ description: パッケージのバージョンごとのアーティファクト�
 
 | package | Plan | Grounding | report |
 | --- | --- | --- | --- |
-| unreleased | `5` | `5` | `3.14` |
+| `0.12.0` | `5` | `5` | `3.14` |
 
 `targets.<name>.storageState` は保存した Cookie と localStorage から `run` と一覧表示以外の `heal` を開始する。ファイルの検証と対象コマンドは[設定](/ambercast/ja/reference/configuration/#saved-browser-state)を参照する。状態の読み込みは認証の確認ではない。

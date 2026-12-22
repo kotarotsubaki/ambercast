@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.12.0](https://github.com/kotarotsubaki/ambercast/compare/v0.11.1...v0.12.0) (2026-12-22)
+
+
+### Features
+
+* **run:** start run and heal from a saved signed-in browser state ([#765](https://github.com/kotarotsubaki/ambercast/issues/765)) ([121d2af](https://github.com/kotarotsubaki/ambercast/commit/121d2af8df4d526c5c04e474e87d0d213f8bc1e6))
+
+
+### Bug Fixes
+
+* **ai:** approve ambercast's own MCP tools one by one for Codex live ai steps ([#762](https://github.com/kotarotsubaki/ambercast/issues/762)) ([d90023a](https://github.com/kotarotsubaki/ambercast/commit/d90023afdad12497e496147751c4e32a61329ca4))
+* **ai:** withhold Codex's built-in local-file-reading tools from the provider process ([#764](https://github.com/kotarotsubaki/ambercast/issues/764)) ([f8845c6](https://github.com/kotarotsubaki/ambercast/commit/f8845c6cf5bc8f28955648dd96efe8c51c9b9c6c))
+
 ## [0.11.1](https://github.com/kotarotsubaki/ambercast/compare/v0.11.0...v0.11.1) (2026-12-20)
 
 

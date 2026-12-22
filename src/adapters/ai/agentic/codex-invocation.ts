@@ -10,6 +10,12 @@ import type { AgenticToolName } from '#core/errors/agentic-target-rejection.js';
 import { attachChildProcess, type InvocationResource } from './agentic-executor.js';
 import { FinalOutcome, parseFinalOutcome } from './final-outcome.js';
 
+/** These overrides withhold Codex's built-in command tools so saved-state content cannot reach the AI through them, because state files hold credentials; MCP tools users add to their own Codex configuration are outside this guarantee. */
+export const CODEX_NO_LOCAL_FILE_READ_ARGS = [
+  '-c', 'features.shell_tool=false',
+  '-c', 'features.unified_exec=false',
+] as const;
+
 /**
  * The Ambercast MCP tools that Codex may see and call without a prompt. Enabling
  * and approving both read this one list so the two cannot drift apart. It scopes
@@ -59,6 +65,7 @@ export async function buildCodexInvocation(
       command: 'codex',
       args: [
         'exec', '--sandbox', 'read-only', '--skip-git-repo-check', '--ignore-user-config', '--strict-config',
+        ...CODEX_NO_LOCAL_FILE_READ_ARGS,
         '-c', `mcp_servers.ambercast.url=${url}`,
         '-c', 'mcp_servers.ambercast.bearer_token_env_var=AMBERCAST_MCP_BEARER_TOKEN',
         '-c', 'mcp_servers.ambercast.required=true',

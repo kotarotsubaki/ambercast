@@ -55,12 +55,15 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 
 生成器指令或响应契约发生变化后，producer 指纹随之改变，早期版本生成的执行计划会过期。重新生成执行计划会把其定位缓存替换为空缓存，下面的步骤会让每个元素步骤重新绑定。Plan 5 和 Grounding 4 保持不变。
 
+旧执行计划中的捕获值引用如果写错，例如把 `{{run.publicUrl}}` 写成 `{{publicUrl}}`，就可能打开其他页面并错误通过。重新生成会替换这类执行计划，无需手动修改。
+
 report 3.11 新增 `generator-assumption` 警告，以及 `healed` 行的可选 `warnings`。验证封闭 union 的使用者需要更新 report Schema。
 
 CLI 的 `--strict` 选项和 MCP 的 `strict` 参数已移除。请从调用中删除这两个参数。`ambercast generate --strict` 因未知选项以退出码 2 结束，MCP 在输入验证时拒绝 `strict`。
 
 1. 运行 `npx ambercast check --json`，确认受影响的执行计划报告为 `stale`。
 2. 对每个过期的执行计划运行 `npx ambercast generate <file>`。查看 diff，确认体现某个输入效果的断言，其 `confirms` 列出了该输入。
+   - 查看重新生成的执行计划的 diff，确认每个 `navigate` 步骤都打开提示词指定的地址。确认每处捕获值引用都采用 `{{run.<variable>}}` 格式。
    - `action-unconfirmed` 警告提示断言质量问题，不决定能否回放。
    - 要提高验证质量，请加入能体现该输入效果的断言，例如登录后的用户名，然后重做第 2 步。
 3. 在本机运行 `npx ambercast run --resolve --update-cache <file>`。重新生成后定位缓存为空，所以对每个没有逐字引用的元素步骤，ambercast 会调用一次 AI。CI 默认不保存定位缓存。
@@ -70,6 +73,10 @@ CLI 的 `--strict` 选项和 MCP 的 `strict` 参数已移除。请从调用中�
    - 为 `uncommitted` 时，定位缓存保留在本地。
 
 早期版本只保存 `confirms` 列出的操作的绑定。现在，通过的 `run --resolve` 会在完成时保存所有操作的绑定，前提是允许写回。如果你曾为处理旧版警告而添加断言，可以保留这些断言；它们能提高验证质量。
+
+`generate` 和 `heal` 的 Stage 2 会在五个字段中将以 `{{run.` 开头的文本视为引用。这五个字段是 `navigate` 的 `url`、`fill` 的 `value`、文本断言的 `text`、`url-matches` 的 `pattern` 和 `ai` 的 `instruction`。只有格式正确且指向前序步骤捕获值的引用才会通过，因此不能按字面写入这个前缀。
+
+`generate` 和 `heal` 的 Stage 2 也会拒绝 `navigate` URL 中出现在 `{{run.…}}` 引用之外的 `{{`。如果提示词要求使用包含双花括号的字面地址，请将左右双花括号分别写成 `%7B%7B` 和 `%7D%7D`。查询字符串或片段编码后的字节不同，因此不解码的客户端路由器可能将其视为另一个地址。
 
 ## 验证 \{#verification}
 

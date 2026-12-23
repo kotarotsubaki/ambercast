@@ -35,6 +35,26 @@ const TARGETS = { web: { surface: 'web', baseUrl: 'https://example.test' } } as 
 const RESOLVED_TARGETS = { web: { ...TARGETS.web, executor: { kind: 'playwright', browser: 'chromium' }, healReplayIsolation: 'stateful' as const, resolveTimeoutMs: 5000 } } as const;
 const OPTIONS: CheckOptions = { files: [], allowEmpty: false, list: false };
 
+it.each(['old fingerprints', 'fresh with a wrong reference'] as const)('TEST-1 checks a plan with %s', async (kind) => {
+  const { storage, layout, deps } = createScenario();
+  const file = `${TEST_DIR}/run-reference.test.md`;
+  await storage.writeText(file, PROMPT);
+  const plan = freshPlan();
+  const fixture: PlanDocument = kind === 'old fingerprints'
+    ? { ...plan, source: { inputsDigest: computeInputsDigest({
+      normalizedTestMd: normalizeTestMd(PROMPT),
+      schemaVersion: plan.schemaVersion,
+      generatorPromptTemplateFingerprint: '90af9b1b05b4b37057cdf8b2c52e24998474bc79c6c402482f7d137248f8e535',
+      planProducerBundleFingerprint: '2813562340845d7d78a8c46b0417ed2fac4571f88d2b270c388983c77af15020',
+      targetDefinitions: plan.targets,
+    }) } }
+    : { ...plan, steps: [{ id: 'visit-web', kind: 'action', action: 'navigate', target: 'web', url: '/{{publicUrl}}' }] };
+  await writePlan(storage, layout, file, fixture);
+  await writeGrounding(storage, layout, file, fixture, {});
+  const outcome = await check(deps, { ...OPTIONS, files: [file] });
+  expect(outcome.results.map(({ status }) => status)).toStrictEqual([kind === 'old fingerprints' ? 'stale' : 'fresh']);
+});
+
 describe('check replay readiness', () => {
   const intent = { description: 'Submit', roleHint: 'button', sourceSpan: { startLine: 3, startColumn: 1, endLine: 3, endColumn: 7 } };
   const element = {

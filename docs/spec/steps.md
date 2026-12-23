@@ -213,7 +213,7 @@ The single wait for the stored locator to be present, the repeated check of a st
 
 ## Committed AI secret uses {#committed-ai-secret-grants}
 
-Each member of a committed AI step's optional `secrets` array is a strict `AiStepSecretUse`; it records only the resolved reference. Consent and allowlist authorization happen before Plan persistence and are not Plan provenance fields. [repo:src/core/ir/schema.ts:887,902-907] [repo:src/usecases/generate.ts:1701-1777]
+Each member of a committed AI step's optional `secrets` array is a strict `AiStepSecretUse`; it records only the resolved reference. Consent and allowlist authorization happen before Plan persistence and are not Plan provenance fields. [repo:src/core/ir/schema.ts:887,902-907] [repo:src/usecases/generate.ts:1730-1806]
 
 | field | type | required/optional | constraint | description | evidence |
 | --- | --- | --- | --- | --- | --- |

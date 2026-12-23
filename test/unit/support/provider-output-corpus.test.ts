@@ -28,6 +28,7 @@ import { typedJsonSchema } from '#core/ai/typed-json-schema.js';
 import { GeneratedPlanResponseRequest } from '#core/ir/schema.js';
 
 const GENERATE_SEEDS = [
+  'run-reference-unprefixed',
   'intent-column-drift',
   'confirms-navigate-512',
   'confirms-pattern-uppercase',
@@ -121,7 +122,7 @@ const withConfirms = (value: string) => ({ ...P512, steps: [P512.steps[0], { ...
 const SEED_REVISION = /^[0-9a-f]{7}$/;
 const RECONSTRUCTED_NOTE = 'Original provider output was not kept; rebuilt from the #512 failure path steps[1].confirms[0] and the 2026-10-04 probe (a navigate step id in a later assert\'s confirms).';
 
-const isSeedRow = (row: { source: string }) => row.source === '#512' || row.source === '#542';
+const isSeedRow = (row: { source: string }) => row.source === '#512' || row.source === '#542' || row.source === '#769';
 
 type Report = Awaited<ReturnType<typeof replayThroughUseCase>>['report'];
 
@@ -130,7 +131,7 @@ type Report = Awaited<ReturnType<typeof replayThroughUseCase>>['report'];
  * error that matches the row; heal must contain exactly one matching provider
  * error among case-scoped errors. Neither may carry a crash classification.
  */
-function expectClassifiedError(report: Report, error: ErrorExpected, mode: 'only' | 'among-others' = 'only'): void {
+function expectClassifiedError(report: Report, error: ErrorExpected, mode: 'only' | 'among-others' = 'only', exactIssues = false): void {
   // Heal's fixed scenario also reports an unrelated final-replay error for its
   // deliberately invalid navigation, so heal rows pick the classified provider
   // error out of the list instead of requiring it to be the only entry.
@@ -144,6 +145,7 @@ function expectClassifiedError(report: Report, error: ErrorExpected, mode: 'only
   expect(actual.code).toBe(error.code);
   expect(actual.message).toBe(error.message);
   expect(Object.keys(actual.details).sort()).toStrictEqual(['attempts', 'issues']);
+  if (exactIssues) expect(actual.details.issues).toStrictEqual(error.issuesContain);
   for (const issue of error.issuesContain) expect(actual.details.issues).toContainEqual(issue);
   for (const issue of actual.details.issues) expect(error.issueCodes).toContain(issue.code);
   for (const code of error.issueCodes) expect(actual.details.issues.map(i => i.code)).toContain(code);
@@ -158,12 +160,14 @@ function expectNoCrash(report: Report): void {
 
 describe('provider-output corpus replay', () => {
   describe('generate', () => {
-    it.each(generateRows)('TEST-2 line $line: $note', async ({ value, expected }: { value: z.infer<typeof ProviderFixtureValue>; expected: GenerateExpected }) => {
-      const { report, exitCode, calls } = await replayThroughUseCase({
+    const rows = generateRows.map(row => ({ ...row, testId: row.expected.seed === 'run-reference-unprefixed' ? 'TEST-13' : 'TEST-2' }));
+    it.each(rows)('$testId line $line: $note', async ({ value, expected }: { value: z.infer<typeof ProviderFixtureValue>; expected: GenerateExpected }) => {
+      const replay = replayThroughUseCase({
         useCase: 'generate',
         fixtures: repeatFixture(value, expected.calls),
         maxAttempts: expected.maxAttempts,
       });
+      const { report, exitCode, calls } = await replay;
       expect(exitCode).toBe(expected.exitCode);
       expect(calls).toHaveLength(expected.calls);
       expect(report.results).toHaveLength(1);
@@ -171,7 +175,7 @@ describe('provider-output corpus replay', () => {
       expect(result.status).toBe(expected.status);
       expect(result.aiCalls).toBe(expected.calls);
       if (expected.error === null) expect(report.errors).toStrictEqual([]);
-      else expectClassifiedError(report, expected.error);
+      else expectClassifiedError(report, expected.error, 'only', expected.seed === 'run-reference-unprefixed');
       expectNoCrash(report);
     });
   });
@@ -215,6 +219,7 @@ describe('provider-output corpus replay', () => {
         'confirms-pattern-uppercase/codex-cli',
         'empty-output-file/codex-cli',
         'empty-stdout-exit-zero/claude-code-cli',
+        'run-reference-unprefixed/claude-code-cli',
         'truncated-json-payload/claude-code-cli',
         'truncated-json-payload/codex-cli',
         'truncated-json-transport/claude-code-cli',
@@ -259,6 +264,19 @@ describe('provider-output corpus replay', () => {
           case 'confirms-navigate-512':
             expect(JSON.parse(payloadOutput() as string)).toStrictEqual(P512);
             break;
+          case 'run-reference-unprefixed':
+            expect(JSON.parse(payloadOutput() as string)).toStrictEqual({
+              steps: [
+                {
+                  id: 'read-url', kind: 'capture', target: 'web', variable: 'publicUrl',
+                  intent: { description: 'Submit valid credentials', roleHint: 'button', startAnchor: 'L3', startColumn: 8, endAnchor: 'L3', endColumn: 14, citation: 'submit' },
+                },
+                { id: 'visit', kind: 'action', action: 'navigate', target: 'web', url: '{{publicUrl}}' },
+              ],
+              ambiguities: [],
+            });
+            expect(value.provenance.note).toBeTruthy();
+            break;
           default:
             expect(JSON.parse(payloadOutput() as string)).toStrictEqual(value.provider === 'codex-cli'
               ? encodeCodexStrictValue(typedJsonSchema(GeneratedPlanResponseRequest), withConfirms(confirmsBySeed[seed]!))
@@ -267,8 +285,10 @@ describe('provider-output corpus replay', () => {
         expect(row.value.run).toStrictEqual({ exitCode: 0 });
         expect(row.value.delayMs).toBe(0);
         expect(row.value.provenance.ambercast).toMatch(SEED_REVISION);
-        expect(row.value.provenance.origin).toBe(row.source === '#512' ? 'reconstructed' : 'synthetic');
-        expect(row.source).toBe(seed === 'confirms-navigate-512' ? '#512' : '#542');
+        expect(row.value.provenance.origin).toBe(row.source === '#542' ? 'synthetic' : 'reconstructed');
+        const source = { 'confirms-navigate-512': '#512', 'run-reference-unprefixed': '#769' };
+        if (seed === 'confirms-navigate-512' || seed === 'run-reference-unprefixed') expect(row.source).toBe(source[seed]);
+        else expect(row.source).toBe('#542');
       }
 
       const reconstructed = generateRows.filter(r => r.source === '#512');
@@ -289,8 +309,8 @@ describe('provider-output corpus replay', () => {
       }
     });
 
-    it('TEST-4 keeps the seed rows at 10 for generate and 6 for heal', () => {
-      expect(generateRows.filter(isSeedRow)).toHaveLength(10);
+    it('TEST-4 keeps the seed rows at 11 for generate and 6 for heal', () => {
+      expect(generateRows.filter(isSeedRow)).toHaveLength(11);
       expect(healRows.filter(isSeedRow)).toHaveLength(6);
     });
   });
@@ -337,7 +357,7 @@ describe('provider-output corpus replay', () => {
     });
 
     it('TEST-1 loads both committed files with the seed rows present', () => {
-      expect(generateRows.filter(isSeedRow)).toHaveLength(10);
+      expect(generateRows.filter(isSeedRow)).toHaveLength(11);
       expect(healRows.filter(isSeedRow)).toHaveLength(6);
     });
 

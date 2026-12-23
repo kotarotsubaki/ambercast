@@ -20,7 +20,7 @@ import { buildGeneratorTask, promptTemplateFingerprint } from '#core/ai/prompt-e
 import * as planInputProvenance from '#core/ai/plan-input-provenance.js';
 import { toCanonicalArtifactText } from '#core/ir/canonical-json.js';
 import { UI_CAPABILITIES, type UiCapability } from '#core/ir/capabilities.js';
-import { computeInputsDigest, computePlanDigest } from '#core/ir/digest.js';
+import { computeInputsDigest, computeIntentDigest, computePlanDigest } from '#core/ir/digest.js';
 import { planProducerBundleFingerprint } from '#core/ai/plan-producer-bundle.js';
 import { computeAccessibilityFingerprint } from '#core/ir/fingerprint.js';
 import { groundingRecoveryModeForStep } from '#core/ir/grounding-recovery-mode.js';
@@ -815,6 +815,98 @@ const AI_STEP = Step.parse({
     kind: 'success',
     sourceSpan: { startLine: 3, startColumn: 1, endLine: 3, endColumn: 56 },
   }],
+});
+
+it.each(['stage2', 'stage3'] as const)('TEST-1 includes the run reference policy in the %s prompt', async (stage) => {
+  const prompts: Partial<Record<'stage2' | 'stage3', string>> = {};
+  const scenario = await createScenario({
+    steps: [Step.parse({ id: 'repair-me', kind: 'action', target: 'web', action: 'navigate', url: 'http://[' })],
+    grounding: {},
+    aiExecutor: createFakeAiExecutor({ execute: async (request) => {
+      prompts[stage2Frontier(request) === undefined ? 'stage3' : 'stage2'] = request.prompt;
+      return { data: { steps: [{ id: 'other', kind: 'action', target: 'web', action: 'navigate', url: '/dashboard' }], ambiguities: [] }, raw: '{}' };
+    } }),
+  });
+  await heal(scenario.deps, OPTIONS);
+  expect(prompts[stage]).toContain("To use a value that a capture step reads, write {{run.<variable>}} with that capture step's variable; for a variable named orderId, write {{run.orderId}}. Reference only a variable that an earlier step captures. Any other double-brace text, such as {{orderId}}, is never replaced and stays literal, so do not use it for a captured value. Do not give a capture step a variable name that also appears as literal double-brace text in the plan. In a navigate url, percent-encode double braces as %7B%7B and %7D%7D only when the prompt asks for a literal address that contains them.");
+});
+
+it.each(['a', 'b', 'c', 'literal secret and wrong reference', 'positive control'] as const)('TEST-12 checks Stage 2 before staging or replaying the candidate (%s)', async (kind) => {
+  const { obligationFingerprintMatches } = await vi.importActual<typeof import('#core/ir/obligation-fingerprint.js')>('#core/ir/obligation-fingerprint.js');
+  const original = kind === 'a' ? AI_STEP : Step.parse({ id: 'repair-me', kind: 'action', target: 'web', action: 'navigate', url: 'http://[' });
+  const candidateUrl = {
+    a: '/dashboard',
+    b: '/{{x}}',
+    c: '/dashboard',
+    'literal secret and wrong reference': 'sk-abcdefghijklmnopqrstuvwxyz0123456789/{{x}}',
+    'positive control': '/dashboard',
+  }[kind];
+  const replacement = Step.parse(kind === 'a' ? { ...original, instruction: 'Click Submit {{x}}' }
+    : { ...original, url: candidateUrl });
+  expect(obligationFingerprintMatches(original, replacement)).toBe(true);
+  const capture = Step.parse({ id: 'capture-x', kind: 'capture', target: 'web', variable: 'x', intent: committedIntent(SUBMIT) });
+  const retained = Step.parse({ id: 'retained', kind: 'action', target: 'web', action: 'navigate', url: '/{{x}}' });
+  const providerStep = kind === 'a' ? {
+    ...replacement,
+    instructionCoverage: [{
+      id: 'dashboard-reached', kind: 'success', startAnchor: 'L3', startColumn: 1, endAnchor: 'L3', endColumn: 56,
+      [GENERATED_INSTRUCTION_TEXT_FIELD]: 'When I submit valid credentials, I reach the dashboard.',
+    }],
+    verificationIntent: [{ criterionId: 'dashboard-reached', assertion: { type: 'assert', check: 'text-visible', text: 'Dashboard' } }],
+  } : replacement;
+  let observeCandidate = false;
+  let overlayObserved = false;
+  const artifactWrites: string[] = [];
+  let candidateReplays = 0;
+  replayRunObserver.afterRun = (_deps, storage) => {
+    if (overlayObserved) return;
+    overlayObserved = true;
+    const writeText = storage.writeText.bind(storage);
+    vi.spyOn(storage, 'writeText').mockImplementation((path, bytes) => {
+      if (observeCandidate && (path === PLAN || path === GROUNDING)) artifactWrites.push(path);
+      return writeText(path, bytes);
+    });
+  };
+  replayRunObserver.beforeRun = () => {
+    if (observeCandidate) candidateReplays += 1;
+  };
+  generateRunObserver.beforeGenerate = () => { observeCandidate = false; };
+  const scenario = await createScenario({
+    steps: kind === 'a' ? [capture, original] : kind === 'c' ? [original, retained] : [original],
+    grounding: kind === 'a' ? { [capture.id]: {
+      ...groundingEntry(SUBMIT, FINGERPRINT),
+      intentDigest: computeIntentDigest({ stepKind: 'capture', operation: 'capture', intent: committedIntent(SUBMIT) }),
+    } } : {},
+    sessionEntries: liveEntries(SUBMIT),
+    aiExecutor: createFakeAiExecutor({
+      executeAgentic: async (request) => {
+        if (!observeCandidate) return { outcome: 'failure' };
+        await request.controller.evaluateAssert({ type: 'assert', check: 'text-visible', text: 'Dashboard' }, 'dashboard-reached');
+        return { outcome: 'success' };
+      },
+      execute: async (request) => {
+        if (isElementBindingProposalRequest(request)) return elementBindingProposal(request);
+        if (stage2Frontier(request) === undefined) return { data: { steps: [], ambiguities: [] }, raw: '{}' };
+        observeCandidate = true;
+        return { data: { steps: [providerStep], ambiguities: [] }, raw: '{}' };
+      },
+    }),
+  });
+  const result = await heal(scenario.deps, OPTIONS);
+  expect(overlayObserved).toBe(true);
+  const positive = kind === 'positive control';
+  const trace = result.outcome.results[0]?.repairTrace?.filter((entry) => entry.stage === 'stage2');
+  expect.soft(trace).toStrictEqual([positive
+    ? { stage: 'stage2', stepId: original.id, outcome: 'accepted' }
+    : { stage: 'stage2', stepId: original.id, outcome: 'rejected', reason: kind === 'literal secret and wrong reference' ? 'literal-secret' : 'obligation-mismatch' }]);
+  if (positive) {
+    expect(artifactWrites).toContain(PLAN);
+    expect(artifactWrites).toContain(GROUNDING);
+    expect(candidateReplays).toBeGreaterThan(0);
+  } else {
+    expect.soft(artifactWrites).toStrictEqual([]);
+    expect(candidateReplays).toBe(0);
+  }
 });
 const CONFIRMED_SUBMIT_STEPS = [
   Step.parse({ id: 'click-submit', kind: 'action', target: 'web', action: 'click', intent: committedIntent(SUBMIT) }),
@@ -5430,6 +5522,22 @@ describe('TEST-H1 through TEST-H6 Stage 1 grounding repair', () => {
   it.each(['accepted', 'no-advance'] as const)('TEST-H4 forbids reason on %s', (outcome) => {
     expect(RepairTraceEntry.parse({ stage: 'stage1', stepId: 'repair-me', outcome })).toEqual({ stage: 'stage1', stepId: 'repair-me', outcome });
     expect(RepairTraceEntry.safeParse({ stage: 'stage1', stepId: 'repair-me', outcome, reason: 'mode-none' }).success).toBe(false);
+  });
+
+  it('TEST-1 rejects a plan made with the old producer fingerprints', async () => {
+    const scenario = await createScenario();
+    const plan = scenario.plan;
+    const inputsDigest = computeInputsDigest({
+      normalizedTestMd: normalizeTestMd(PROMPT),
+      schemaVersion: plan.schemaVersion,
+      generatorPromptTemplateFingerprint: '90af9b1b05b4b37057cdf8b2c52e24998474bc79c6c402482f7d137248f8e535',
+      planProducerBundleFingerprint: '2813562340845d7d78a8c46b0417ed2fac4571f88d2b270c388983c77af15020',
+      targetDefinitions: plan.targets,
+    });
+    await scenario.storage.writeText(PLAN, toCanonicalArtifactText({ ...plan, source: { inputsDigest } } as JsonValueT));
+    const result = await heal(scenario.deps, OPTIONS);
+    const error = result.outcome.errors[0]?.error;
+    expect(error && reportError(error, { scope: 'case', caseId: OPTIONS.files[0]! }).code).toBe('STALE_PLAN');
   });
 
   it('TEST-H6 rejects a v4 plan as stale before replay', async () => {

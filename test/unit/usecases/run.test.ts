@@ -1202,6 +1202,44 @@ describe('run', () => {
     expect(uiExecutor).not.toHaveBeenCalled();
   });
 
+  it('TEST-1 replays a fresh navigate URL with literal bare braces', async () => {
+    const { deps, recordingStorage, sessionFactory } = createScenario();
+    const onPerform = vi.fn();
+    sessionFactory.mockReturnValue(createFakeBrowserSession(new Map(), { onPerform }));
+    const storage = recordingStorage.storage;
+    const testPath = await writePrompt(storage);
+    await createFreshPlan(storage, testPath, [
+      { id: 'visit', kind: 'action', action: 'navigate', url: '/{{publicUrl}}' },
+    ]);
+
+    const outcome = await run(deps, DEFAULT_OPTIONS);
+
+    expect(outcome.results).toMatchObject([{ result: { status: 'passed', aiCalls: 0 } }]);
+    expect(onPerform.mock.calls).toStrictEqual([[{
+      type: 'navigate', url: '/{{publicUrl}}',
+    }]]);
+  });
+
+  it('TEST-1 rejects a plan made with the old producer fingerprints', async () => {
+    const { deps, recordingStorage } = createScenario();
+    const storage = recordingStorage.storage;
+    const testPath = await writePrompt(storage);
+    const plan = await createFreshPlan(storage, testPath, [
+      { id: 'open-dashboard', kind: 'action', action: 'navigate', url: '/dashboard' },
+    ]);
+    const inputsDigest = computeInputsDigest({
+      normalizedTestMd: normalizeTestMd(PROMPT),
+      schemaVersion: plan.schemaVersion,
+      generatorPromptTemplateFingerprint: '90af9b1b05b4b37057cdf8b2c52e24998474bc79c6c402482f7d137248f8e535',
+      planProducerBundleFingerprint: '2813562340845d7d78a8c46b0417ed2fac4571f88d2b270c388983c77af15020',
+      targetDefinitions: plan.targets,
+    });
+    await storage.writeText(deps.layout.planPathFor(testPath), toCanonicalArtifactText({ ...plan, source: { inputsDigest } } as unknown as JsonValueT));
+    const outcome = await run(deps, DEFAULT_OPTIONS);
+    const report = buildRunReport({ outcome, options: DEFAULT_OPTIONS, startedAt: '2026-10-13T00:00:00Z', durationMs: 0 });
+    expect(report.envelope.errors?.map(({ code }) => code)).toStrictEqual(['STALE_PLAN']);
+  });
+
   it('reports a canonical plan with an old inputs digest as stale before resolving a browser driver', async () => {
     const { deps, uiExecutor, recordingStorage } = createScenario();
     const testPath = await writePrompt(recordingStorage.storage);
@@ -2591,6 +2629,11 @@ describe('run', () => {
         kind: 'grounding-unresolved', exitCode: 4, details: { stepId: 'click-submit', reason },
       });
       expect(session.operations().filter((operation) => operation.type === 'perform')).toEqual([]);
+    });
+
+    it('TEST-1 sends the run reference policy with a binding proposal request', async () => {
+      const result = await scenario(bindingSession(), SUBMIT_INTENT, undefined, { timeoutMs: 0 });
+      expect(result.executor.structuredRequests[0]?.prompt).toContain("To use a value that a capture step reads, write {{run.<variable>}} with that capture step's variable; for a variable named orderId, write {{run.orderId}}. Reference only a variable that an earlier step captures. Any other double-brace text, such as {{orderId}}, is never replaced and stays literal, so do not use it for a captured value. Do not give a capture step a variable name that also appears as literal double-brace text in the plan. In a navigate url, percent-encode double braces as %7B%7B and %7D%7D only when the prompt asks for a literal address that contains them.");
     });
 
     it('sends the wrapped response schema and prompt, then persists a confirmed found binding', async () => {

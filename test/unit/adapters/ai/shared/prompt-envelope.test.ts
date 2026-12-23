@@ -12,7 +12,17 @@ import * as corePromptEnvelope from '#core/ai/prompt-envelope.js';
 import * as adapterPromptEnvelope from '#adapters/ai/shared/prompt-envelope.js';
 import { GeneratedPlanResponseRequest } from '#core/ir/schema.js';
 
+const RUN_REFERENCE_POLICY = "To use a value that a capture step reads, write {{run.<variable>}} with that capture step's variable; for a variable named orderId, write {{run.orderId}}. Reference only a variable that an earlier step captures. Any other double-brace text, such as {{orderId}}, is never replaced and stays literal, so do not use it for a captured value. Do not give a capture step a variable name that also appears as literal double-brace text in the plan. In a navigate url, percent-encode double braces as %7B%7B and %7D%7D only when the prompt asks for a literal address that contains them.";
+
 describe('prompt envelope', () => {
+  it('TEST-1 pins the exact run-reference policy bytes', () => {
+    expect(corePromptEnvelope.GENERATOR_RUN_REFERENCE_POLICY_TEMPLATE).toBe(RUN_REFERENCE_POLICY);
+  });
+
+  it('TEST-1 excludes the generator run-reference policy from live agentic instructions', () => {
+    const prompt = buildAgenticPrompt({ instructionPrompt: 'Complete sign-in.', allowedSecretRefs: [], allowedRunRefs: [] });
+    expect(prompt).not.toContain(RUN_REFERENCE_POLICY);
+  });
   it('frames structured task and context as data under stable sections', () => {
     expect(buildStructuredPrompt({
       prompt: 'Generate the sign-in plan.',
@@ -43,8 +53,8 @@ describe('prompt envelope', () => {
     const secretPolicy = corePromptEnvelope.GENERATOR_SECRET_POLICY_TEMPLATE.trim();
     const agenticPolicy = corePromptEnvelope.AGENTIC_INSTRUCTION_COVERAGE_POLICY_TEMPLATE.trim();
 
-    expect(rendered).toBe(buildPromptEnvelope(`${generatorPolicy}\n\n${elementPolicy}\n\n${secretPolicy}\n\n${task}`));
-    expect(rendered).toContain(`## Task\n${generatorPolicy}\n\n${elementPolicy}\n\n${secretPolicy}\n\n${task}`);
+    expect(rendered).toBe(buildPromptEnvelope(`${generatorPolicy}\n\n${elementPolicy}\n\n${secretPolicy}\n\n${RUN_REFERENCE_POLICY}\n\n${task}`));
+    expect(rendered).toContain(`## Task\n${generatorPolicy}\n\n${elementPolicy}\n\n${secretPolicy}\n\n${RUN_REFERENCE_POLICY}\n\n${task}`);
     expect(rendered).not.toContain(agenticPolicy);
     expect(corePromptEnvelope.GENERATOR_PROMPT_TEMPLATE).toContain(generatorPolicy);
     expect(promptTemplateFingerprint()).toBe(
@@ -77,7 +87,7 @@ describe('prompt envelope', () => {
     const task = 'Generate the sign-in plan.';
 
     expect(corePromptEnvelope.buildGeneratorTask(task)).toBe(
-      `${corePromptEnvelope.GENERATOR_INSTRUCTION_COVERAGE_POLICY_TEMPLATE.trim()}\n\n${corePromptEnvelope.GENERATOR_ELEMENT_INTENT_POLICY_TEMPLATE.trim()}\n\n${corePromptEnvelope.GENERATOR_SECRET_POLICY_TEMPLATE.trim()}\n\n${task}`,
+      `${corePromptEnvelope.GENERATOR_INSTRUCTION_COVERAGE_POLICY_TEMPLATE.trim()}\n\n${corePromptEnvelope.GENERATOR_ELEMENT_INTENT_POLICY_TEMPLATE.trim()}\n\n${corePromptEnvelope.GENERATOR_SECRET_POLICY_TEMPLATE.trim()}\n\n${RUN_REFERENCE_POLICY}\n\n${task}`,
     );
   });
 
@@ -107,7 +117,7 @@ describe('prompt envelope', () => {
   });
 
   it('fingerprints the generator policy in both static task-slot variants with exact delimiter order', () => {
-    const taskSlot = `${corePromptEnvelope.GENERATOR_INSTRUCTION_COVERAGE_POLICY_TEMPLATE.trim()}\n\n${corePromptEnvelope.GENERATOR_ELEMENT_INTENT_POLICY_TEMPLATE.trim()}\n\n${corePromptEnvelope.GENERATOR_SECRET_POLICY_TEMPLATE.trim()}\n\n{{ambercast.task}}`;
+    const taskSlot = `${corePromptEnvelope.GENERATOR_INSTRUCTION_COVERAGE_POLICY_TEMPLATE.trim()}\n\n${corePromptEnvelope.GENERATOR_ELEMENT_INTENT_POLICY_TEMPLATE.trim()}\n\n${corePromptEnvelope.GENERATOR_SECRET_POLICY_TEMPLATE.trim()}\n\n${RUN_REFERENCE_POLICY}\n\n{{ambercast.task}}`;
     const absentVariant = `## Task\n${taskSlot}\n\n## Context\n(none)`;
     const fencedVariant = `## Task\n${taskSlot}\n\n## Context\n\`\`\`json\n{{ambercast.context}}\n\`\`\``;
 

@@ -7,6 +7,7 @@ description: "アーティファクトのバージョン受け入れは、リリ
 
 | 変更 | エビデンス | 移行義務 |
 | --- | --- | --- |
+| ジェネレーターの指示に取得した値の参照書式 `{{run.<variable>}}` を追加する。`generate` と `heal` の Stage 2 は、navigate の URL に `{{run.…}}` 参照の外側に `{{` がある候補を拒否する。書式が壊れた参照や、前のステップで取得していない値への参照も拒否する。他のテキスト欄では、capture ステップが使う名前を `{{name}}` と書いた候補も拒否する。`generate` は `AI_RESPONSE_INVALID` を報告し、再試行に修正箇所を伝える。ジェネレーターのフィンガープリントが変わり、既存の計画は stale になる。計画、グラウンディング、report、設定の形式は変わらない。 | `repo:src/core/ai/prompt-envelope.ts`, `repo:src/usecases/run-reference-policy.ts` | [プロデューサー変更後の再グラウンディング](/ambercast/ja/how-to/upgrade/#reground-after-producer-change) に従って計画を再生成し、グラウンディングを再構築する。 |
 | report 3.13 → 3.14: `STORAGE_STATE_INVALID`, `storage-state-unverified`, `targets.<name>.storageState` | `repo:src/report/schema.ts`, `repo:src/core/config/schema.ts` | パスや内容の変更による計画・グラウンディングの再生成は不要である。 |
 | 締切つきのポーリングを、保存済みの要素エントリの照合にも適用する。ミスの後は、最大 100ms 待って、エントリが一致するかステップの締切を過ぎるまで照合し直す。照合そのものの時間は別にかかる。締切の時点の最終観測で一致すれば再生が続き、一致しなければ止まるか、取り直す。グラウンディング、計画、レポート、設定の形式は変わらない。 | `repo:src/usecases/run.ts` | 移行は不要。保存済みエントリのミスですぐ止まることに頼るテストは、最大 `resolveTimeoutMs` の待ちを見込む。 |
 | report 3.12 → 3.13 は step の `binding.ignoredNames`、`neighbor-name-ignored` 警告と、recoverable-miss の `verification`、`difference`、`changedNames` を追加する。 | `repo:src/report/schema.ts`, `repo:src/usecases/run.ts` | 保存済みの3.12以前のレポートは、新項目を補わずに読める。新しい出力と公開スキーマは3.13だけを受け入れる。 |

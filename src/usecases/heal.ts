@@ -31,6 +31,7 @@ import { assertNoEnvVarCollision } from '#core/secrets/env-var-name.js';
 import { deriveStage2ReplacementSecretNames } from './secret-naming.js';
 import { secretNameFor } from '#core/ir/secret-ref.js';
 import { assertNoLiteralSecrets, assertSecretUsesAllowed, enumerateSecretUses } from './generator-secret-policy.js';
+import { validateRunReferences } from './run-reference-policy.js';
 import type { StageTwoRejectionReason } from '#ports/system.js';
 import { isLegacyShapedTrace, validateCommittedInstructionCoverage } from './instruction-coverage-policy.js';
 import { FsIoError as FsIoErrorClass } from '#core/errors/fs-io-error.js';
@@ -1115,6 +1116,13 @@ async function trySingleStepRepair(
     if (error instanceof SecretLiteralRejectedError) return reject('literal-secret');
     return propagate(error);
   }
+
+  // Check reference obligations across the entire candidate because an
+  // untouched step can still violate them. Use obligation-mismatch to keep
+  // reference failures under the existing repair reason. Reject before the
+  // overlay write so an invalid candidate cannot be staged or replayed.
+  // Stage 3 goes through generation, which already checks the whole plan.
+  if (validateRunReferences(candidate.steps).length > 0) return reject('obligation-mismatch');
 
   let previousGrounding: ReadGroundingDocument;
   try {

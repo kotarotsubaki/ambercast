@@ -55,12 +55,15 @@ Then run `npx ambercast generate --force <file>` and answer the new consent prom
 
 Changes to generator instructions or the response contract change the producer fingerprint, so plans from earlier releases are stale. Regenerating a plan replaces its grounding with an empty one, and the steps below bind every element step again. Plan 5 and Grounding 4 are unchanged.
 
+An older plan with a broken captured-value reference such as `{{publicUrl}}` in place of `{{run.publicUrl}}` could open a different page and pass incorrectly. Regeneration replaces the plan without manual edits.
+
 Report 3.11 adds `generator-assumption` warnings and optional `warnings` on `healed` rows. Update your report schema if you validate a closed union.
 
 The CLI `--strict` flag and the MCP `strict` argument have been removed. Remove them from your calls. `ambercast generate --strict` exits 2 as an unknown option, and MCP rejects `strict` during input validation.
 
 1. Run `npx ambercast check --json` and confirm that the affected plans report `stale`.
 2. Run `npx ambercast generate <file>` for each stale plan. In the diff, check that each assert lists in its `confirms` the inputs whose effects it shows.
+   - In the regenerated plan diff, check that each `navigate` step opens the destination requested in the prompt. Check that each captured-value reference uses `{{run.<variable>}}`.
    - The `action-unconfirmed` warning concerns assert quality and does not determine whether replay is possible.
    - To improve verification, add an assert that shows the input's effect, such as the signed-in user name, and repeat step 2.
 3. Run `npx ambercast run --resolve --update-cache <file>` on your machine. The grounding is empty after regeneration, so ambercast calls AI once for each element step that has no verbatim quote. CI does not save the grounding by default.
@@ -70,6 +73,10 @@ The CLI `--strict` flag and the MCP `strict` argument have been removed. Remove 
    - When it is `uncommitted`, keep the grounding local.
 
 Earlier versions saved bindings only for actions listed in `confirms`. Now a passing `run --resolve` saves bindings for all actions at completion when write-back is allowed. You can keep asserts added to address warnings in earlier versions; they improve verification quality.
+
+`generate` and Stage 2 of `heal` treat text starting with `{{run.` as a reference in five fields. These are `navigate` `url`, `fill` `value`, text assertion `text`, `url-matches` `pattern`, and `ai` `instruction`. Both reject the text unless it is a well-formed reference to a value captured earlier, so the prefix cannot be written as literal text.
+
+`generate` and Stage 2 of `heal` also reject `{{` outside a `{{run.…}}` reference in a `navigate` URL. If the prompt asks for a literal address containing double braces, write them as `%7B%7B` and `%7D%7D`. In a query or fragment, the encoded bytes differ, so a client-side router that skips decoding may treat the result as a different address.
 
 ## Verification \{#verification}
 

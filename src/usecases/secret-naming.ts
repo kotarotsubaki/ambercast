@@ -23,6 +23,24 @@ import { secretNameFor } from '#core/ir/secret-ref.js';
  */
 export type SecretNamingIssueCode = 'secret-allowed-name-not-projected' | 'secret-conflicting-target-names';
 
+/** Rejects a provider's explicit choice outside the projected names so it cannot authorize a new name. */
+export type SecretNotProjectedIssue = {
+  code: Extract<SecretNamingIssueCode, 'secret-allowed-name-not-projected'>;
+  path: AiResponseIssuePath;
+  stepId: StepId;
+};
+
+/**
+ * Rejects only assignments of different reserved names to the same target,
+ * since each target resolves to one secret. Targets match when their role,
+ * quoted text, and description match exactly (see {@link canonicalTargetKey}).
+ */
+export type SecretTargetConflictIssue = {
+  code: Extract<SecretNamingIssueCode, 'secret-conflicting-target-names'>;
+  path: AiResponseIssuePath;
+  stepId: StepId;
+};
+
 /**
  * Records one pre-normalization secret use and the deterministic name chosen
  * for it.
@@ -226,7 +244,7 @@ export function deriveSecretNames(
   };
   const projected = new Set(sets.projected);
   const candidates: Candidate[] = [];
-  const invalidIssues: { code: Extract<SecretNamingIssueCode, 'secret-allowed-name-not-projected'>; path: AiResponseIssuePath; stepId: StepId }[] = [];
+  const invalidIssues: SecretNotProjectedIssue[] = [];
   for (const [stepIndex, step] of attributed.entries()) {
     if (sets.candidateStepIndexes !== undefined && !sets.candidateStepIndexes.has(stepIndex)) continue;
     const current = step as unknown as Record<string, unknown>;
@@ -256,7 +274,7 @@ export function deriveSecretNames(
 
   const owners = new Map<SecretName, { readonly source: SecretUse['selectionSource'] }>();
   const targetNames = new Map<string, SecretName>();
-  const targetIssues: { code: Extract<SecretNamingIssueCode, 'secret-conflicting-target-names'>; path: AiResponseIssuePath; stepId: StepId }[] = [];
+  const targetIssues: SecretTargetConflictIssue[] = [];
 
   // Fails to compile if SecretNamingIssueCode ever gains a member the report
   // vocabulary does not know about. This check starts from this module's own

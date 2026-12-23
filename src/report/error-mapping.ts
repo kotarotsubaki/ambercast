@@ -114,7 +114,11 @@ export const REPORT_ERROR_DETAILS = {
   },
   'executor-unsupported': { kind: 'usage', code: 'EXECUTOR_UNSUPPORTED' },
   'ai-executor-unavailable': { kind: 'environment', code: 'AI_EXECUTOR_UNAVAILABLE' },
-  'ai-response-invalid': { kind: 'environment', code: 'AI_RESPONSE_INVALID' },
+  'ai-response-invalid': {
+    kind: 'environment',
+    code: 'AI_RESPONSE_INVALID',
+    hint: 'The AI provider returned a response that ambercast could not use. Run the command again. If it keeps failing, check the error details if present, and try another AI provider if you have one.',
+  },
   'agentic-step-failed': { kind: 'environment', code: 'AGENTIC_STEP_FAILED' },
   'fs-io-error': { kind: 'environment', code: 'FS_IO_ERROR' },
   'unexpected-crash': { kind: 'environment', code: 'UNEXPECTED_CRASH' },
@@ -161,49 +165,6 @@ export function groundingUnresolvedHint(reason: 'missing' | 'recoverable-miss' |
   }
 }
 
-/**
- * Converts a classified error into a serializable run- or case-scoped report
- * error.
- *
- * @param error - The classified failure to serialize.
- * @param location - The report scope, including a case identifier when needed.
- * @returns The stable report error corresponding to the classified failure.
- * @throws {Error} If the error kind has no report-code correspondence, or if
- * interruption, prompt-path-invalid, or a case-only secret-policy error is
- * requested at an invalid scope. Interruption describes an incomplete batch,
- * while prompt-path-invalid is always raised before any case begins; secret
- * syntax, consent, and environment-key collisions instead retain prompt-level
- * evidence and therefore remain case-only.
- *
- * @remarks
- * For diagnostics without a table-defined hint, a string
- * `error.details.hint` is copied for every report scope and code. The eleven
- * existing diagnostic codes construct strict `details` values from normalized
- * producer context; `UNEXPECTED_CRASH` alone reads `error.cause`, never
- * `error.details`. `BROWSER_LAUNCH_FAILED` projects `{ reason, engine }`
- * from source details, validating the reason against its closed three-value
- * vocabulary and the engine against the resolved engine passed through the
- * case location.
- *
- * Unlike every other code, `BROWSER_LAUNCH_FAILED` has a table-defined
- * hint in `REPORT_ERROR_DETAILS`. That hint is authoritative over an
- * instance-level `error.details.hint`; other codes retain the instance-level
- * hint precedence described above. If no resolved engine reaches the
- * location, the browser-launch projection omits `details` defensively, just
- * as it does for malformed producer details, while the table-defined hint
- * still appears. The case location keeps `engine` as a string so this
- * report-layer boundary does not depend on the browser-port vocabulary.
- *
- * A malformed or unexpected producer details shape is omitted defensively
- * rather than causing report construction to throw.
- *
- * The three secret-policy detail shapes are validated here before projection,
- * so malformed error context cannot widen the public report contract or leak
- * a value. `partiallyWritten` is extracted only for a case-scoped `FS_IO_ERROR`.
- * Report schemas reject that field on every other branch, and this conversion
- * otherwise omits `AmbercastError.details`, so preserving validated storage
- * evidence here is required rather than optional metadata.
- */
 /**
  * Projects report details for an allowed error kind and scope.
  * Throws for assertion-failed, no-tests-found, port-unavailable, or a
@@ -348,6 +309,42 @@ function assertNever(value: never): never {
   throw new Error('Unreachable error kind: ' + String(value));
 }
 
+/**
+ * Converts a classified error into a serializable run- or case-scoped report
+ * error.
+ *
+ * @param error - The classified failure to serialize.
+ * @param location - The report scope, including a case identifier when needed.
+ * @returns The stable report error corresponding to the classified failure.
+ * @throws {Error} If the error kind has no report-code correspondence or the
+ * report schema forbids the kind at the requested scope, as checked by
+ * {@link projectReportErrorDetails}.
+ *
+ * @remarks
+ * Hint selection gives precedence to guidance derived from validated details
+ * for `GROUNDING_UNRESOLVED` and `STORAGE_STATE_INVALID`, where the remedy
+ * depends on the reason. Otherwise the table supplies the hint when it has
+ * one, with a string `error.details.hint` as the fallback. `AI_RESPONSE_INVALID`
+ * uses the table because the user's next action is the same on every producer
+ * path. When detail validation fails, `reportError` still emits the table
+ * hint if one is defined.
+ *
+ * Diagnostic codes construct strict `details` values from normalized
+ * producer context; `UNEXPECTED_CRASH` alone reads `error.cause`, never
+ * `error.details`. Rebuilding a `BROWSER_LAUNCH_FAILED` diagnostic from the
+ * resolved engine keeps the report tied to the browser the case tried to
+ * launch. The hint remains available even when details are omitted.
+ *
+ * A malformed or unexpected producer details shape is omitted defensively
+ * rather than causing report construction to throw.
+ *
+ * The three secret-policy detail shapes are validated here before projection,
+ * so malformed error context cannot widen the public report contract or leak
+ * a value. `partiallyWritten` is extracted only for a case-scoped `FS_IO_ERROR`.
+ * Report schemas reject that field on every other branch, and this conversion
+ * otherwise omits `AmbercastError.details`, so preserving validated storage
+ * evidence here is required rather than optional metadata.
+ */
 export function reportError(error: AmbercastError, location: { readonly scope: 'run' }): ReportError;
 export function reportError(error: AmbercastError, location: { readonly scope: 'case'; readonly caseId: string; readonly engine?: string }): ReportError;
 export function reportError(

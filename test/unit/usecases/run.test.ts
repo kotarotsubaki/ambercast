@@ -1,9 +1,19 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Writable } from 'node:stream';
 import { describe, expect, it, vi } from 'vitest';
+import * as fsStorage from '#adapters/storage/fs-storage.js';
 import { createFsStorage } from '#adapters/storage/fs-storage.js';
+import { AI_EXECUTOR_FACTORIES } from '#adapters/ai/registry.js';
+import * as browserRegistry from '#adapters/browser/registry.js';
+import { createRequestListener } from '#adapters/http/router.js';
+import * as configLoader from '#config/load.js';
+import * as providerResolution from '#runtime/resolve-ai-provider.js';
+import { prepareViewCommand } from '#runtime/view-command.js';
+import { main } from '../../../src/cli/main.js';
 import { createCallIdAllocator } from '#core/ai/call-id-allocator.js';
 import { buildGeneratorTask, promptTemplateFingerprint } from '#core/ai/prompt-envelope.js';
 import { typedJsonSchema } from '#core/ai/typed-json-schema.js';
@@ -2665,6 +2675,118 @@ describe('run', () => {
       expect((await readGrounding(result.recordingStorage.storage, result.testPath)).entries['click-submit']).toBeUndefined();
       expect(session.operations().filter((operation) => operation.type === 'perform')).toEqual([]);
       expect(reportError(result.outcome.results[0]!.error!, { scope: 'case', caseId: 'login' })).toMatchObject({ code: 'AI_RESPONSE_INVALID' });
+    });
+
+    it('reports an invalid element-binding response in human output, persisted JSON, and view', async () => {
+      const hint = "The AI provider returned a response that ambercast could not use. Run the command again. If it keeps failing, check the error details if present, and try another AI provider if you have one.";
+      const cwd = await mkdtemp(join(tmpdir(), 'ambercast-invalid-binding-'));
+      const storage = createFsStorage();
+      const testDir = join(cwd, 'tests');
+      const runsDir = join(testDir, '.runs');
+      const layout = createLayoutResolver({ testDir, runsDir });
+      const testPath = join(testDir, 'login.test.md');
+      const groundingPath = layout.groundingPathFor(testPath);
+      const session = bindingSession();
+      const providerMarker = 'synthetic-provider-response-marker';
+      let validationError: AiResponseInvalidError | undefined;
+      const executor = createFakeAiExecutor({ execute: () => {
+        try {
+          validateAiResponse(JSON.stringify({ outcome: 'found', role: 'button', name: providerMarker }), typedJsonSchema(ElementBindingProposalResponse));
+        } catch (error) {
+          if (error instanceof AiResponseInvalidError) validationError = error;
+          throw error;
+        }
+        throw new Error('The old proposal must fail validation.');
+      } });
+      const provider = vi.spyOn(providerResolution, 'resolveAiProvider').mockResolvedValue('codex');
+      const factory = vi.spyOn(AI_EXECUTOR_FACTORIES, 'codex').mockReturnValue(executor);
+      const browser = vi.spyOn(browserRegistry, 'createUiExecutorResolver').mockReturnValue(() => createFakeUiExecutor(() => session));
+      const config = vi.spyOn(configLoader, 'loadConfig').mockResolvedValue({
+        resolved: {
+          ...createScenario().deps.config,
+          projectRoot: cwd, testDir, runsDir, viewer: { port: 4600 },
+          secrets: { allow: '*' }, heal: { caseTimeoutMs: 300_000 },
+          targets: { web: { ...RESOLVED_TARGETS.web, resolveTimeoutMs: 0 } },
+        },
+        source: { path: null },
+      });
+      try {
+        const { recordingStorage, deps } = createScenario();
+        const fixturePath = await writePrompt(recordingStorage.storage);
+        await seedFreshArtifacts(recordingStorage.storage, fixturePath, [step(SUBMIT_INTENT)]);
+        await storage.writeText(testPath, PROMPT);
+        await storage.writeText(layout.planPathFor(testPath), await recordingStorage.storage.readText(deps.layout.planPathFor(fixturePath)));
+        await storage.writeText(groundingPath, await recordingStorage.storage.readText(deps.layout.groundingPathFor(fixturePath)));
+        const before = await readFile(groundingPath, 'utf8');
+        const beforeStat = await stat(groundingPath);
+        const writes = [
+          vi.spyOn(storage, 'writeText'),
+          vi.spyOn(storage, 'writeBinary'),
+          vi.spyOn(storage, 'updateTextExclusive'),
+        ];
+        const storageFactory = vi.spyOn(fsStorage, 'createFsStorage').mockReturnValue(storage);
+        const processCwd = vi.spyOn(process, 'cwd').mockReturnValue(cwd);
+        const previousExitCode = process.exitCode;
+        let stdout = '';
+        const stream = new Writable({
+          write(chunk, _encoding, callback) {
+            stdout += chunk.toString();
+            callback();
+          },
+        });
+        try {
+          await main(['run', '--resolve', '--update-cache', '--no-color', testPath], stream);
+          expect(process.exitCode).toBe(3);
+          expect(writes[0]).toHaveBeenCalled();
+          expect(writes.flatMap((write) => write.mock.calls.map(([path]) => path))).not.toContain(groundingPath);
+        } finally {
+          process.exitCode = previousExitCode;
+          processCwd.mockRestore();
+          storageFactory.mockRestore();
+          for (const write of writes) write.mockRestore();
+        }
+        expect(executor.structuredRequests).toHaveLength(1);
+        expect(await readFile(groundingPath, 'utf8')).toBe(before);
+        expect((await stat(groundingPath)).mtimeMs).toBe(beforeStat.mtimeMs);
+        const runIds = await readdir(runsDir);
+        expect(runIds).toHaveLength(1);
+        const runId = runIds[0]!;
+        const saved = JSON.parse(await storage.readText(layout.runReportPathFor(runId)));
+        expect(saved.results).toMatchObject([{ aiCalls: 1 }]);
+        assertDiagnosable(saved);
+        assertNoSecretDisclosure({ secrets: { providerMarker }, report: saved, artifacts: await collectStorageArtifacts(storage, [runsDir, groundingPath, layout.planPathFor(testPath)]) });
+        const [error] = saved.errors;
+        expect(saved.errors).toHaveLength(1);
+        expect(error.message).toBe('The AI provider response did not satisfy its schema.');
+        expect(error.code).toBe('AI_RESPONSE_INVALID');
+        expect(error.details.issues).toContainEqual({ code: 'schema-mismatch', path: ['proposal'] });
+        expect(validationError).toBeInstanceOf(AiResponseInvalidError);
+        expect(error.details).toStrictEqual({
+          issues: (validationError?.details as { issues: unknown }).issues,
+        });
+        expect.soft(error.hint).toBe(hint);
+        expect.soft(stdout.split('\n')).toContain(`  hint: ${hint}`);
+
+        const view = await prepareViewCommand({ cwd, allowHeadless: true, stderr: process.stderr });
+        const page = await new Promise<{ status: number; body: string }>((resolve) => {
+          const response = {
+            statusCode: 0,
+            setHeader: vi.fn(),
+            end(body: string) { resolve({ status: this.statusCode, body }); },
+          };
+          createRequestListener(view, 4600)({
+            method: 'GET', url: `/runs/${runId}`, headers: { host: '127.0.0.1:4600' },
+          } as IncomingMessage, response as unknown as ServerResponse);
+        });
+        expect(page.status).toBe(200);
+        expect(page.body).toContain(hint);
+      } finally {
+        config.mockRestore();
+        browser.mockRestore();
+        factory.mockRestore();
+        provider.mockRestore();
+        await rm(cwd, { recursive: true, force: true });
+      }
     });
 
     it('keeps a quoted-match first binding when a later provider proposal is rejected', async () => {

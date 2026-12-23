@@ -168,9 +168,13 @@ export function createMcpServer(deps: McpServerDeps, options: { readonly signal?
     ?? Promise.resolve({ proceed: true as const, cases: [] });
   const finishApply = (token: string, confirm: HealConfirm, signal?: AbortSignal, progress?: Parameters<NonNullable<McpServerDeps['settleHealApply']>>[3]) =>
     deps.settleHealApply?.(token, confirm, signal, progress) ?? deps.applyHeal!(token, confirm, signal);
+  // Share the plain tool-error renderer with preview admission. Apply replay
+  // keeps the public outcome, so a failed report renderer is never retried.
   const renderApply = (outcome: ToolOutcome): Response => outcome.kind === 'error'
     ? { isError: true, content: [{ type: 'text', text: `${outcome.code}: ${outcome.message}` }], structuredContent: undefined }
     : response(renderToolResult('heal', { exitCode: outcome.exitCode, envelope: outcome.envelope }));
+  // Successful rendering allows publication. A render throw reaches fail,
+  // which publishes the safe error before the adapter builds its response.
   const renderSettledApply = async (token: string, outcome: ToolOutcome): Promise<Response> => {
     const rendered = renderApply(outcome);
     await deps.finalizeHealApply?.(token);
@@ -282,7 +286,7 @@ export function createMcpServer(deps: McpServerDeps, options: { readonly signal?
       // Only a real token permits forwarding, and the original request stops receiving notifications after its handle.
       const progressToken = realProgressToken ?? jobId;
       try {
-        job.result = await deps[capability](args, {
+        const value = await deps[capability](args, {
           progressToken,
           sendNotification: async (notification) => {
             if (notification.method === 'internal/run-event') {
@@ -299,11 +303,22 @@ export function createMcpServer(deps: McpServerDeps, options: { readonly signal?
             }
           },
         }, job.controller.signal);
-        const envelope = job.result.envelope;
+        // Handle tool error (e.g., HEAL_PROPOSAL_CAPACITY) as a completed job
+        // with an MCP tool error. Cache its plain text response without an
+        // envelope or token so a waiting caller and a later status fetch see
+        // the same result without a crash diagnostic.
+        if ('kind' in value && value.kind === 'error') {
+          job.rendered = { ...renderApply(value), _meta: {} };
+          settle(job, 'completed');
+          return;
+        }
+        const result: Result = value;
+        job.result = result;
+        const envelope = result.envelope;
         const errors = typeof envelope === 'object' && envelope !== null && 'errors' in envelope ? envelope.errors : undefined;
         const interrupted = Array.isArray(errors) && errors.some((error: unknown) => typeof error === 'object' && error !== null && 'scope' in error && 'code' in error && error.scope === 'run' && error.code === 'INTERRUPTED');
         // Cache rendering under this catch boundary; terminal() marks token delivery only when returning it.
-        job.rendered = renderToolResult(job.record.tool, job.result, job.result.applyToken);
+        job.rendered = renderToolResult(job.record.tool, result, result.applyToken);
         settle(job, interrupted ? 'cancelled' : 'completed');
       } catch (error) {
         job.error = error;
@@ -327,6 +342,9 @@ export function createMcpServer(deps: McpServerDeps, options: { readonly signal?
     const job = start(tool, capability, input, extra);
     const outcome = await wait(job, options?.syncWaitMs ?? 45_000, extra.signal);
     if (outcome === 'aborted') {
+      // Close the progress forwarding gate before cancellation can yield.
+      // Sends already admitted may finish while cancellation is pending.
+      job.handleReturned = true;
       await cancel(job);
       return response(renderJobRecord(snapshot(job)));
     }

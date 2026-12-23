@@ -3,7 +3,9 @@ import { setImmediate } from 'node:timers/promises';
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { ElicitRequestSchema, type ClientCapabilities, type ElicitRequest, type ElicitResult } from '@modelcontextprotocol/sdk/types.js';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { RequestHandlerExtra } from '@modelcontextprotocol/sdk/shared/protocol.js';
+import { ElicitRequestSchema, type CallToolResult, type ClientCapabilities, type ElicitRequest, type ElicitResult, type ServerNotification, type ServerRequest } from '@modelcontextprotocol/sdk/types.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createMcpServer } from '#adapters/mcp/server.js';
@@ -325,6 +327,57 @@ describe('mcp/server', () => {
       const listing = await client.callTool({ name: 'ambercast_job_status', arguments: {} });
       expect((listing.structuredContent as { jobs: Array<{ status: string }> }).jobs[0]?.status).toBe('cancelled');
     });
+  });
+
+  it('suppresses progress emitted while original-request cancellation is waiting (TEST-448-E2)', async () => {
+    const forwarded = vi.fn();
+    const register = McpServer.prototype.registerTool;
+    const registration = vi.spyOn(McpServer.prototype, 'registerTool').mockImplementation(function (this: McpServer, ...args) {
+      const tool = Reflect.apply(register, this, args) as ReturnType<typeof register>;
+      if (args[0] === 'ambercast_run' && typeof tool.handler === 'function') {
+        type Extra = RequestHandlerExtra<ServerRequest, ServerNotification>;
+        const handler = tool.handler as (input: unknown, extra: Extra) => CallToolResult | Promise<CallToolResult>;
+        // Spy before the SDK independently suppresses transport sends on abort.
+        tool.handler = ((input: unknown, extra: Extra) => handler(input, {
+          ...extra,
+          sendNotification: async (notification) => {
+            forwarded(notification);
+            await extra.sendNotification(notification);
+          },
+        })) as typeof tool.handler;
+      }
+      return tool;
+    });
+    const emitted = vi.fn();
+    const run = vi.fn<McpServerDeps['run']>(async (_input, progress, signal) => {
+      const aborted = new Promise<void>((resolve) => signal!.addEventListener('abort', () => resolve(), { once: true }));
+      await progress.sendNotification({ method: 'notifications/progress', params: { progress: 0 } });
+      await aborted;
+      await progress.sendNotification({ method: 'notifications/progress', params: { progress: 1 } });
+      emitted();
+      return { exitCode: 3, envelope: { errors: [{ scope: 'run', code: 'INTERRUPTED' }] } };
+    });
+    try {
+      const client = await connect(fakeDeps({ run }));
+      const controller = new AbortController();
+      const request = client.callTool({ name: 'ambercast_run', arguments: {} }, undefined, {
+        signal: controller.signal, timeout: 1500, onprogress: vi.fn(),
+      });
+      const rejected = expect(request).rejects.toThrow();
+      try {
+        await vi.waitFor(() => expect(forwarded).toHaveBeenCalledWith(
+          expect.objectContaining({ method: 'notifications/progress', params: expect.objectContaining({ progress: 0 }) }),
+        ));
+        forwarded.mockClear();
+      } finally {
+        controller.abort();
+        await rejected;
+      }
+      await vi.waitFor(() => expect(emitted).toHaveBeenCalledOnce());
+      expect(forwarded).not.toHaveBeenCalled();
+    } finally {
+      registration.mockRestore();
+    }
   });
 
   it('releases an aborted job_status long poll without cancelling its job', async () => {

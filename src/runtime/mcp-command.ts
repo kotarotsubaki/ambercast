@@ -64,19 +64,6 @@ export interface JobRecord {
   readonly ttlMs: number;
 }
 
-type HealProposal = {
-  preparation: HealPreparation;
-  state: 'pending' | 'superseded' | 'consumed';
-  deliveredAt?: number;
-  settledAt?: number;
-  output?: import('#adapters/mcp/types.js').ToolOutcome;
-  finalized?: boolean;
-  completion?: Promise<import('#adapters/mcp/types.js').ToolOutcome>;
-  finish?: (outcome: import('#adapters/mcp/types.js').ToolOutcome) => void;
-  settling?: Promise<import('#adapters/mcp/types.js').ToolOutcome>;
-  setProgress?: (progress: McpProgressContext) => () => Promise<void>;
-};
-
 type ToolOutcome = import('#adapters/mcp/types.js').ToolOutcome;
 
 function inflightKey(id: string | number): string { return `${typeof id}:${String(id)}`; }
@@ -186,24 +173,223 @@ function failedHealApply(name: string): ToolOutcome {
   };
 }
 
+const MAX_LIVE = 8, MAX_REPLAY = 64, MAX_DIAGNOSTIC = 1024, TTL_MS = 600_000;
+
+type Progress = (context: McpProgressContext) => () => Promise<void>;
+type Settlement =
+  | { phase: 'ready'; preparation: HealPreparation; setProgress?: Progress }
+  | { phase: 'running'; done: Promise<ToolOutcome> }
+  | { phase: 'settled'; outcome: ToolOutcome };
+type Proposal =
+  | { state: 'pending'; preparation: HealPreparation; setProgress?: Progress; issuedAt: number; deliveredAt?: number }
+  | { state: 'consumed'; settlement: Settlement; settledAt?: number; completion: Promise<ToolOutcome>; finish: (outcome: ToolOutcome) => void }
+  | { state: 'completed'; outcome: ToolOutcome; settledAt: number };
+
 /**
- * Keeps write authority inside one MCP session. Token lookup checks
- * unknown, superseded, expired, consumed, then pending in that order; the
- * pending-to-consumed transition occurs before confirmation. Preview creation
- * supersedes older pending proposals eagerly, while pending expiry is checked
- * only at apply. Delivery starts the pending TTL; settlement starts a separate
- * replay window. Both windows use the injected monotonic clock and remain
- * valid through the exact ten-minute boundary. A consumed-token replay waits
- * for its original confirmation, settlement, and response rendering instead
- * of invoking the one-shot settle capability again. Tokens are process-local
- * and never persisted in the plan. New settle() and fail() failures write a
- * fixed stderr line, plus cause details when AMBERCAST_DEBUG=1; diagnostic
- * write failures cannot interrupt settlement. Replayed errors remain silent.
+ * Keeps write authority and replay inside one local MCP session. Admission
+ * atomically reserves both slots before provider work so completion never needs
+ * to evict an unexpired result. The live limit of MAX_LIVE covers reservations,
+ * pending proposals, and consumed work through rendering. The replay limit of
+ * MAX_REPLAY covers reservations and all proposal records. Completed records retain
+ * only the public outcome and its settlement timestamp.
+ *
+ * Operations sweep elapsed windows before acting and re-arm a single unref
+ * timer for the next eligible expiry so idle sessions release references too.
+ * The sweep samples the monotonic clock again when the timer fires. Each
+ * window includes the exact ten-minute boundary, so an early firing re-arms
+ * for the remaining time through the first millisecond past the boundary.
+ * Consumed records are protected until publication.
+ *
+ * Expiry and supersession release the proposal's slots and retain only token
+ * identity, diagnostic kind, and transition time. Diagnostics have their own
+ * window of TTL_MS and a limit of MAX_DIAGNOSTIC,
+ * with oldest-first eviction in map insertion order. A sweep visits records
+ * in insertion order for tied transition times. Tokens whose diagnostics are
+ * gone are unknown and cannot authorize another apply.
  */
-class HealProposalStore {
-  private readonly proposals = new Map<string, HealProposal>();
+export class HealProposalStore {
+  private readonly proposals = new Map<string, Proposal>();
+  private readonly diagnostics = new Map<string, { kind: 'superseded' | 'expired'; at: number }>();
+  private reservations = 0;
+  private timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(private readonly monotonicMs: () => number, private readonly stderr: NodeJS.WritableStream) {}
+
+  private diagnose(token: string, kind: 'superseded' | 'expired'): void {
+    this.proposals.delete(token);
+    this.diagnostics.set(token, { kind, at: this.monotonicMs() });
+    while (this.diagnostics.size > MAX_DIAGNOSTIC) {
+      const firstKey = this.diagnostics.keys().next().value;
+      if (firstKey !== undefined) this.diagnostics.delete(firstKey);
+    }
+  }
+
+  private sweep(): void {
+    const now = this.monotonicMs();
+    for (const [token, proposal] of this.proposals) {
+      const since = proposal.state === 'pending' ? proposal.deliveredAt ?? proposal.issuedAt
+        : proposal.state === 'completed' ? proposal.settledAt : undefined;
+      if (since !== undefined && now - since > TTL_MS) this.diagnose(token, 'expired');
+    }
+    for (const [token, diagnostic] of this.diagnostics) {
+      if (now - diagnostic.at > TTL_MS) this.diagnostics.delete(token);
+    }
+    this.rearm(now);
+  }
+
+  private rearm(now: number): void {
+    clearTimeout(this.timer);
+    this.timer = undefined;
+    let deadline = Infinity;
+    for (const proposal of this.proposals.values()) {
+      if (proposal.state === 'pending') deadline = Math.min(deadline, (proposal.deliveredAt ?? proposal.issuedAt) + TTL_MS);
+      if (proposal.state === 'completed') deadline = Math.min(deadline, proposal.settledAt + TTL_MS);
+    }
+    for (const diagnostic of this.diagnostics.values()) deadline = Math.min(deadline, diagnostic.at + TTL_MS);
+    if (deadline !== Infinity) {
+      this.timer = setTimeout(() => this.sweep(), Math.max(1, deadline - now + 1));
+      this.timer.unref();
+    }
+  }
+
+  /**
+   * Reserves one live and one replay slot if neither limit is exceeded.
+   * Returns undefined if either pool is full; otherwise returns an object
+   * with issue() and release() methods. Release is idempotent and a no-op
+   * after issue().
+   */
+  reserve(): { issue(preparation: HealPreparation, setProgress?: Progress): string; release(): void } | undefined {
+    this.sweep();
+    let live = this.reservations;
+    for (const proposal of this.proposals.values()) {
+      if (proposal.state !== 'completed') live++;
+    }
+    if (live >= MAX_LIVE || this.reservations + this.proposals.size >= MAX_REPLAY) return undefined;
+
+    let open = true;
+    const reservation = {
+      issue: (preparation: HealPreparation, setProgress?: Progress): string => {
+        if (!open) throw new Error('heal reservation already used');
+        open = false;
+        this.reservations--;
+        this.sweep();
+        const token = randomBytes(16).toString('hex');
+        // Keep older proposals usable if token generation fails.
+        for (const [token, proposal] of this.proposals) {
+          if (proposal.state === 'pending') {
+            this.diagnose(token, 'superseded');
+          }
+        }
+        const now = this.monotonicMs();
+        this.proposals.set(token, {
+          state: 'pending', preparation, issuedAt: now,
+          ...(setProgress === undefined ? {} : { setProgress }),
+        });
+        this.rearm(now);
+        return token;
+      },
+      release: () => {
+        if (open) {
+          open = false;
+          this.reservations--;
+        }
+        this.sweep();
+      },
+    };
+    this.reservations++;
+    return reservation;
+  }
+
+  /**
+   * Gives an eligible pending token one delivery-based window. Before delivery
+   * its window starts at issuance, so fetching a cached response late cannot
+   * revive an expired token or extend an earlier delivery window.
+   */
+  markDelivered(token: string): void {
+    this.sweep();
+    const proposal = this.proposals.get(token);
+    if (proposal?.state === 'pending' && proposal.deliveredAt === undefined) {
+      this.proposals.set(token, { ...proposal, deliveredAt: this.monotonicMs() });
+      this.rearm(this.monotonicMs());
+    }
+  }
+
+  /**
+   * Claims a live pending token before confirmation. Duplicates of a consumed
+   * token join its public completion even when rendering outlasts the replay
+   * window. Completed tokens replay the saved outcome until expiry.
+   */
+  async consume(token: string): Promise<{ proceed: true; cases: readonly { file: string; healingSummary: string }[] } | { proceed: false; outcome: ToolOutcome }> {
+    this.sweep();
+    const proposal = this.proposals.get(token);
+    if (proposal?.state === 'completed') return { proceed: false, outcome: proposal.outcome };
+    if (proposal?.state === 'consumed') return { proceed: false, outcome: await proposal.completion };
+    if (proposal === undefined) {
+      const reason = this.diagnostics.get(token)?.kind ?? (token === '' ? 'missing' : 'unknown-token');
+      return { proceed: false, outcome: invalidHealToken(reason) };
+    }
+
+    const { preparation, setProgress } = proposal;
+    let finish!: (outcome: ToolOutcome) => void;
+    const completion = new Promise<ToolOutcome>((resolve) => { finish = resolve; });
+    this.proposals.set(token, {
+      state: 'consumed',
+      settlement: { phase: 'ready', preparation, ...(setProgress === undefined ? {} : { setProgress }) },
+      completion,
+      finish,
+    });
+    this.rearm(this.monotonicMs());
+    return { proceed: true, cases: preparation.cases.map(({ file, healingSummary }) => ({ file, healingSummary })) };
+  }
+
+  /**
+   * Records the running state and shared promise before invoking either
+   * progress setup or the preparation, so re-entry joins the same attempt and
+   * synchronous throws become settlement failures. The first save anchors
+   * replay time and drops preparation and progress references. Later calls
+   * reuse the saved settlement or, after publication, the public outcome.
+   */
+  async settle(token: string, confirm: 'authorized' | 'declined' | 'interrupted', progress?: McpProgressContext): Promise<ToolOutcome> {
+    this.sweep();
+    const proposal = this.proposals.get(token);
+    if (proposal?.state === 'completed') return proposal.outcome;
+    if (proposal?.state !== 'consumed') throw new Error('heal proposal must be consumed before settlement');
+    if (proposal.settlement.phase === 'settled') return proposal.settlement.outcome;
+    if (proposal.settlement.phase === 'running') return proposal.settlement.done;
+
+    const { preparation, setProgress } = proposal.settlement;
+    const done = Promise.resolve().then(async () => {
+      let flush: (() => Promise<void>) | undefined;
+      try {
+        flush = progress === undefined ? undefined : setProgress?.(progress);
+        const { exitCode, envelope } = await preparation.settle(confirm);
+        await flush?.();
+        const outcome: ToolOutcome = { kind: 'report', exitCode, envelope };
+        this.save(token, running, outcome);
+        return outcome;
+      } catch (error) {
+        try { await flush?.(); } catch { /* A progress-flush error must not replace the settlement failure. */ }
+        const name = healCrashName(error);
+        const outcome = failedHealApply(name);
+        this.save(token, running, outcome);
+        this.reportCrash(name, error);
+        return outcome;
+      }
+    });
+    const running: Extract<Proposal, { state: 'consumed' }> = { ...proposal, settlement: { phase: 'running', done } };
+    this.proposals.set(token, running);
+    this.rearm(this.monotonicMs());
+    return done;
+  }
+
+  private save(token: string, record: Extract<Proposal, { state: 'consumed' }>, outcome: ToolOutcome): Extract<Proposal, { state: 'consumed' }> {
+    const saved: Extract<Proposal, { state: 'consumed' }> = {
+      ...record, settlement: { phase: 'settled', outcome }, settledAt: record.settledAt ?? this.monotonicMs(),
+    };
+    this.proposals.set(token, saved);
+    this.rearm(this.monotonicMs());
+    return saved;
+  }
 
   private reportCrash(name: string, error: unknown): void {
     try {
@@ -219,101 +405,57 @@ class HealProposalStore {
   }
 
   /**
-   * Issues a random opaque token after preparation resolves for preview.
-   * Issuance eagerly supersedes older pending proposals in this session;
-   * no token is issued when preparation has no commits or throws.
+   * Publishes an unexpected confirmation, queue, or render failure exactly
+   * once. Before settlement, the failure wins and prevents preparation from
+   * running. During settlement, fail joins and leaves publication to the
+   * settling caller. After settlement, it reuses an existing settlement error
+   * or publishes the safe apply failure using the thrown error's name without
+   * replacing the saved settlement. Completed tokens return the public
+   * outcome. Only new failures emit crash diagnostics, and diagnostic writes
+   * cannot prevent completion.
    */
-  issue(preparation: HealPreparation, setProgress?: HealProposal['setProgress']): string {
-    const token = randomBytes(16).toString('hex');
-    for (const proposal of this.proposals.values()) {
-      if (proposal.state === 'pending') proposal.state = 'superseded';
-    }
-    this.proposals.set(token, { preparation, state: 'pending', ...(setProgress === undefined ? {} : { setProgress }) });
-    return token;
-  }
-
-  /** Anchors pending-token expiry to first client delivery, not cache rendering. */
-  markDelivered(token: string): void {
-    const proposal = this.proposals.get(token);
-    if (proposal === undefined || proposal.deliveredAt !== undefined) return;
-    proposal.deliveredAt = this.monotonicMs();
-  }
-
-  /** The pending TTL has one checkpoint, before confirmation can delay settlement. */
-  async consume(token: string): Promise<{ proceed: true; cases: readonly { file: string; healingSummary: string }[] } | { proceed: false; outcome: ToolOutcome }> {
-    const proposal = this.proposals.get(token);
-    if (proposal === undefined) return { proceed: false, outcome: invalidHealToken(token === '' ? 'missing' : 'unknown-token') };
-    if (proposal.state === 'superseded') return { proceed: false, outcome: invalidHealToken('superseded') };
-    if (proposal.state === 'consumed') {
-      if (proposal.settledAt !== undefined && this.monotonicMs() - proposal.settledAt > 600_000) {
-        return { proceed: false, outcome: invalidHealToken('expired') };
-      }
-      if (proposal.finalized && proposal.output !== undefined) return { proceed: false, outcome: proposal.output };
-      return { proceed: false, outcome: await proposal.completion! };
-    }
-    if (proposal.state === 'pending') {
-      if (proposal.deliveredAt !== undefined && this.monotonicMs() - proposal.deliveredAt > 600_000) {
-        return { proceed: false, outcome: invalidHealToken('expired') };
-      }
-      proposal.state = 'consumed';
-      proposal.completion = new Promise<ToolOutcome>((resolve) => { proposal.finish = resolve; });
-      return { proceed: true, cases: proposal.preparation.cases.map(({ file, healingSummary }) => ({ file, healingSummary })) };
-    }
-    throw new Error('unreachable state');
-  }
-
-  /** Settlement remains one-shot while consumed-token replays await its output. */
-  async settle(token: string, confirm: 'authorized' | 'declined' | 'interrupted', progress?: McpProgressContext): Promise<ToolOutcome> {
-    const proposal = this.proposals.get(token);
-    if (proposal?.state !== 'consumed') throw new Error('heal proposal must be consumed before settlement');
-    if (proposal.settling === undefined) {
-      const flush = progress === undefined ? undefined : proposal.setProgress?.(progress);
-      const settlePromise = Promise.resolve().then(() => proposal.preparation.settle(confirm)).then(async (output) => {
-        await flush?.();
-        return this.save(proposal, { kind: 'report', exitCode: output.exitCode, envelope: output.envelope });
-      }).catch(async (error: unknown) => {
-        try { await flush?.(); } catch { /* Preserve the settlement failure. */ }
-        const name = healCrashName(error);
-        const outcome = this.save(proposal, failedHealApply(name));
-        this.reportCrash(name, error);
-        return outcome;
-      });
-      proposal.settling = settlePromise;
-    }
-    return await proposal.settling;
-  }
-
-  /** Stores an unexpected confirmation or queue failure for identical replay. */
   async fail(token: string, error: unknown): Promise<ToolOutcome> {
+    this.sweep();
     const proposal = this.proposals.get(token);
+    if (proposal?.state === 'completed') return proposal.outcome;
     if (proposal?.state !== 'consumed') return invalidHealToken('unknown-token');
-    if (proposal.settling !== undefined) await proposal.settling;
-    if (proposal.finalized || proposal.output?.kind === 'error') {
-      this.finalize(token);
-      return proposal.output!;
+    if (proposal.settlement.phase === 'running') return proposal.settlement.done;
+    if (proposal.settlement.phase === 'settled' && proposal.settlement.outcome.kind === 'error') {
+      const { outcome } = proposal.settlement;
+      this.publish(token, proposal, outcome);
+      return outcome;
     }
     const name = healCrashName(error);
-    const outcome = this.save(proposal, failedHealApply(name));
+    const outcome = failedHealApply(name);
+    const saved = proposal.settlement.phase === 'ready' ? this.save(token, proposal, outcome) : proposal;
+    this.publish(token, saved, outcome);
     this.reportCrash(name, error);
-    this.finalize(token);
     return outcome;
   }
 
-  /** Publishes a stored outcome only after its MCP response renders successfully. */
+  /**
+   * Publishes settlement once after successful rendering and releases the
+   * live slot. Sweeping after publication may immediately expire an old
+   * settlement for new callers, while existing waiters still receive it.
+   */
   finalize(token: string): void {
+    this.sweep();
     const proposal = this.proposals.get(token);
-    if (proposal?.state !== 'consumed' || proposal.output === undefined || proposal.finalized) return;
-    proposal.finalized = true;
-    proposal.finish?.(proposal.output);
+    if (proposal?.state === 'consumed' && proposal.settlement.phase === 'settled') {
+      this.publish(token, proposal, proposal.settlement.outcome);
+    }
   }
 
-  private save(proposal: HealProposal, outcome: ToolOutcome): ToolOutcome {
-    proposal.settledAt = this.monotonicMs();
-    proposal.output = outcome;
-    return outcome;
+  private publish(token: string, record: Extract<Proposal, { state: 'consumed' }>, outcome: ToolOutcome): void {
+    const now = this.monotonicMs();
+    this.proposals.set(token, { state: 'completed', outcome, settledAt: record.settledAt ?? now });
+    record.finish(outcome);
+    this.sweep();
   }
 
-  async apply(token: string, confirm: 'authorized' | 'declined' | 'interrupted', signal?: AbortSignal): Promise<import('#adapters/mcp/types.js').ToolOutcome> {
+  /** Combines settlement and publication for callers without a render phase. */
+  async apply(token: string, confirm: 'authorized' | 'declined' | 'interrupted', signal?: AbortSignal): Promise<ToolOutcome> {
+    this.sweep();
     const consumed = await this.consume(token);
     if (!consumed.proceed) return consumed.outcome;
     const outcome = await this.settle(token, signal?.aborted ? 'interrupted' : confirm);
@@ -340,8 +482,6 @@ function progressSink(command: 'generate' | 'run' | 'heal', sessionRoot: string,
   const sink = createMcpProgressSink({
     command,
     sessionRoot,
-    // Job callers observe each event immediately; apply uses the same
-    // projection without creating a job record.
     onEvent: () => {
       void progress.sendNotification({ method: 'internal/run-event' });
       pendingFlush = pendingFlush.then(() => sink.flush());
@@ -493,25 +633,36 @@ async function serveMcpCommand(input: RunMcpCommandInput): Promise<number> {
         cwd: sessionRoot, stderr: input.stderr, list: false, signal,
       } as unknown as CheckCommandInput);
     }),
-    // Issuance supersedes older pending proposals; delivery starts the new TTL.
     healPreview: (args, progress, jobSignal) => track(async (drainSignal) => {
       const signal = AbortSignal.any([drainSignal, jobSignal].filter((candidate): candidate is AbortSignal => candidate !== undefined));
       const inputArgs = args as Record<string, unknown>;
       let sink = progressSink('heal', sessionRoot, progress);
       const events: NonNullable<HealCommandInput['events']> = { emit: (event) => sink?.emit(event) };
       try {
-        const preparation = await prepareHeal({
-          ...normalizeCommonMcpInput(inputArgs), cwd: sessionRoot, stderr: input.stderr,
-          dryRun: true, yes: false, list: false, signal,
-          events,
-        } as unknown as HealCommandInput);
-        const previewResult = await preparation.preview();
-        if (!preparation.hasCommits) return previewResult;
-        const token = proposals.issue(preparation, (applyProgress) => {
-          sink = progressSink('heal', sessionRoot, applyProgress);
-          return async () => { await sink?.flush(); sink = undefined; };
-        });
-        return { ...previewResult, applyToken: token };
+        const reservation = proposals.reserve();
+        if (reservation === undefined) {
+          return {
+            kind: 'error',
+            code: 'HEAL_PROPOSAL_CAPACITY',
+            message: 'too many heal proposals are retained; answer pending confirmations, or retry after up to 10 minutes',
+          };
+        }
+        try {
+          const preparation = await prepareHeal({
+            ...normalizeCommonMcpInput(inputArgs), cwd: sessionRoot, stderr: input.stderr,
+            dryRun: true, yes: false, list: false, signal,
+            events,
+          } as unknown as HealCommandInput);
+          const previewResult = await preparation.preview();
+          if (!preparation.hasCommits || signal.aborted) return previewResult;
+          const token = reservation.issue(preparation, (applyProgress) => {
+            sink = progressSink('heal', sessionRoot, applyProgress);
+            return async () => { await sink?.flush(); sink = undefined; };
+          });
+          return { ...previewResult, applyToken: token };
+        } finally {
+          reservation.release();
+        }
       } finally {
         await sink?.flush();
         sink = undefined;
@@ -574,7 +725,7 @@ async function serveMcpCommand(input: RunMcpCommandInput): Promise<number> {
   const guardedSend = createGuardedSend(send, {
     stderr: input.stderr,
     isClosed: () => transportClosed,
-    onResponse: (id) => changeInflight(id, -1),
+    onResponse: (id: string | number) => changeInflight(id, -1),
   });
   transport.send = guardedSend;
   let beginDrain: (() => void) | undefined;

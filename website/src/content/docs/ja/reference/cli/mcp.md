@@ -61,7 +61,7 @@ Claude Desktop は、設定に同じサーバーのエントリを書けば使�
 | レポートの `outputSchema` を公開する | `outputSchema` は省く |
 | heal はプレビューのみ | 2 段階の heal は `applyToken` を使う |
 | 同期呼び出しのみ | 長い呼び出しはジョブを返す。ID なしの状態確認はジョブの一覧を返す |
-| MCP のエラーは未規定 | `HEAL_APPLY_TOKEN_INVALID`・`HEAL_APPLY_FAILED`・`JOB_NOT_FOUND`・`JOB_FAILED` は別のエラー応答を持つ |
+| MCP のエラーは未規定 | `HEAL_APPLY_TOKEN_INVALID`・`HEAL_APPLY_FAILED`・`HEAL_PROPOSAL_CAPACITY`・`JOB_NOT_FOUND`・`JOB_FAILED` は別のエラー応答を持つ |
 | CLI の入力フラグは未規定 | ツールの入力に `headed`・`list`・`stale`・`json`・`yes`・`configPath` は含まない |
 | 終了コードはレポートから推測する | `_meta.exitCode` が明示的に運ぶ |
 

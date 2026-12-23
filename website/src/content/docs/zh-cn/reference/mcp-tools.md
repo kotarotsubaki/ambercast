@@ -14,7 +14,7 @@ MCP 服务器依次提供六个工具：`ambercast_generate`、`ambercast_run`�
 | `ambercast_generate` | generate | false / false / true（弱）/ false | 退出码 2（含 `PROMPT_AMBIGUOUS`）、3 | 退出码 5 |
 | `ambercast_run` | run | false / false / false / true | 退出码 2、3、4（MISSING_PLAN / STALE_PLAN / INTEGRITY_VIOLATION / GROUNDING_UNRESOLVED） | 退出码 1（断言失败）、5 |
 | `ambercast_check` | check | true / false / true / false | 退出码 2、3 | 退出码 4（stale 是 results[].status 中的正常结果）、5 |
-| `ambercast_heal` | heal | false / true / false / true | 退出码 2（含 CI 拒绝和 `PROMPT_AMBIGUOUS`）、3、4；`HEAL_APPLY_TOKEN_INVALID`；`HEAL_APPLY_FAILED` | 退出码 1（未解决或拒绝）、5 |
+| `ambercast_heal` | heal | false / true / false / true | 退出码 2（含 CI 拒绝和 `PROMPT_AMBIGUOUS`）、3、4；`HEAL_APPLY_TOKEN_INVALID`；`HEAL_APPLY_FAILED`；`HEAL_PROPOSAL_CAPACITY` | 退出码 1（未解决或拒绝）、5 |
 | `ambercast_job_status` | — | true / false / true / false | `JOB_NOT_FOUND`；failed 时的 `JOB_FAILED`；有结果的 completed 或 cancelled 按原工具映射 | 未终结的 record、列表、排队取消的 record |
 | `ambercast_job_cancel` | — | false / false / true / false | `JOB_NOT_FOUND` | — |
 
@@ -42,6 +42,8 @@ MCP 输入有意排除 CLI 标志 `headed`、`list`、`stale`、`json`、`yes` �
 
 token 是 128-bit 随机值，表示为 32 位十六进制字符。新预览会取代 pending token。pending token 从 `ambercast_heal` 或 `ambercast_job_status` 首次把携带 token 的响应返回给客户端起，600000 ms 后过期。把该响应组装进作业缓存并不启动计时。consumed token 在结算后 600000 ms 内重放保存的结果。
 
+每个 MCP 服务器会话对保留的内容设有上限。存活的 heal 提案最多 8 个，包括正在准备的预览、等待应用的 token 和正在执行的应用。用于重放的记录最多 64 条，仍在重放期限内的已结算结果也计入其中。任一上限达到后，新预览会在调用任何提供方之前以 `HEAL_PROPOSAL_CAPACITY` 拒绝：`too many heal proposals are retained; answer pending confirmations, or retry after up to 10 minutes`。不会为腾出空间而删除未过期的结果。从未投递的 token 在签发 600000 ms 后过期，因此之后才首次通过 `ambercast_job_status` 取得的 token 可能已经过期，此时请重新预览。已丢弃的 token 最多在之后的 600000 ms 内返回 `expired` 或 `superseded`，此后返回 `unknown-token`。
+
 如果客户端支持表单征询，服务器以 600000 ms 超时请求确认。接受并确认会应用修复。拒绝则不应用，取消则中断。客户端不支持表单征询时，服务器授权应用。token 只标识预览，应用请求是单独的操作。客户端提示本身并非授权。
 
 ## 结果与作业 {#results-and-jobs}
@@ -50,7 +52,7 @@ token 是 128-bit 随机值，表示为 32 位十六进制字符。新预览会�
 
 单个 text 项的首行是 `exitCode: <n>`。只有产生提交的 heal 预览在第二行给出 `applyToken: <token>`，后续一行包含封装 JSON。响应同时包含 `_meta.exitCode`，适用时还包含 `_meta.applyToken`。通过 `ambercast_job_status` 获取的已完成作业返回相同的 content、错误分类及元数据，并加入不含结果的 `_meta.job`。
 
-generate、run、heal 预览每次调用都会创建 Job。若在同步等待界限内完成，调用方获得报告响应。否则调用方获得作业句柄。句柄与未终结的状态响应把 Job record 放入 `structuredContent`。它们的 text 固定三行：`jobId: <id>`、`status: <status>`、状态消息。它们的元数据含 `_meta.jobId`。
+generate、run、heal 预览每次调用都会创建 Job。若在同步等待界限内完成，调用方获得报告响应。否则调用方获得作业句柄。句柄与未终结的状态响应把 Job record 放入 `structuredContent`。它们的 text 固定三行：`jobId: <id>`、`status: <status>`、状态消息。它们的元数据含 `_meta.jobId`。例外是以 `HEAL_PROPOSAL_CAPACITY` 拒绝的 heal 预览：其作业会完成，但响应是工具错误，没有报告，也没有 `applyToken`。
 
 `ambercast_check` 与 heal 应用保持同步。`ambercast_job_status` 不指定 ID 时，按创建时间从新到旧列出本服务器进程的作业，`structuredContent` 包含 `jobs` 数组。空列表的 text 为 `no jobs`。这是服务器本地作业通道，不是 MCP Tasks extension。`ambercast_job_cancel` 取消运行或排队的作业并返回 record。Job record 在终结后 1800000 ms 或服务器退出时消失。
 
@@ -68,7 +70,7 @@ generate、run、heal 预览每次调用都会创建 Job。若在同步等待界
 
 ## MCP 错误 {#mcp-errors}
 
-MCP 层的语义错误具有 `isError: true`、一个形如 `<CODE>: <message>` 的 text 项，且没有 `structuredContent`。代码为 `HEAL_APPLY_TOKEN_INVALID`、`HEAL_APPLY_FAILED`、`JOB_NOT_FOUND`、`JOB_FAILED`。`HEAL_APPLY_TOKEN_INVALID` 的原因为 `missing`、`unknown-token`、`superseded` 或 `expired`。非法输入改用 SDK 验证错误。领域和环境失败仍留在报告封装中。
+MCP 层的语义错误具有 `isError: true`、一个形如 `<CODE>: <message>` 的 text 项，且没有 `structuredContent`。代码为 `HEAL_APPLY_TOKEN_INVALID`、`HEAL_APPLY_FAILED`、`HEAL_PROPOSAL_CAPACITY`、`JOB_NOT_FOUND`、`JOB_FAILED`。`HEAL_APPLY_TOKEN_INVALID` 的原因为 `missing`、`unknown-token`、`superseded` 或 `expired`。非法输入改用 SDK 验证错误。领域和环境失败仍留在报告封装中。
 
 ## 与原计划设计的变化 {#changes-from-the-planned-design}
 

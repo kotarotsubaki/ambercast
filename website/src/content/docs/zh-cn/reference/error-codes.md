@@ -69,7 +69,7 @@ ambercast 用一组固定的错误代码报告运行级和用例级的失败。�
 | `PROMPT_PATH_INVALID` | 路径和原因（`outside-test-dir`、`not-test-md` 或 `no-name`）。 |
 | `GROUNDING_UNRESOLVED` | 步骤 ID 和原因（`missing`、`recoverable-miss`、`no-candidate`、`ambiguous`、`proposal-rejected` 或 `candidate-changed`）。首次确定目标失败时，还会包含适用的可选字段：`proposalOutcome`、`proposalRole`、`proposalName`、`proposalMatchCount`、`rejection` 和 `verification`。各字段的出现条件见[报告](/ambercast/zh-cn/reference/reports/#errors)。 可恢复的指纹不匹配还可包含 `difference`；`difference` 为 `neighbor-names` 时，还包含 `changedNames`。 |
 
-每个 `AI_RESPONSE_INVALID` 错误都包含以下英文 `hint`。
+当前版本的 ambercast 为每个 `AI_RESPONSE_INVALID` 错误提供以下英文 `hint`。早期版本保存的报告可能没有这条 `hint`。
 
 ```text
 The AI provider returned a response that ambercast could not use. Run the command again. If it keeps failing, check the error details if present, and try another AI provider if you have one.

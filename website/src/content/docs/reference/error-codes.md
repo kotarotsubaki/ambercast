@@ -69,7 +69,7 @@ Only the codes below carry `details`. See [Reports](/ambercast/reference/reports
 | `PROMPT_PATH_INVALID` | The path and the reason (`outside-test-dir`, `not-test-md`, or `no-name`). |
 | `GROUNDING_UNRESOLVED` | The step ID and the reason (`missing`, `recoverable-miss`, `no-candidate`, `ambiguous`, `proposal-rejected`, or `candidate-changed`). Initial target-selection failures also include applicable optional fields: `proposalOutcome`, `proposalRole`, `proposalName`, `proposalMatchCount`, `rejection`, and `verification`. See [Reports](/ambercast/reference/reports/#errors) for each field's conditions. Recoverable fingerprint misses can also include `difference`, and `changedNames` when the difference is `neighbor-names`. |
 
-Every `AI_RESPONSE_INVALID` error carries the same `hint`.
+Every `AI_RESPONSE_INVALID` error that ambercast now produces carries the same `hint`. Reports saved by earlier versions can lack it.
 
 ```text
 The AI provider returned a response that ambercast could not use. Run the command again. If it keeps failing, check the error details if present, and try another AI provider if you have one.

@@ -2688,8 +2688,14 @@ describe('run', () => {
       const groundingPath = layout.groundingPathFor(testPath);
       const session = bindingSession();
       const providerMarker = 'synthetic-provider-response-marker';
+      let validationError: AiResponseInvalidError | undefined;
       const executor = createFakeAiExecutor({ execute: () => {
-        validateAiResponse(JSON.stringify({ outcome: 'found', role: 'button', name: providerMarker }), typedJsonSchema(ElementBindingProposalResponse));
+        try {
+          validateAiResponse(JSON.stringify({ outcome: 'found', role: 'button', name: providerMarker }), typedJsonSchema(ElementBindingProposalResponse));
+        } catch (error) {
+          if (error instanceof AiResponseInvalidError) validationError = error;
+          throw error;
+        }
         throw new Error('The old proposal must fail validation.');
       } });
       const provider = vi.spyOn(providerResolution, 'resolveAiProvider').mockResolvedValue('codex');
@@ -2753,12 +2759,11 @@ describe('run', () => {
         expect(saved.errors).toHaveLength(1);
         expect(error.message).toBe('The AI provider response did not satisfy its schema.');
         expect(error.code).toBe('AI_RESPONSE_INVALID');
-        expect(error.details).toStrictEqual({ issues: [
-          { code: 'schema-mismatch', path: ['proposal'] },
-          { code: 'schema-mismatch', path: [] },
-          { code: 'schema-mismatch', path: [] },
-          { code: 'schema-mismatch', path: [] },
-        ] });
+        expect(error.details.issues).toContainEqual({ code: 'schema-mismatch', path: ['proposal'] });
+        expect(validationError).toBeInstanceOf(AiResponseInvalidError);
+        expect(error.details).toStrictEqual({
+          issues: (validationError?.details as { issues: unknown }).issues,
+        });
         expect.soft(error.hint).toBe(hint);
         expect.soft(stdout.split('\n')).toContain(`  hint: ${hint}`);
 

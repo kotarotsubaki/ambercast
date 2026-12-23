@@ -69,7 +69,7 @@ ambercast は、実行単位とケース単位の失敗を、固定のエラー�
 | `PROMPT_PATH_INVALID` | パスと理由（`outside-test-dir`、`not-test-md`、`no-name` のいずれか）。 |
 | `GROUNDING_UNRESOLVED` | ステップ ID と理由（`missing`、`recoverable-miss`、`no-candidate`、`ambiguous`、`proposal-rejected`、`candidate-changed` のいずれか）。初回の対象特定の失敗には、`proposalOutcome`、`proposalRole`、`proposalName`、`proposalMatchCount`、`rejection`、`verification` のうち該当する任意項目も付く。各項目の条件は[レポート](/ambercast/ja/reference/reports/#errors)を参照する。 回復可能な指紋の不一致には `difference` が付くことがあり、`difference` が `neighbor-names` のときは `changedNames` も付く。 |
 
-ambercast は `AI_RESPONSE_INVALID` エラーに常に次の英語の `hint` を付ける。
+現在の ambercast は `AI_RESPONSE_INVALID` エラーに次の英語の `hint` を付ける。以前のバージョンで保存したレポートには、この `hint` を含まないものもある。
 
 ```text
 The AI provider returned a response that ambercast could not use. Run the command again. If it keeps failing, check the error details if present, and try another AI provider if you have one.

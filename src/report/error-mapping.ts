@@ -316,12 +316,9 @@ function assertNever(value: never): never {
  * @param error - The classified failure to serialize.
  * @param location - The report scope, including a case identifier when needed.
  * @returns The stable report error corresponding to the classified failure.
- * @throws {Error} If the error kind has no report-code correspondence, or if
- * interruption, prompt-path-invalid, or a case-only secret-policy error is
- * requested at an invalid scope. Interruption describes an incomplete batch,
- * while prompt-path-invalid is always raised before any case begins; secret
- * syntax, consent, and environment-key collisions instead retain prompt-level
- * evidence and therefore remain case-only.
+ * @throws {Error} If the error kind has no report-code correspondence or the
+ * report schema forbids the kind at the requested scope, as checked by
+ * {@link projectReportErrorDetails}.
  *
  * @remarks
  * Hint selection gives precedence to guidance derived from validated details
@@ -332,20 +329,11 @@ function assertNever(value: never): never {
  * path. When detail validation fails, `reportError` still emits the table
  * hint if one is defined.
  *
- * The eleven existing diagnostic codes construct strict `details` values from normalized
+ * Diagnostic codes construct strict `details` values from normalized
  * producer context; `UNEXPECTED_CRASH` alone reads `error.cause`, never
- * `error.details`. `BROWSER_LAUNCH_FAILED` projects `{ reason, engine }`
- * from source details, validating the reason against its closed three-value
- * vocabulary and the engine against the resolved engine passed through the
- * case location.
- *
- * If the source details are invalid or name a different engine, the report
- * rebuilds `details` with reason `launch-failed` and the case location's
- * resolved engine. The report omits `details` only when the location has no
- * resolved engine or the fallback fails validation. The table hint is present
- * either way.
- * The case location keeps `engine` as a string so this
- * report-layer boundary does not depend on the browser-port vocabulary.
+ * `error.details`. Rebuilding a `BROWSER_LAUNCH_FAILED` diagnostic from the
+ * resolved engine keeps the report tied to the browser the case tried to
+ * launch. The hint remains available even when details are omitted.
  *
  * A malformed or unexpected producer details shape is omitted defensively
  * rather than causing report construction to throw.

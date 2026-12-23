@@ -2481,7 +2481,7 @@ Version 0.11.0 declares no breaking change.
 
 Existing Plan v5 and grounding v4 remain readable, so upgrading requires no regeneration. New grounding writes use v5.
 
-Stored `run` reports from 3.12 and earlier can still be viewed, but the published 3.13 schema accepts only 3.13, so report consumers must accept it. When rolling back to 0.10.0, keep the plans, use the 3.11 report contract, and rebuild any v5 grounding as v4 by running `ambercast run --resolve --update-cache` with 0.10.0.
+Stored `run` reports from 3.0 through 3.12 can still be viewed, but the published 3.13 schema accepts only 3.13, so report consumers must accept it. When rolling back to 0.10.0, keep the plans, use the 3.11 report contract, and rebuild any v5 grounding as v4 by running `ambercast run --resolve --update-cache` with 0.10.0.
 
 ## Release 0.10.0 {#release-0100}
 

@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.13.0](https://github.com/kotarotsubaki/ambercast/compare/v0.12.0...v0.13.0) (2026-12-23)
+
+
+### ⚠ BREAKING CHANGES
+
+* **generate:** reject plans that misspell a reference to a captured value ([#772](https://github.com/kotarotsubaki/ambercast/issues/772))
+
+### Bug Fixes
+
+* **generate:** reject plans that misspell a reference to a captured value ([#772](https://github.com/kotarotsubaki/ambercast/issues/772)) ([6c77914](https://github.com/kotarotsubaki/ambercast/commit/6c77914e8da72b2108f5fb3791927a63e2e5f736))
+
 ## [0.12.0](https://github.com/kotarotsubaki/ambercast/compare/v0.11.1...v0.12.0) (2026-12-22)
 
 

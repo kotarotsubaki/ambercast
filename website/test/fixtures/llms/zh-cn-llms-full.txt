@@ -1347,7 +1347,7 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 | heal 报告 `secret-set-changed` | Stage 3 候选改变了完整的机密名称集合，heal 无法悄然重新归因或同意。 | 运行 `ambercast generate --force <file>` 并重新完成同意。CLI 会把 `<file>` 换成实际的文件路径后输出这条提示：`秘匿値の構成が変わった。ambercast generate --force <file> で再生成し同意を取り直す` |
 | 明文机密或旧版机密语法 | 受保护的 IR 拒绝了机密处理边界。 | 按[管理机密](/ambercast/zh-cn/how-to/manage-secrets/)处理。不要在提示词中放入明文机密或旧版授权行。 |
 | 浏览器、提供商、存储故障或崩溃 | 执行环境发生故障。 | 保留输出，修复环境，然后重新运行最小的命令。 |
-| `AI_RESPONSE_INVALID`，且消息为 `The <tool> input contains an invalid run reference.`。问题的 `path` 为 `action.url`、`action.value`、`check.text` 或 `check.pattern` | 在 AI 步骤执行期间，提供商写错了捕获值的引用，并且没有修正就结束了。 | 带 `--resolve` 重新运行。如果仍然失败，在提示词中写明该步骤使用哪个捕获值以及用在哪里。 |
+| `AI_RESPONSE_INVALID`，且消息为 `The <tool> input contains an invalid run reference.`。问题的 `path` 为 `action.url`、`action.value`、`check.text` 或 `check.pattern` | 在 AI 步骤执行期间，提供商写错了捕获值的引用，并且没有修正就结束了。 | 带 `--resolve` 重新运行。如果仍然失败，在提示词中写明该步骤使用哪个捕获值以及用在哪里。修改提示词会使执行计划过期，因此先运行 `ambercast generate <file>`，再运行 `ambercast run --resolve <file>`。 |
 | 工作中断 | 批处理未完成。 | 排除中断原因后重新运行。 |
 | 断言失败 | 回放的用例存在失败的证据。 | 阅读报告，修复应用或提示词，然后重新运行。 |
 | 选区为空 | 没有提示词与所请求的选区匹配。 | 修正选区。只有确实要选空时才使用 `--allow-empty`。 |
@@ -3681,7 +3681,7 @@ Source: https://kotarotsubaki.github.io/ambercast/zh-cn/spec/steps/
 
 无法解析、非 HTTP(S) 或跨来源的目的地属于完整性失败。
 
-AI 步骤不得 (MUST NOT) 打开在 `{{run.…}}` 引用之外包含 `{{` 的 URL。实时输入会被拒绝并可修正。缓存的轨迹在通过完整性与覆盖检查之后，成为可恢复的未命中。跨来源的目的地在两种情况下仍属于完整性失败。
+AI 步骤不得 (MUST NOT) 打开在 `{{run.…}}` 引用之外包含 `{{` 的 URL。实时输入会被拒绝并可修正。缓存的轨迹在通过完整性与覆盖检查之后，成为可恢复的未命中。跨来源的目的地仍属于完整性失败。实时输入有一个例外：如果 URL 含有格式错误或未捕获的 `{{run.…}}` 引用，则在检查来源之前就会被拒绝并可修正。
 
 ## `action` / `press` {#action-press}
 
@@ -4451,7 +4451,7 @@ Source: https://kotarotsubaki.github.io/ambercast/zh-cn/spec/changelog/
 
 | 变更 | 证据 | 迁移义务 |
 | --- | --- | --- |
-| 实时 AI 步骤不再把捕获值的无效引用发送给浏览器。提供商可以修正引用；如果没有修正，步骤以 `AI_RESPONSE_INVALID` 失败，而不是 `INTEGRITY_VIOLATION`。跨来源的目的地仍以 `INTEGRITY_VIOLATION` 失败。如果已保存追踪的 navigate URL 在 `{{run.…}}` 引用之外包含 `{{`，不带 `--resolve` 的 `run` 不再回放该追踪。如果追踪通过完整性检查，`run` 以 `GROUNDING_UNRESOLVED` 停止。`replayReadiness` 将此类追踪报告为 `trace-uncovered`。执行计划、定位缓存、report 和配置的格式保持不变。 | `repo:src/usecases/run.ts`, `repo:src/adapters/ai/agentic/mcp-server.ts` | 如果 `run` 以 `GROUNDING_UNRESOLVED` 停止，运行 `ambercast run --resolve --update-cache`。此方法不能修复 `INTEGRITY_VIOLATION`。在下一行的引用格式变更之后生成的执行计划无需重新生成。 |
+| 实时 AI 步骤不再把捕获值的无效引用发送给浏览器。提供商可以修正引用；如果没有修正，步骤以 `AI_RESPONSE_INVALID` 失败，而不是 `INTEGRITY_VIOLATION`。跨来源的目的地仍以 `INTEGRITY_VIOLATION` 失败；但如果同一 URL 含有格式错误或未捕获的引用，则先被拒绝并可修正。如果已保存追踪的 navigate URL 在 `{{run.…}}` 引用之外包含 `{{`，不带 `--resolve` 的 `run` 不再回放该追踪。如果追踪通过完整性检查，`run` 以 `GROUNDING_UNRESOLVED` 停止。`replayReadiness` 将此类追踪报告为 `trace-uncovered`。执行计划、定位缓存、report 和配置的格式保持不变。 | `repo:src/usecases/run.ts`, `repo:src/adapters/ai/agentic/mcp-server.ts` | 如果 `run` 以 `GROUNDING_UNRESOLVED` 停止，运行 `ambercast run --resolve --update-cache <file>`。此方法不能修复 `INTEGRITY_VIOLATION`。在下一行的引用格式变更之后生成的执行计划无需重新生成。 |
 | 生成器指令规定使用 `{{run.<variable>}}` 引用捕获值。如果 navigate URL 在 `{{run.…}}` 引用之外包含 `{{`，`generate` 和 `heal` 的 Stage 2 会拒绝该候选。对于以 `{{run.` 开头的引用，如果格式有误，或引用的值未在前序步骤中捕获，它们也会拒绝该候选。在其他文本字段中，只有 capture 步骤使用了对应名称时，它们才会拒绝 `{{name}}`、`{{ run.name }}` 等双花括号文本，否则会原样保留。`generate` 报告 `AI_RESPONSE_INVALID`，并在重试时指出需要修正的内容。生成器指纹改变，已有执行计划过期。执行计划、定位缓存、report 和配置的格式保持不变。 | `repo:src/core/ai/prompt-envelope.ts`, `repo:src/usecases/run-reference-policy.ts` | 按[生成器变更后重新定位](/ambercast/zh-cn/how-to/upgrade/#reground-after-producer-change) 重新生成执行计划并重建定位缓存。 |
 | report 3.13 → 3.14: `STORAGE_STATE_INVALID`, `storage-state-unverified`, `targets.<name>.storageState` | `repo:src/report/schema.ts`, `repo:src/core/config/schema.ts` | 路径或内容变更无需重新生成执行计划或定位缓存。 |
 | 带截止时间的轮询也适用于已保存元素条目的比对。出现未命中后，ambercast 最多等待 100ms 后重新比对，直到条目匹配或步骤截止时间已过；比对本身另需时间。截止时间的最终观测匹配则回放继续，不匹配则停止或重新解析。定位缓存、执行计划、报告和配置的格式不变。 | `repo:src/usecases/run.ts` | 无需迁移。依赖已保存条目未命中后立即停止的测试，需要预留最长 `resolveTimeoutMs` 的等待。 |

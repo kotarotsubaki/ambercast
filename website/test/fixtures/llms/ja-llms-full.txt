@@ -1349,7 +1349,7 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 | heal が `secret-set-changed` を報告する | Stage 3 の候補がシークレット名の集合全体を変えた。heal はこれを黙って付け替えることも、同意することもできない。 | `ambercast generate --force <file>` を実行して同意を取り直す。CLI は、`<file>` を実際のファイルのパスに置き換えて、次のヒントを表示する: `秘匿値の構成が変わった。ambercast generate --force <file> で再生成し同意を取り直す` |
 | リテラルのシークレット、または旧形式のシークレット構文 | 保護された IR が、シークレットの扱いの境界を拒否した。 | [シークレットの管理](/ambercast/ja/how-to/manage-secrets/)に従う。プロンプトにリテラルや旧形式のグラント行を書かない。 |
 | ブラウザ、プロバイダー、ストレージ、またはクラッシュ | 実行環境が失敗した。 | 出力を残し、環境を直してから、最小のコマンドを再実行する。 |
-| `AI_RESPONSE_INVALID` で、メッセージが `The <tool> input contains an invalid run reference.`。問題の `path` は `action.url`、`action.value`、`check.text`、`check.pattern` のいずれか | AI ステップの実行中に、プロバイダーが取得した値の書き方を誤り、直さずに終えた。 | `--resolve` を付けて再実行する。また失敗したら、どの取得した値をどこで使うかをプロンプトにはっきり書く。 |
+| `AI_RESPONSE_INVALID` で、メッセージが `The <tool> input contains an invalid run reference.`。問題の `path` は `action.url`、`action.value`、`check.text`、`check.pattern` のいずれか | AI ステップの実行中に、プロバイダーが取得した値の書き方を誤り、直さずに終えた。 | `--resolve` を付けて再実行する。また失敗したら、どの取得した値をどこで使うかをプロンプトにはっきり書く。プロンプトを変えると計画が古くなるため、`ambercast generate <file>` で作り直してから `ambercast run --resolve <file>` を実行する。 |
 | 中断された処理 | バッチの処理が終わっていない。 | 中断の原因を解消してから再実行する。 |
 | アサーションの失敗 | 再生したケースに、失敗の証拠がある。 | レポートを読み、アプリかプロンプトを直してから再実行する。 |
 | 選択が空 | 指定した選択に一致するプロンプトがない。 | 選択を直す。意図して空にするときだけ `--allow-empty` を使う。 |
@@ -3679,7 +3679,7 @@ Source: https://kotarotsubaki.github.io/ambercast/ja/spec/steps/
 
 解決できない宛先、HTTP(S) 以外の宛先、別オリジンの宛先は、整合性の失敗である（`src/usecases/run.ts:1110-1137,2500-2520,2943-2951`）。
 
-AI ステップは、`{{run.…}}` 参照の外側に `{{` を含む URL を開いてはならない（MUST NOT）。実行中の入力なら直せる拒否になる。キャッシュしたトレースなら、整合性とカバレッジの検査を通った後で、復旧できるミスになる。別オリジンの宛先は、どちらの場合も整合性の失敗のままである。
+AI ステップは、`{{run.…}}` 参照の外側に `{{` を含む URL を開いてはならない（MUST NOT）。実行中の入力なら直せる拒否になる。キャッシュしたトレースなら、整合性とカバレッジの検査を通った後で、復旧できるミスになる。別オリジンの宛先は、今までどおり整合性の失敗である。ただし実行中の入力には例外がある。形式が不正な `{{run.…}}` 参照か、取得していない値への参照を含む URL は、オリジンの検査より先に拒否される。プロバイダーはこれを直せる。
 
 ## `action` / `press` {#action-press}
 
@@ -4465,7 +4465,7 @@ Source: https://kotarotsubaki.github.io/ambercast/ja/spec/changelog/
 
 | 変更 | エビデンス | 移行義務 |
 | --- | --- | --- |
-| 実行中の AI ステップは、取得した値の誤った参照をブラウザーに送らない。プロバイダーは参照を直せる。直さなければ、ステップは `INTEGRITY_VIOLATION` でなく `AI_RESPONSE_INVALID` で失敗する。別オリジンの宛先は、今までどおり `INTEGRITY_VIOLATION` になる。`--resolve` なしの `run` は、navigate の URL に `{{run.…}}` 参照の外側の `{{` を含む保存済みのトレースを再生しない。整合性の検査を通ったトレースなら、`GROUNDING_UNRESOLVED` で止まる。`replayReadiness` は、このトレースを `trace-uncovered` と報告する。計画、グラウンディング、report、設定の形式は変わらない。 | `repo:src/usecases/run.ts`, `repo:src/adapters/ai/agentic/mcp-server.ts` | `GROUNDING_UNRESOLVED` で止まったら、`ambercast run --resolve --update-cache` を実行する。`INTEGRITY_VIOLATION` はこの方法では直らない。次の行にある参照書式の変更より後に生成した計画は、再生成しなくてよい。 |
+| 実行中の AI ステップは、取得した値の誤った参照をブラウザーに送らない。プロバイダーは参照を直せる。直さなければ、ステップは `INTEGRITY_VIOLATION` でなく `AI_RESPONSE_INVALID` で失敗する。別オリジンの宛先は、今までどおり `INTEGRITY_VIOLATION` になる。ただし同じ URL に、形式が不正な参照か取得していない値への参照があれば、先に直せる拒否になる。`--resolve` なしの `run` は、navigate の URL に `{{run.…}}` 参照の外側の `{{` を含む保存済みのトレースを再生しない。整合性の検査を通ったトレースなら、`GROUNDING_UNRESOLVED` で止まる。`replayReadiness` は、このトレースを `trace-uncovered` と報告する。計画、グラウンディング、report、設定の形式は変わらない。 | `repo:src/usecases/run.ts`, `repo:src/adapters/ai/agentic/mcp-server.ts` | `GROUNDING_UNRESOLVED` で止まったら、`ambercast run --resolve --update-cache <file>` を実行する。`INTEGRITY_VIOLATION` はこの方法では直らない。次の行にある参照書式の変更より後に生成した計画は、再生成しなくてよい。 |
 | ジェネレーターの指示に取得した値の参照書式 `{{run.<variable>}}` を追加する。`generate` と `heal` の Stage 2 は、navigate の URL に `{{run.…}}` 参照の外側に `{{` がある候補を拒否する。`{{run.` で始まる参照も、書式が正しくないか、それ以前のステップで取得していない値を指す場合は拒否する。他のテキスト欄では、`{{name}}` や `{{ run.name }}` などの二重波括弧で囲まれた文字列は、capture ステップがその名前を使う場合に限って拒否し、それ以外はそのまま扱う。`generate` は `AI_RESPONSE_INVALID` を報告し、再試行に修正箇所を伝える。ジェネレーターのフィンガープリントが変わり、既存の計画は stale になる。計画、グラウンディング、report、設定の形式は変わらない。 | `repo:src/core/ai/prompt-envelope.ts`, `repo:src/usecases/run-reference-policy.ts` | [プロデューサー変更後の再グラウンディング](/ambercast/ja/how-to/upgrade/#reground-after-producer-change) に従って計画を再生成し、グラウンディングを再構築する。 |
 | report 3.13 → 3.14: `STORAGE_STATE_INVALID`, `storage-state-unverified`, `targets.<name>.storageState` | `repo:src/report/schema.ts`, `repo:src/core/config/schema.ts` | パスや内容の変更による計画・グラウンディングの再生成は不要である。 |
 | 締切つきのポーリングを、保存済みの要素エントリの照合にも適用する。ミスの後は、最大 100ms 待って、エントリが一致するかステップの締切を過ぎるまで照合し直す。照合そのものの時間は別にかかる。締切の時点の最終観測で一致すれば再生が続き、一致しなければ止まるか、取り直す。グラウンディング、計画、レポート、設定の形式は変わらない。 | `repo:src/usecases/run.ts` | 移行は不要。保存済みエントリのミスですぐ止まることに頼るテストは、最大 `resolveTimeoutMs` の待ちを見込む。 |

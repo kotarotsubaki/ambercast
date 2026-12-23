@@ -148,10 +148,11 @@ export interface AiExecuteResult<T> {
  * reach its goal.
  *
  * Both controller methods enforce the current request's trusted secret and
- * run-reference grants before materializing provider-directed data. They
- * reject an integrity violation rather than allowing untrusted provider output
- * to direct the browser; adapters may handle their own transport retries but
- * must not turn that boundary failure into an in-band agentic outcome.
+ * navigation boundaries before dispatch. Live reference mistakes are
+ * correctable through AgenticReferenceRejection. The MCP server owns the
+ * correction budget. An adapter calling the controller directly can return
+ * the rejection to its provider or let it propagate. Integrity failures
+ * propagate through the execution-error contract.
  *
  * The wrapper is the sole recorder of performed actions; adapters do not
  * report a second trace. A TypeScript type alone does not validate an action
@@ -166,12 +167,13 @@ export interface AiActionController {
    *
    * @param action - An unresolved action that remains safe to record.
    * @returns Resolves after the action completes.
-   * @throws IntegrityViolationError if the action violates trusted plan grants
-   * or cannot be safely materialized.
+   * @throws IntegrityViolationError if the action violates a secret grant or
+   * navigation origin restriction, or exposes a materialized value.
    * @throws SecretUnresolvedError if an allowed secret reference cannot be
    * resolved.
    * @throws AgenticTargetRejection if an element target cannot be resolved
    * against the current page during agentic execution.
+   * @throws AgenticReferenceRejection if a run reference needs correction.
    * @throws If the browser cannot execute the action.
    */
   perform(action: TraceAction): Promise<void>;
@@ -181,10 +183,11 @@ export interface AiActionController {
    *
    * @param check - An unresolved assertion that remains safe to record.
    * @returns A passing or diagnosable failing outcome.
-   * @throws IntegrityViolationError if the assertion violates trusted plan
-   * grants or cannot be safely materialized.
+   * @throws IntegrityViolationError if the assertion contains a materialized
+   * secret or captured value.
    * @throws AgenticTargetRejection if an element target cannot be resolved
    * against the current page during agentic execution.
+   * @throws AgenticReferenceRejection if a run reference needs correction.
    * @throws If the browser cannot evaluate the assertion.
    */
   evaluateAssert(check: TraceAssert): Promise<AssertOutcome>;
@@ -259,6 +262,12 @@ export interface InstructionCoverageAiActionController extends Omit<
    * @param check - Unresolved assertion that remains safe to journal.
    * @param criterionId - Step-local success ID, when this is terminal proof.
    * @returns A passing or diagnosable failing browser outcome.
+   * @throws IntegrityViolationError if the assertion contains a materialized
+   * secret or captured value.
+   * @throws AgenticTargetRejection if an element target cannot be resolved
+   * against the current page during agentic execution.
+   * @throws AgenticReferenceRejection if a run reference needs correction.
+   * @throws If the browser cannot evaluate the assertion.
    */
   evaluateAssert(
     check: TraceAssert,
@@ -337,6 +346,10 @@ export interface AiExecutor {
 
   /**
    * Performs an AI-directed interaction through the supplied controller.
+   *
+   * An implementation returns an outcome only after every controller call it
+   * started has settled, because the caller judges the recorded evidence as
+   * soon as this method returns.
    *
    * The run-pipeline wrapper discards its entire journal after any result
    * other than a fully verified success, including `outcome: 'failure'`,

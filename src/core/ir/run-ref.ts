@@ -15,6 +15,19 @@ export interface RunReferenceToken {
 }
 
 /**
+ * `url-unreplaced` marks an opening brace pair outside run tokens in navigate's `url`,
+ * even if it never closes. `malformed` marks a malformed run token or a
+ * dotted name, since a reference must name one variable. `not-captured`
+ * marks a well-formed name absent from the caller's captured set. `ambiguous`
+ * marks a bare token matching the caller's ambiguity set in other fields,
+ * including a url-matches assertion's `pattern`.
+ *
+ * @remarks Core owns these verdicts so core errors, adapters, and use cases
+ * can share them.
+ */
+export type RunReferenceIssueReason = 'url-unreplaced' | 'malformed' | 'not-captured' | 'ambiguous';
+
+/**
  * Finds run-reference tokens for candidate validation, obligation comparison, and stored-trace validation before replay.
  *
  * @param value - One text-bearing step field to scan.

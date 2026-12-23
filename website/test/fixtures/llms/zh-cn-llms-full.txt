@@ -1347,6 +1347,7 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 | heal 报告 `secret-set-changed` | Stage 3 候选改变了完整的机密名称集合，heal 无法悄然重新归因或同意。 | 运行 `ambercast generate --force <file>` 并重新完成同意。CLI 会把 `<file>` 换成实际的文件路径后输出这条提示：`秘匿値の構成が変わった。ambercast generate --force <file> で再生成し同意を取り直す` |
 | 明文机密或旧版机密语法 | 受保护的 IR 拒绝了机密处理边界。 | 按[管理机密](/ambercast/zh-cn/how-to/manage-secrets/)处理。不要在提示词中放入明文机密或旧版授权行。 |
 | 浏览器、提供商、存储故障或崩溃 | 执行环境发生故障。 | 保留输出，修复环境，然后重新运行最小的命令。 |
+| `AI_RESPONSE_INVALID`，且消息为 `The <tool> input contains an invalid run reference.`。问题的 `path` 为 `action.url`、`action.value`、`check.text` 或 `check.pattern` | 在 AI 步骤执行期间，提供商写错了捕获值的引用，并且没有修正就结束了。 | 带 `--resolve` 重新运行。如果仍然失败，在提示词中写明该步骤使用哪个捕获值以及用在哪里。 |
 | 工作中断 | 批处理未完成。 | 排除中断原因后重新运行。 |
 | 断言失败 | 回放的用例存在失败的证据。 | 阅读报告，修复应用或提示词，然后重新运行。 |
 | 选区为空 | 没有提示词与所请求的选区匹配。 | 修正选区。只有确实要选空时才使用 `--allow-empty`。 |
@@ -1747,7 +1748,7 @@ ambercast 不会把假设存入执行计划。对仍然新鲜的执行计划再�
 | `not-ready` | `reason`：`grounding-missing`、`grounding-invalid`、`grounding-stale` 或 `grounding-unreadable` |
 | `not-ready` | `reason: 'steps-unresolved'`，以及按执行计划顺序排列的非空 `steps` 数组 |
 
-`steps` 中的每项为 `{ id, reason }`。缺少条目时，理由为 `no-entry`；类型或意图不匹配时为 `entry-mismatch`；AI 步骤的记录缺少回放所需验证时为 `trace-uncovered`。
+`steps` 中的每项为 `{ id, reason }`。缺少条目时，理由为 `no-entry`；类型或意图不匹配时为 `entry-mismatch`；AI 步骤的记录不能用于回放时为 `trace-uncovered`。这类记录缺少所需验证，或其 navigate URL 含有不会被替换的双花括号。此判定只看已保存的内容，不保证 `--resolve` 能重新记录该步骤。
 
 判定依据是回写处理结束后重新读取的文件。只有在 `not-ready` 且存在待保存的更改，但回写权限不允许保存时，结果才带 `unsavedReason: 'write-back-not-allowed'`。写入失败时不加此字段，而是通过用例错误说明。
 
@@ -3672,13 +3673,15 @@ Source: https://kotarotsubaki.github.io/ambercast/zh-cn/spec/steps/
 {"id":"open-home","kind":"action","action":"navigate","target":"app","url":"https://example.test"}
 ```
 
-执行时，每一次执行计划导航、缓存的轨迹导航和全新的智能体导航，都必须 (MUST) 满足以下条件 (`src/usecases/run.ts:993`)：
+执行时，每一次执行计划导航、缓存的轨迹导航和全新的智能体导航，都必须 (MUST) 满足以下条件 (`src/usecases/run.ts:1110-1137,2500-2520,2943-2951`)：
 
 - 以运行中目标的 `baseUrl` 为基准解析。
 - 使用 HTTP(S)。
 - 保持在该目标的来源之内。
 
 无法解析、非 HTTP(S) 或跨来源的目的地属于完整性失败。
+
+AI 步骤不得 (MUST NOT) 打开在 `{{run.…}}` 引用之外包含 `{{` 的 URL。实时输入会被拒绝并可修正。缓存的轨迹在通过完整性与覆盖检查之后，成为可恢复的未命中。跨来源的目的地在两种情况下仍属于完整性失败。
 
 ## `action` / `press` {#action-press}
 
@@ -3808,7 +3811,7 @@ Source: https://kotarotsubaki.github.io/ambercast/zh-cn/spec/steps/
 
 单次等待已保存的定位器出现、重复比对已保存的元素条目，以及首次绑定，共用同一个步骤截止时间。截止时间从步骤开始时计时，在它们之间不会重新计时。
 
-`element-visible`、`text-equals` 和 `element-count` 从不查询或更新定位缓存，也不调用 AI：无论是否带 `--resolve`，它们都会轮询 `accessibilitySnapshot()` 和 `matchQuotedCandidates`，直到截止时间 (`src/usecases/run.ts:3071-3184`)。
+`element-visible`、`text-equals` 和 `element-count` 从不查询或更新定位缓存，也不调用 AI：无论是否带 `--resolve`，它们都会轮询 `accessibilitySnapshot()` 和 `matchQuotedCandidates`，直到截止时间 (`src/usecases/run.ts:3432-3534,3552-3558`)。
 
 ## `capture` {#capture}
 
@@ -4065,16 +4068,16 @@ Source: https://kotarotsubaki.github.io/ambercast/zh-cn/spec/grounding-document/
 
 ## 执行计划摘要绑定 {#plan-digest}
 
-成功回放现有轨迹之后，实现必须 (MUST) 保持该条目不变。实现必须 (MUST) 只在智能体执行成功且精确覆盖了终态成功准则之后，才写入或覆盖 AI 条目。智能体执行成功但最后一次观测是快照或失败的断言时，冷路径必须 (MUST) 不写入任何条目。智能体执行成功但最后一次观测是快照或失败的断言时，回退路径必须 (MUST) 删除引发回退的陈旧条目。智能体执行失败或中止之后，实现必须 (MUST) 保持已有条目不变 (`src/usecases/run.ts:2255-2266`) (`src/usecases/run.ts:2565`)。
+如果已保存轨迹的 navigate URL 在 `{{run.…}}` 引用之外包含 `{{`，实现不得 (MUST NOT) 回放该轨迹。轨迹通过完整性与覆盖检查后，按[符合性](/ambercast/zh-cn/spec/conformance/#semantic-validation)的 CON-27，这是可恢复的未命中。成功回放现有轨迹之后，实现必须 (MUST) 保持该条目不变。实现必须 (MUST) 只在智能体执行成功且精确覆盖了终态成功准则之后，才写入或覆盖 AI 条目。智能体执行成功但最后一次观测是快照或失败的断言时，冷路径必须 (MUST) 不写入任何条目。智能体执行成功但最后一次观测是快照或失败的断言时，回退路径必须 (MUST) 删除引发回退的陈旧条目。智能体执行失败或中止之后，实现必须 (MUST) 保持已有条目不变 (`src/usecases/run.ts:2407-2418`) (`src/usecases/run.ts:2802-2810,2943-2951,2973-2975`)。
 
 元素条目只有在绑定达到 `confirmed` 时才可以写入或覆盖，这是必须 (MUST) 遵守的条件。以下任一情况都会使绑定达到 `confirmed`：
 
 - 至少一个步骤在其非空的已提交 `confirms` 列表中列出该元素步骤，且所有这样的步骤都在同一用例中以有效依据通过。`element-visible` 断言只有在恰好一个候选匹配时才提供有效的确认依据。
 - 用例的所有步骤都通过。剩余的 click、press、fill、fill-secret 和 capture 绑定都会确认。其中包括未列在 `confirms` 中的操作，以及 `element-visible` 匹配到多个候选的操作。
 
-用例中途失败或中断时，不得 (MUST NOT) 持久化只达到 `acted` 的绑定。写入文件仍需回写开关允许 (`src/usecases/run.ts:3559-3582`) (`src/usecases/run.ts:3490-3524`) (`src/usecases/run.ts:4431-4437`) (`src/usecases/run.ts:4526-4536`)。
+用例中途失败或中断时，不得 (MUST NOT) 持久化只达到 `acted` 的绑定。写入文件仍需回写开关允许 (`src/usecases/run.ts:3937-3960`) (`src/usecases/run.ts:3868-3902`) (`src/usecases/run.ts:4878-4884`) (`src/usecases/run.ts:4973-5000`)。
 
-对于每个 `TraceFillSecret`，`secretRef` 必须 (MUST) 属于包含它的执行计划 AI 步骤中已提交的 `secrets[].ref` 集合。违反属于完整性失败，并且不得 (MUST NOT) 回退到智能体执行 (`src/usecases/run.ts:1158`) (`src/usecases/run.ts:1356`)。
+对于每个 `TraceFillSecret`，`secretRef` 必须 (MUST) 属于包含它的执行计划 AI 步骤中已提交的 `secrets[].ref` 集合。违反属于完整性失败，并且不得 (MUST NOT) 回退到智能体执行 (`src/usecases/run.ts:1275-1278`) (`src/usecases/run.ts:1473-1477`)。
 
 定位缓存的版本 2 和 3 已废弃。在已提交的策略下，`check` 会在模式校验之前报告 `stale-grounding`；在未提交的策略下，则得到 `fresh-without-grounding`。没有 `--resolve` 时，若执行计划摘要匹配且有元素步骤需要定位缓存，`run` 会报告带 `recoverable-miss` 的 `GROUNDING_UNRESOLVED`；摘要不同则得到 `missing`。
 
@@ -4144,7 +4147,7 @@ Source: https://kotarotsubaki.github.io/ambercast/zh-cn/spec/fingerprint/
 
 非 v2 标签无法通过严格的定位缓存模式校验 (`src/core/ir/schema.ts:319-322`)。
 
-在 `run` 中，声明了 `trace.verificationCoverage` 的当前出处原始定位缓存文档，会把随后的严格校验或规范校验失败变成完整性失败。没有该声明时，不可用的伴随文件按缓存未命中处理 (`src/usecases/run.ts:773-851`)。
+在 `run` 中，声明了 `trace.verificationCoverage` 的当前出处原始定位缓存文档，会把随后的严格校验或规范校验失败变成完整性失败。没有该声明时，不可用的伴随文件按缓存未命中处理 (`src/usecases/run.ts:890-967`)。
 
 在 `check` 中，定位缓存检查会在比较出处之前，把模式无效的伴随文件归为 `invalid`。公开报告的状态遵循[新鲜度与摘要](/ambercast/zh-cn/spec/freshness/#freshness-consequences)中定义的仓库策略映射 (`src/usecases/check-grounding.ts:50`)。
 
@@ -4180,7 +4183,7 @@ Source: https://kotarotsubaki.github.io/ambercast/zh-cn/spec/fingerprint/
 
 被否决的备选方案之一是整树哈希，因为无关的变更会造成过多未命中。另一个是由选择器派生的标识，因为选择器属于实现细节，不是需要保留的意图证据。
 
-v1 解析器无法对无障碍证据做故障关闭式扫描。版本 2 更改了算法标签，所以 v1 指纹不会被解释为 v2 证据。其运行结果遵循[元素指纹](/ambercast/zh-cn/spec/fingerprint/#digest)中关于当前出处和覆盖声明的规则，而不是无条件回退到重新解析 (`CHANGELOG.md:257`) (`src/usecases/run.ts:773-851`)。
+v1 解析器无法对无障碍证据做故障关闭式扫描。版本 2 更改了算法标签，所以 v1 指纹不会被解释为 v2 证据。其运行结果遵循[元素指纹](/ambercast/zh-cn/spec/fingerprint/#digest)中关于当前出处和覆盖声明的规则，而不是无条件回退到重新解析 (`CHANGELOG.md:257`) (`src/usecases/run.ts:890-967`)。
 
 ---
 
@@ -4324,7 +4327,7 @@ Source: https://kotarotsubaki.github.io/ambercast/zh-cn/spec/secrets/
 
 汇点策略在运行时解析并规范化来源。`secretSinkOrigins` 中没有所请求机密的配置项时，只允许 `baseUrl`。配置项为空时不允许任何来源，非空配置项则替换这一默认值。
 
-对每个实际的 `fill-secret`，运行流水线必须 (MUST) 在解析其机密之前，立即检查实时页面的来源。浏览器适配器必须 (MUST) 在获取元素之后、紧接填写之前，再次应用该策略，使导航或 DOM 变化无法绕过实时来源的边界 (`src/core/secrets/sink-policy.ts:59-100`) (`src/usecases/run.ts:3033-3040`) (`src/usecases/run.ts:1045-1059,1164-1166`) (`src/adapters/browser/chromium.ts:424,439,443-444`)。
+对每个实际的 `fill-secret`，运行流水线必须 (MUST) 在解析其机密之前，立即检查实时页面的来源。浏览器适配器必须 (MUST) 在获取元素之后、紧接填写之前，再次应用该策略，使导航或 DOM 变化无法绕过实时来源的边界 (`src/core/secrets/sink-policy.ts:59-100`) (`src/usecases/run.ts:3394-3406`) (`src/usecases/run.ts:1162-1179,1281`) (`src/adapters/browser/chromium.ts:424,439,443-444`)。
 
 ## 字面量机密的拒绝 {#literal-secret-rejection}
 
@@ -4351,19 +4354,19 @@ Source: https://kotarotsubaki.github.io/ambercast/zh-cn/spec/secrets/
 | SEC-05 | 生成 | 提供方派生的 JSON 必须 (MUST) 在持久化或报告序列化之前通过字面量机密拒绝。 | `src/usecases/generator-secret-policy.ts:162-168,219` |
 | SEC-06 | 指纹生成 | 描述符中含有非空的已解析机密且完全匹配时，必须 (MUST) 产生 `secret-contaminated`；只有比较值至少有 3 个 UTF-16 码元时才做子串匹配，并且不得 (MUST NOT) 产生指纹。 | `src/core/ir/fingerprint.ts:266-268,388-390` |
 | SEC-07 | 已提交的追踪 | `TraceFillSecret` 必须 (MUST) 存储 `secretRef`，而不是具体化后的值。 | `src/core/ir/schema.ts:1293-1302` |
-| SEC-08 | 定位缓存持久化 | 当被扫描的字符串值与任何非空的已解析机密完全相等，或包含长度至少为 3 个 UTF-16 码元的已解析值时，运行流水线必须 (MUST) 拒绝写入定位缓存；并且必须 (MUST) 把它归类为完整性违规。 | `src/usecases/run.ts:4445-4459`; `src/usecases/run.ts:1526-1543` |
-| SEC-09 | 诊断与可报告的错误 | 运行流水线必须 (MUST) 在诊断或报告序列化之前，对 JSON 字符串和对象键做脱敏。 | `src/usecases/run.ts:1829-1870,2081-2110` |
-| SEC-10 | 送往 AI 的无障碍证据 | 发送给 AI 提供方的无障碍证据，必须 (MUST) 对字符串值和对象键中的已解析值做脱敏；截图字节不得 (MUST NOT) 越过这一边界。 | `src/usecases/run.ts:2466-2485,2818-2828` |
-| SEC-11 | 截图持久化 | 如果已解析机密的检测在无障碍捕获中发现了值，或解析后的捕获无法检查，或检测失败，则不得 (MUST NOT) 保留截图。 | `src/usecases/run.ts:3318-3331,3396-3399` |
-| SEC-12 | AI 追踪中的机密标记 | 缓存的 AI 追踪中，除专用的 `TraceFillSecret.secretRef` 字段外，每个取字符串值的后代节点都不得 (MUST NOT) 含有连续的 `{{secrets.` 标记。违反即完整性失败，并且不得 (MUST NOT) 回退到提供方执行。 | `src/usecases/run.ts:1250-1264` |
-| SEC-13 | 缓存 AI 追踪中具体化的机密 | 回放之前，流水线必须 (MUST) 解析已存储追踪的事件和验证列表中的每个 `fill-secret` 引用，这些引用须由所属执行计划的 AI 步骤列出。得到的值与当前用例中已解析的值合并。然后必须 (MUST) 扫描追踪中的每个值，但固定词汇 `type`、`check`、`element.strategy`、`key` 和 `secretRef` 除外。与任何非空的已解析机密完全匹配，或在该机密至少有 3 个 UTF-16 码元时子串匹配，都是完整性失败，并且不得 (MUST NOT) 回退到提供方执行。 | `src/usecases/run.ts:1351-1384`; `src/usecases/run.ts:1265-1274,1545-1566`; `src/usecases/run.ts:2680-2684,2719-2722` |
-| SEC-14 | AI `fill.value` 中的凭据字面量 | 浏览器执行之前，已存储追踪和新的代理式 `fill.value` 必须 (MUST) 无条件拒绝 `sk-`、`ghp_` 和 `AKIA` 检测器。只有去掉已捕获的当前用例值后不再匹配任何检测器时，才允许高熵匹配；这一例外不适用于前缀检测器。违反即完整性失败。已存储追踪的校验不得 (MUST NOT) 回退，新的代理式执行不得 (MUST NOT) 到达浏览器执行或日志持久化。 | `src/usecases/run.ts:1295-1302`; `src/usecases/run.ts:1647-1680`; `src/usecases/run.ts:1710-1713,2343`; `src/usecases/run.ts:2680-2684,2719-2722` |
-| SEC-15 | 提供方边界上已捕获的运行值 | 没有 `verificationCoverage` 的旧版已存储追踪，在任何非固定词汇的值中，不得 (MUST NOT) 含有当前用例中已捕获的非空值，未解析的 `{{run.name}}` 占位符除外；按子串匹配。新的代理式导航 URL、`fill.value` 以及文本和断言模式，不得 (MUST NOT) 与当前用例中已捕获的值完全相等。已存储追踪的违规，在浏览器回放之前或提供方收到 `priorTrace` 之前失败；新执行的违规，在浏览器执行和持久化之前失败。使用方必须 (MUST) 使用已授权的 `RunRef` 插值，而不是把已捕获的值具体化。 | `src/usecases/run.ts:1590-1622`; `src/usecases/run.ts:1275-1281`; `src/usecases/run.ts:1704-1733`; `src/usecases/run.ts:2680-2684,2702` |
-| SEC-16 | 新的代理式动作与断言中具体化的机密 | 具体化之前，每个新的代理式动作和断言必须 (MUST) 把其非固定词汇的值，与当前用例中所有非空的已解析机密比对。`type`、`check`、`element.strategy`、`key` 和 `secretRef` 是仅有的封闭词汇例外。被扫描的值如果完全相等，或包含长度至少为 3 个 UTF-16 码元的已解析机密，必须 (MUST) 失败。该失败是浏览器执行之前的完整性失败；它不得 (MUST NOT) 把动作或通过的断言追加到日志、更新定位缓存，或到达产物持久化。 | `src/usecases/run.ts:1526-1543`; `src/usecases/run.ts:1545-1588`; `src/usecases/run.ts:1695-1702`; `src/usecases/run.ts:2333-2343`; `src/usecases/run.ts:2391-2403`; `src/usecases/run.ts:2373` |
+| SEC-08 | 定位缓存持久化 | 当被扫描的字符串值与任何非空的已解析机密完全相等，或包含长度至少为 3 个 UTF-16 码元的已解析值时，运行流水线必须 (MUST) 拒绝写入定位缓存；并且必须 (MUST) 把它归类为完整性违规。 | `src/usecases/run.ts:4973-5000`; `src/usecases/run.ts:1643-1660` |
+| SEC-09 | 诊断与可报告的错误 | 运行流水线必须 (MUST) 在诊断或报告序列化之前，对 JSON 字符串和对象键做脱敏。 | `src/usecases/run.ts:1946-1993,2205-2268` |
+| SEC-10 | 送往 AI 的无障碍证据 | 发送给 AI 提供方的无障碍证据，必须 (MUST) 对字符串值和对象键中的已解析值做脱敏；截图字节不得 (MUST NOT) 越过这一边界。 | `src/usecases/run.ts:2703-2713,3102-3112` |
+| SEC-11 | 截图持久化 | 如果已解析机密的检测在无障碍捕获中发现了值，或解析后的捕获无法检查，或检测失败，则不得 (MUST NOT) 保留截图。 | `src/usecases/run.ts:3672-3704,3757-3765` |
+| SEC-12 | AI 追踪中的机密标记 | 缓存的 AI 追踪中，除专用的 `TraceFillSecret.secretRef` 字段外，每个取字符串值的后代节点都不得 (MUST NOT) 含有连续的 `{{secrets.` 标记。违反即完整性失败，并且不得 (MUST NOT) 回退到提供方执行。 | `src/usecases/run.ts:1367-1381` |
+| SEC-13 | 缓存 AI 追踪中具体化的机密 | 回放之前，流水线必须 (MUST) 解析已存储追踪的事件和验证列表中的每个 `fill-secret` 引用，这些引用须由所属执行计划的 AI 步骤列出。得到的值与当前用例中已解析的值合并。然后必须 (MUST) 扫描追踪中的每个值，但固定词汇 `type`、`check`、`element.strategy`、`key` 和 `secretRef` 除外。与任何非空的已解析机密完全匹配，或在该机密至少有 3 个 UTF-16 码元时子串匹配，都是完整性失败，并且不得 (MUST NOT) 回退到提供方执行。 | `src/usecases/run.ts:1468-1501`; `src/usecases/run.ts:1389-1391,1677-1705`; `src/usecases/run.ts:2923-2927,4696,2973-2975` |
+| SEC-14 | AI `fill.value` 中的凭据字面量 | 浏览器执行之前，已存储追踪和新的代理式 `fill.value` 必须 (MUST) 无条件拒绝 `sk-`、`ghp_` 和 `AKIA` 检测器。只有去掉已捕获的当前用例值后不再匹配任何检测器时，才允许高熵匹配；这一例外不适用于前缀检测器。违反即完整性失败。已存储追踪的校验不得 (MUST NOT) 回退，新的代理式执行不得 (MUST NOT) 到达浏览器执行或日志持久化。 | `src/usecases/run.ts:1412-1420`; `src/usecases/run.ts:1764-1797`; `src/usecases/run.ts:1827-1830,2558`; `src/usecases/run.ts:2923-2927,4696,2973-2975` |
+| SEC-15 | 提供方边界上已捕获的运行值 | 没有 `verificationCoverage` 的旧版已存储追踪，在任何非固定词汇的值中，不得 (MUST NOT) 含有当前用例中已捕获的非空值，未解析的 `{{run.name}}` 占位符除外；按子串匹配。新的代理式导航 URL、`fill.value` 以及文本和断言模式，不得 (MUST NOT) 与当前用例中已捕获的值完全相等。已存储追踪的违规，在浏览器回放之前或提供方收到 `priorTrace` 之前失败；新执行的违规，在浏览器执行和持久化之前失败。使用方必须 (MUST) 使用已授权的 `RunRef` 插值，而不是把已捕获的值具体化。 | `src/usecases/run.ts:1707-1739`; `src/usecases/run.ts:1392-1398`; `src/usecases/run.ts:1821-1850`; `src/usecases/run.ts:2923-2927,4696,2959` |
+| SEC-16 | 新的代理式动作与断言中具体化的机密 | 具体化之前，每个新的代理式动作和断言必须 (MUST) 把其非固定词汇的值，与当前用例中所有非空的已解析机密比对。`type`、`check`、`element.strategy`、`key` 和 `secretRef` 是仅有的封闭词汇例外。被扫描的值如果完全相等，或包含长度至少为 3 个 UTF-16 码元的已解析机密，必须 (MUST) 失败。该失败是浏览器执行之前的完整性失败；它不得 (MUST NOT) 把动作或通过的断言追加到日志、更新定位缓存，或到达产物持久化。 | `src/usecases/run.ts:1643-1660`; `src/usecases/run.ts:1677-1705`; `src/usecases/run.ts:1812-1819`; `src/usecases/run.ts:2545-2558`; `src/usecases/run.ts:2610-2622`; `src/usecases/run.ts:2589` |
 
-画布、图像和由 CSS 渲染的像素，以及无障碍扫描与截图捕获之间的间隔，仍然是残留的披露风险；本实现不声称能检测它们 (`src/usecases/run.ts:3358-3359`)。
+画布、图像和由 CSS 渲染的像素，以及无障碍扫描与截图捕获之间的间隔，仍然是残留的披露风险；本实现不声称能检测它们 (`src/usecases/run.ts:3719-3720`)。
 
-对每个 `TraceFillSecret`，其记录的 `secretRef` 必须 (MUST) 包含在所属执行计划 AI 步骤已提交的 `secrets[].ref` 集合中。未列出的引用是完整性失败，并且不得 (MUST NOT) 引发回退 (`src/usecases/run.ts:1356-1360,2668`) (`src/usecases/run.ts:1158-1162`)。
+对每个 `TraceFillSecret`，其记录的 `secretRef` 必须 (MUST) 包含在所属执行计划 AI 步骤已提交的 `secrets[].ref` 集合中。未列出的引用是完整性失败，并且不得 (MUST NOT) 引发回退 (`src/usecases/run.ts:1473-1477`) (`src/usecases/run.ts:1275-1278`)。
 
 ## 设计依据 {#rationale}
 
@@ -4411,23 +4414,25 @@ Ambercast 的发布流水线必须 (MUST) 从 Zod 运行时模式派生 JSON Sch
 | CON-12 | 定位缓存的终端证据 | 终端断言不得 (MUST NOT) 是 `url-matches`，也不得重复运行值具体化之后的事件断言。 | `terminal-url-matches-forbidden`, `verification-assertion-repeated` | `src/usecases/instruction-coverage-policy.ts:623-636` |
 | CON-13 | 定位缓存的绑定 | 定位缓存必须 (MUST) 仅在其 `planDigest` 等于重新计算出的执行计划摘要时被接受。 | 检查分类 `stale` | `src/usecases/check-grounding.ts:64` |
 | CON-14 | 带覆盖信息的定位缓存字节 | 声称带有覆盖信息的定位缓存文档必须 (MUST) 使用规范的产物字节。 | 检查分类 `invalid` | `src/usecases/check-grounding.ts:66-72` |
-| CON-15 | 缓存 AI 追踪中的机密使用 | 每个 `TraceFillSecret.secretRef` 必须 (MUST) 属于所属执行计划 AI 步骤已提交的 `secrets[].ref` 集合。违反即完整性失败，且不得 (MUST NOT) 回退。 | 完整性失败 | `src/usecases/run.ts:1356-1360` |
-| CON-16 | 导航 | 每个执行计划导航、缓存追踪导航和新的代理式导航，都必须 (MUST) 相对目标的 `baseUrl` 解析，使用 HTTP(S)，并保持与目标同源。 | 完整性失败 | `src/usecases/run.ts:993-1021` |
-| CON-17 | 缓存 AI 追踪中的机密标记 | 缓存的 AI 追踪中，除专用的 `TraceFillSecret.secretRef` 字段外，每个取字符串值的后代节点都不得 (MUST NOT) 含有连续的 `{{secrets.` 标记。违反即完整性失败，且不得 (MUST NOT) 回退。 | 完整性失败 | `src/usecases/run.ts:1250-1264` |
-| CON-18 | 缓存 AI 追踪的 `RunRef` | `RunRef` 必须 (MUST) 格式正确，只指向在所属 AI 步骤之前声明的捕获变量，并且在当前用例中有可用的值。格式错误、未授权或不可用的引用都是完整性失败，且不得 (MUST NOT) 回退。 | 完整性失败 | `src/usecases/run.ts:917-935`; `src/usecases/run.ts:4334-4336` |
-| CON-19 | 缓存 AI 追踪中具体化的机密 | 回放之前，解析追踪的事件和验证列表中、由所属执行计划 AI 步骤列出的每个 `fill-secret` 引用。连同当前用例的已解析值，扫描所有值，但固定词汇 `type`、`check`、`element.strategy`、`key` 和 `secretRef` 除外。非空的已解析机密，完全匹配即被禁止；在其至少有 3 个 UTF-16 码元时，子串匹配也被禁止。 | 完整性失败; 不得 (MUST NOT) 回退 | `src/usecases/run.ts:1351-1384`; `src/usecases/run.ts:1265-1274,1545-1566`; `src/usecases/run.ts:2680-2684,2719-2722` |
-| CON-20 | 已存储追踪与新的 AI `fill.value` 中的凭据字面量 | 已存储追踪和新的代理式动作必须 (MUST) 无条件拒绝以 `sk-`、`ghp_` 和 `AKIA` 开头的填写值。高熵的填写值，只有在去掉已捕获的当前用例值后，剩余文本不匹配任何检测器时才被接受。已存储追踪的失败不得 (MUST NOT) 回退。新执行的失败发生在浏览器执行或日志持久化之前。 | 完整性失败 | `src/usecases/run.ts:1295-1302`; `src/usecases/run.ts:1647-1680`; `src/usecases/run.ts:1710-1713,2343`; `src/usecases/run.ts:2680-2684,2719-2722` |
-| CON-21 | 跨 AI 边界的已捕获值 | 没有 `verificationCoverage` 的旧版已存储追踪，在任何非固定词汇的值中，不得 (MUST NOT) 含有当前用例中已捕获的非空值，未解析的 `{{run.name}}` 占位符除外。该检查是子串匹配。新的代理式导航 URL、填写值以及断言文本和模式，不得 (MUST NOT) 与已捕获的值完全相等。这些值必须 (MUST) 改用已授权的 `RunRef` 插值。违反会在已存储追踪到达浏览器或提供方回退之前，或新输入到达浏览器或持久化之前失败。 | 完整性失败 | `src/usecases/run.ts:1590-1622`; `src/usecases/run.ts:1275-1281`; `src/usecases/run.ts:1704-1733`; `src/usecases/run.ts:2680-2684,2702` |
-| CON-22 | 新的代理式动作与断言中具体化的机密 | 具体化之前，每个新的代理式动作和断言必须 (MUST) 把非固定词汇的值，与用例中观察到的每个非空已解析机密比对。仅有的封闭词汇例外是 `type`、`check`、`element.strategy`、`key` 和 `secretRef`。任何非空机密，完全相等都被禁止；机密至少有 3 个 UTF-16 码元时，子串匹配也被禁止。匹配即完整性失败，发生在浏览器执行、日志追加、定位缓存更新或持久化之前。 | 完整性失败 | `src/usecases/run.ts:1526-1543`; `src/usecases/run.ts:1545-1588`; `src/usecases/run.ts:1695-1702`; `src/usecases/run.ts:2333-2343`; `src/usecases/run.ts:2391-2403`; `src/usecases/run.ts:2373` |
+| CON-15 | 缓存 AI 追踪中的机密使用 | 每个 `TraceFillSecret.secretRef` 必须 (MUST) 属于所属执行计划 AI 步骤已提交的 `secrets[].ref` 集合。违反即完整性失败，且不得 (MUST NOT) 回退。 | 完整性失败 | `src/usecases/run.ts:1473-1477` |
+| CON-16 | 导航 | 每个执行计划导航、缓存追踪导航和新的代理式导航，都必须 (MUST) 相对目标的 `baseUrl` 解析，使用 HTTP(S)，并保持与目标同源。 | 完整性失败 | `src/usecases/run.ts:1110-1137` |
+| CON-17 | 缓存 AI 追踪中的机密标记 | 缓存的 AI 追踪中，除专用的 `TraceFillSecret.secretRef` 字段外，每个取字符串值的后代节点都不得 (MUST NOT) 含有连续的 `{{secrets.` 标记。违反即完整性失败，且不得 (MUST NOT) 回退。 | 完整性失败 | `src/usecases/run.ts:1367-1381` |
+| CON-18 | 缓存 AI 追踪的 `RunRef` | `RunRef` 必须 (MUST) 格式正确，只指向在所属 AI 步骤之前声明的捕获变量，并且在当前用例中有可用的值。格式错误、未授权或不可用的引用都是完整性失败，且不得 (MUST NOT) 回退。 | 完整性失败 | `src/usecases/run.ts:1034-1052`; `src/usecases/run.ts:2923-2927,4696` |
+| CON-19 | 缓存 AI 追踪中具体化的机密 | 回放之前，解析追踪的事件和验证列表中、由所属执行计划 AI 步骤列出的每个 `fill-secret` 引用。连同当前用例的已解析值，扫描所有值，但固定词汇 `type`、`check`、`element.strategy`、`key` 和 `secretRef` 除外。非空的已解析机密，完全匹配即被禁止；在其至少有 3 个 UTF-16 码元时，子串匹配也被禁止。 | 完整性失败; 不得 (MUST NOT) 回退 | `src/usecases/run.ts:1468-1501`; `src/usecases/run.ts:1389-1391,1677-1705`; `src/usecases/run.ts:2923-2927,4696,2973-2975` |
+| CON-20 | 已存储追踪与新的 AI `fill.value` 中的凭据字面量 | 已存储追踪和新的代理式动作必须 (MUST) 无条件拒绝以 `sk-`、`ghp_` 和 `AKIA` 开头的填写值。高熵的填写值，只有在去掉已捕获的当前用例值后，剩余文本不匹配任何检测器时才被接受。已存储追踪的失败不得 (MUST NOT) 回退。新执行的失败发生在浏览器执行或日志持久化之前。 | 完整性失败 | `src/usecases/run.ts:1412-1420`; `src/usecases/run.ts:1764-1797`; `src/usecases/run.ts:1827-1830,2558`; `src/usecases/run.ts:2923-2927,4696,2973-2975` |
+| CON-21 | 跨 AI 边界的已捕获值 | 没有 `verificationCoverage` 的旧版已存储追踪，在任何非固定词汇的值中，不得 (MUST NOT) 含有当前用例中已捕获的非空值，未解析的 `{{run.name}}` 占位符除外。该检查是子串匹配。新的代理式导航 URL、填写值以及断言文本和模式，不得 (MUST NOT) 与已捕获的值完全相等。这些值必须 (MUST) 改用已授权的 `RunRef` 插值。违反会在已存储追踪到达浏览器或提供方回退之前，或新输入到达浏览器或持久化之前失败。 | 完整性失败 | `src/usecases/run.ts:1707-1739`; `src/usecases/run.ts:1392-1398`; `src/usecases/run.ts:1821-1850`; `src/usecases/run.ts:2923-2927,4696,2959` |
+| CON-22 | 新的代理式动作与断言中具体化的机密 | 具体化之前，每个新的代理式动作和断言必须 (MUST) 把非固定词汇的值，与用例中观察到的每个非空已解析机密比对。仅有的封闭词汇例外是 `type`、`check`、`element.strategy`、`key` 和 `secretRef`。任何非空机密，完全相等都被禁止；机密至少有 3 个 UTF-16 码元时，子串匹配也被禁止。匹配即完整性失败，发生在浏览器执行、日志追加、定位缓存更新或持久化之前。 | 完整性失败 | `src/usecases/run.ts:1643-1660`; `src/usecases/run.ts:1677-1705`; `src/usecases/run.ts:1812-1819`; `src/usecases/run.ts:2545-2558`; `src/usecases/run.ts:2610-2622`; `src/usecases/run.ts:2589` |
 | CON-23 | 位置参数或发现得到的提示词路径选择 | 所选的提示词路径必须 (MUST) 解析到 `testDir` 内，后缀恰为 `.test.md`，且名称部分非空。这项检查在任何逐文件处理开始之前，对整个选择只做一次。`--list` 不得 (MUST NOT) 应用这项检查。 | `PROMPT_PATH_INVALID` | `src/core/layout/resolve.ts:191`; `src/usecases/prompt-path-eligibility.ts:25` |
 | CON-24 | 已提交和生成的元素意图 | 归属检查和已提交内容的重新验证，必须 (MUST) 各自独立地确认下列五点。第一，意图和引用的范围有效。第二，拒绝纯空白的摘录。第三，视情况核对提供方的引用或已提交的引用文本。第四，前后的引号成对出现。第五，引用包含在意图之内，边界相接也算。已提交内容的重新验证不比较 citation。生成（Generation）还必须拒绝期望文本与其目标意图引用相同的 `text-equals` 断言 (MUST)，因为这样两个引用都无法支持对方的角色。 | `anchor-invalid`, `intent-span-invalid`, `intent-span-whitespace-only`, `intent-citation-mismatch`, `quote-span-invalid`, `quote-text-mismatch`, `quote-unpaired`, `quote-outside-intent`, `quote-whitespace-only`, `text-equals-self-quote` | `src/usecases/element-intent-policy.ts:75-105,129-188,211-231`; `src/usecases/generate.ts:246-254` |
 | CON-25 | 执行计划的 `confirms` 字段 | `generate` 和 `heal` 在验证之前，会移除指向 `navigate` 步骤的 `confirms` 引用。其余每个 ID 都必须 (MUST) 指向同一执行计划中靠前的 click、press、fill、fill-secret 或 capture 步骤，只出现一次，并遵循执行计划的升序。不检查目标标识。 | `confirms-unknown-step`, `confirms-not-earlier`, `confirms-not-action`, `confirms-duplicate`, `confirms-unsorted` | `src/core/ir/confirms-validation.ts:19-57,76-96` |
+| CON-26 | 实时 AI 步骤的运行值引用 | 实时 navigate URL、`fill.value` 以及断言的 `text`/`pattern` 含有无效引用时，必须 (MUST) 在任何浏览器操作之前拒绝，且不得 (MUST NOT) 记录。在 navigate URL 中，`{{run.…}}` 引用之外的 `{{` 无效。在上述所有字段中，格式错误的 `{{run.…}}` 引用，以及指向前序步骤未捕获的值的引用，都无效。在 URL 以外的字段中，与已捕获名称相同的 `{{name}}` 等文本，对于完全相同的字段文本，每个 AI 步骤只拒绝一次；原样再次发送时按字面文本处理。提供商可以在每个步骤的上限内修正被拒绝的输入，该上限与输入 Schema 违规共用。 如果 URL 的错误只有引用之外的 `{{`，则先用替换了有效引用的 URL 检查 CON-16 的来源规则。 | 可修正的拒绝；未修正时为 `AI_RESPONSE_INVALID`；违反 CON-16 时为完整性失败 | `src/usecases/run.ts:2500-2520`; `src/usecases/run-reference-policy.ts:92-120` |
+| CON-27 | 缓存 AI 追踪的 navigate URL | 如果缓存追踪的 `events` 中有 navigate URL 在 `{{run.…}}` 引用之外包含 `{{`，则不得 (MUST NOT) 回放该追踪，也不得将其提供给提供商。只有在 CON-11、CON-12 以及 CON-15 到 CON-21 通过之后，才应用此检查。 | 可恢复的未命中：没有 `--resolve` 时为 `GROUNDING_UNRESOLVED`，有则重新由 AI 执行 | `src/usecases/run-reference-policy.ts:167-169`; `src/usecases/run.ts:2943-2951` |
 
-CON-23 在文件选择期间应用，先于其他所有 CON 项。CON-01 到 CON-06、CON-09、CON-10 和 CON-24 在执行计划持久化之前应用。CON-01、CON-07、CON-08、CON-24 和 CON-25 应用于已提交的执行计划。CON-11 到 CON-22 应用于定位缓存与回放验证。在浏览器操作收到具体化的值之前，定位缓存与回放验证会检查几类边界。这些边界是追踪中的机密标记、已解析的机密、凭据字面量和已捕获的值。它还检查动态 `RunRef` 的权限 (`src/usecases/instruction-coverage-policy.ts:380-381,496-499`) (`src/usecases/generate.ts:1730-1819`) (`src/usecases/check-grounding.ts:18`) (`src/usecases/run.ts:917-935`) (`src/usecases/run.ts:1250-1264`)。
+CON-23 在文件选择期间应用，先于其他所有 CON 项。CON-01 到 CON-06、CON-09、CON-10 和 CON-24 在执行计划持久化之前应用。CON-01、CON-07、CON-08、CON-24 和 CON-25 应用于已提交的执行计划。CON-11 到 CON-22 应用于定位缓存与回放验证。CON-26 应用于实时 AI 输入，在输入 Schema 验证和 CON-21 的已捕获值检查之后进行。CON-27 应用于缓存追踪，在完整性与覆盖检查之后进行。在浏览器操作收到具体化的值之前，定位缓存与回放验证会检查几类边界。这些边界是追踪中的机密标记、已解析的机密、凭据字面量和已捕获的值。它还检查动态 `RunRef` 的权限 (`src/usecases/instruction-coverage-policy.ts:380-381,496-499`) (`src/usecases/generate.ts:1730-1819`) (`src/usecases/check-grounding.ts:18`) (`src/usecases/run.ts:1034-1052`) (`src/usecases/run.ts:1367-1381`)。
 
 ## 验证流程 {#verification-procedure}
 
-使用方必须 (MUST) 先按结构解析产物，再按[新鲜度与摘要](/ambercast/zh-cn/spec/freshness/#inputs-digest)中的规则计算当前摘要，然后在回放之前应用语义检查。定位缓存验证失败，不得 (MUST NOT) 授权使用缓存回放 (`src/core/ir/schema.ts:1541,1753`) (`src/usecases/run.ts:820-851`) (`src/core/ir/digest.ts:170-175`)。
+使用方必须 (MUST) 先按结构解析产物，再按[新鲜度与摘要](/ambercast/zh-cn/spec/freshness/#inputs-digest)中的规则计算当前摘要，然后在回放之前应用语义检查。定位缓存验证失败，不得 (MUST NOT) 授权使用缓存回放 (`src/core/ir/schema.ts:1541,1753`) (`src/usecases/run.ts:937-967`) (`src/core/ir/digest.ts:170-175`)。
 
 ## 设计依据 {#rationale}
 
@@ -4446,13 +4451,14 @@ Source: https://kotarotsubaki.github.io/ambercast/zh-cn/spec/changelog/
 
 | 变更 | 证据 | 迁移义务 |
 | --- | --- | --- |
+| 实时 AI 步骤不再把捕获值的无效引用发送给浏览器。提供商可以修正引用；如果没有修正，步骤以 `AI_RESPONSE_INVALID` 失败，而不是 `INTEGRITY_VIOLATION`。跨来源的目的地仍以 `INTEGRITY_VIOLATION` 失败。如果已保存追踪的 navigate URL 在 `{{run.…}}` 引用之外包含 `{{`，不带 `--resolve` 的 `run` 不再回放该追踪。如果追踪通过完整性检查，`run` 以 `GROUNDING_UNRESOLVED` 停止。`replayReadiness` 将此类追踪报告为 `trace-uncovered`。执行计划、定位缓存、report 和配置的格式保持不变。 | `repo:src/usecases/run.ts`, `repo:src/adapters/ai/agentic/mcp-server.ts` | 如果 `run` 以 `GROUNDING_UNRESOLVED` 停止，运行 `ambercast run --resolve --update-cache`。此方法不能修复 `INTEGRITY_VIOLATION`。在下一行的引用格式变更之后生成的执行计划无需重新生成。 |
 | 生成器指令规定使用 `{{run.<variable>}}` 引用捕获值。如果 navigate URL 在 `{{run.…}}` 引用之外包含 `{{`，`generate` 和 `heal` 的 Stage 2 会拒绝该候选。对于以 `{{run.` 开头的引用，如果格式有误，或引用的值未在前序步骤中捕获，它们也会拒绝该候选。在其他文本字段中，只有 capture 步骤使用了对应名称时，它们才会拒绝 `{{name}}`、`{{ run.name }}` 等双花括号文本，否则会原样保留。`generate` 报告 `AI_RESPONSE_INVALID`，并在重试时指出需要修正的内容。生成器指纹改变，已有执行计划过期。执行计划、定位缓存、report 和配置的格式保持不变。 | `repo:src/core/ai/prompt-envelope.ts`, `repo:src/usecases/run-reference-policy.ts` | 按[生成器变更后重新定位](/ambercast/zh-cn/how-to/upgrade/#reground-after-producer-change) 重新生成执行计划并重建定位缓存。 |
 | report 3.13 → 3.14: `STORAGE_STATE_INVALID`, `storage-state-unverified`, `targets.<name>.storageState` | `repo:src/report/schema.ts`, `repo:src/core/config/schema.ts` | 路径或内容变更无需重新生成执行计划或定位缓存。 |
 | 带截止时间的轮询也适用于已保存元素条目的比对。出现未命中后，ambercast 最多等待 100ms 后重新比对，直到条目匹配或步骤截止时间已过；比对本身另需时间。截止时间的最终观测匹配则回放继续，不匹配则停止或重新解析。定位缓存、执行计划、报告和配置的格式不变。 | `repo:src/usecases/run.ts` | 无需迁移。依赖已保存条目未命中后立即停止的测试，需要预留最长 `resolveTimeoutMs` 的等待。 |
 | report 3.12 → 3.13 新增步骤 `binding.ignoredNames`、`neighbor-name-ignored` 警告，以及 recoverable-miss 的 `verification`、`difference` 和 `changedNames`。 | `repo:src/report/schema.ts`, `repo:src/usecases/run.ts` | 已保存的 3.12 及更早报告仍可读取，不补充新字段。新输出和公开 Schema 只接受 3.13。 |
 | 定位缓存 v4 → v5 为元素记录项添加可选的 `components` 和 `ignoredNames`。跨次回放可使用已保存的邻近名称忽略槽位；同次回放的操作仍由完整指纹保护。 | `src/core/ir/schema.ts`、`src/core/ir/fingerprint.ts` | v4 仍可读取，无须重新生成。新写入的文档使用 v5；没有改动的运行保持文件不变。v5 Schema 仅接受 v5，v4 Schema 保持冻结。旧版 ambercast 无法读取 v5；回退时通过 `ambercast run --resolve --update-cache` 重新生成定位缓存。 |
 | report 3.11 → 3.12 新增可选的 `replayReadiness`。 | `repo:src/report/schema.ts:59` | 没有此字段的旧版报告仍可读取。执行计划 5 和定位缓存 4 不变，无需重新生成。 |
-| 用例的所有步骤都通过后，click、press、fill、fill-secret 和 capture 的定位缓存条目也会在允许回写时保存。定位缓存格式不变。 | `repo:src/usecases/run.ts:3744-3778`, `repo:src/usecases/run.ts:4731-4737` | 无需迁移。 |
+| 用例的所有步骤都通过后，click、press、fill、fill-secret 和 capture 的定位缓存条目也会在允许回写时保存。定位缓存格式不变。 | `repo:src/usecases/run.ts:3868-3902`, `repo:src/usecases/run.ts:4878-4884` | 无需迁移。 |
 | provider 响应新增可选 `assumptions`；`ambiguities` 仅表示目标分配未确定。producer 指纹改变，已有执行计划过期。 | `repo:src/core/ir/schema.ts`, `repo:src/core/ai/plan-producer-bundle.ts` | 按[生成器变更后重新定位](/ambercast/zh-cn/how-to/upgrade/#reground-after-producer-change) 重新生成执行计划并重建定位缓存。 |
 | report 3.10 → 3.11 新增 `generator-assumption` 警告。Stage 3 接受的假设仅出现在 `healed` 行的可选 `warnings` 中。假设不会阻止 generate 或 heal。单目标响应的歧义变为可重试的 `AI_RESPONSE_INVALID`，退出码为 3。多目标分配未确定时仍为 `PROMPT_AMBIGUOUS`，退出码为 2。 | `repo:src/report/schema.ts`, `repo:src/usecases/generate.ts`, `repo:src/usecases/heal.ts` | 验证封闭 union 的使用者必须 (MUST) 使用 3.11 Schema。参见[升级步骤](/ambercast/zh-cn/how-to/upgrade/#reground-after-producer-change)。 |
 | 移除 CLI 的 `--strict` 及 MCP generate 输入 `strict`。 | `repo:src/core/cli/manifest.ts`, `repo:src/adapters/mcp/tool-schemas.ts` | 从调用中删除两者。`generate --strict` 因未知选项以退出码 2 结束，MCP 拒绝 `strict`。参见[升级步骤](/ambercast/zh-cn/how-to/upgrade/#reground-after-producer-change)。 |
@@ -4468,7 +4474,7 @@ Source: https://kotarotsubaki.github.io/ambercast/zh-cn/spec/changelog/
 | 定位缓存 v1 → v2 把追踪定位器的字段改名为 `element`。 | `repo:src/core/ir/schema.ts` | 与执行计划 v4 一起重新生成定位缓存。 |
 | report 3.6 → 3.7 新增步骤的目标名称和每个目标的会话。 | `repo:src/report/schema.ts` | 使用方必须 (MUST) 接受 report `3.7` 的字段。 |
 | 执行计划 v1 → v2 增加指令覆盖率 | `repo:src/core/ir/schema.ts:46-62`,, `repo:src/core/ir/schema.ts:906` | 生成者与消费者必须 (MUST) 拒绝 v1 并重新生成或报告其过时；不得 (MUST NOT) 对其进行就地迁移 (`repo:src/core/ir/schema.ts:1654`)。 |
-| fingerprint v1 → v2 | `repo:CHANGELOG.md:297` | v2 是唯一被接受的标签。带有覆盖声明的当前出处文档在随后的严格/规范验证失败时，完整性必须 (MUST) 判定为失败；未带有该声明的伴随文档在 `run` 中可能发生缓存未命中，而 `check` 定位缓存 检查将模式无效的内容归类为 `invalid`（公开状态依据 [新鲜度与摘要](/ambercast/zh-cn/spec/freshness/#freshness-consequences)） (`repo:src/usecases/run.ts:898-905`) (`repo:src/usecases/check-grounding.ts:62-63`)。 |
+| fingerprint v1 → v2 | `repo:CHANGELOG.md:297` | v2 是唯一被接受的标签。带有覆盖声明的当前出处文档在随后的严格/规范验证失败时，完整性必须 (MUST) 判定为失败；未带有该声明的伴随文档在 `run` 中可能发生缓存未命中，而 `check` 定位缓存 检查将模式无效的内容归类为 `invalid`（公开状态依据 [新鲜度与摘要](/ambercast/zh-cn/spec/freshness/#freshness-consequences)） (`repo:src/usecases/run.ts:905-919`) (`repo:src/usecases/check-grounding.ts:62-63`)。 |
 | 生成者 bundle 指纹进入 `inputsDigest` | `repo:CHANGELOG.md:259` | 变更前生成的 执行计划 必须 (MUST) 重新生成，因为它们已过时 (`repo:CHANGELOG.md:259`)。 |
 | report 2.0 → 3.0 | `repo:CHANGELOG.md:277`,, `repo:CHANGELOG.md:274` | Report 消费者必须 (MUST) 接受当前的 `3.0` 契约，而不是从 执行计划 版本推断兼容性 (`repo:src/report/schema.ts:59`)。 |
 | report 3.0 → 3.1 | `repo:src/report/schema.ts:446-489` | Report 消费者必须 (MUST) 接受当前的 `3.1` 契约（包括可选的结构化错误诊断），而不是从 执行计划 版本推断兼容性 (`repo:src/report/schema.ts:446-489`)。 |

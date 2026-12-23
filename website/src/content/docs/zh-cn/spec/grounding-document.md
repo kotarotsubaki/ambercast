@@ -100,16 +100,16 @@ description: "本章定义 `GroundingDocument`，即绑定到一个执行计划�
 
 ## 执行计划摘要绑定 {#plan-digest}
 
-成功回放现有轨迹之后，实现必须 (MUST) 保持该条目不变。实现必须 (MUST) 只在智能体执行成功且精确覆盖了终态成功准则之后，才写入或覆盖 AI 条目。智能体执行成功但最后一次观测是快照或失败的断言时，冷路径必须 (MUST) 不写入任何条目。智能体执行成功但最后一次观测是快照或失败的断言时，回退路径必须 (MUST) 删除引发回退的陈旧条目。智能体执行失败或中止之后，实现必须 (MUST) 保持已有条目不变 (`src/usecases/run.ts:2255-2266`) (`src/usecases/run.ts:2565`)。
+如果已保存轨迹的 navigate URL 在 `{{run.…}}` 引用之外包含 `{{`，实现不得 (MUST NOT) 回放该轨迹。轨迹通过完整性与覆盖检查后，按[符合性](/ambercast/zh-cn/spec/conformance/#semantic-validation)的 CON-27，这是可恢复的未命中。成功回放现有轨迹之后，实现必须 (MUST) 保持该条目不变。实现必须 (MUST) 只在智能体执行成功且精确覆盖了终态成功准则之后，才写入或覆盖 AI 条目。智能体执行成功但最后一次观测是快照或失败的断言时，冷路径必须 (MUST) 不写入任何条目。智能体执行成功但最后一次观测是快照或失败的断言时，回退路径必须 (MUST) 删除引发回退的陈旧条目。智能体执行失败或中止之后，实现必须 (MUST) 保持已有条目不变 (`src/usecases/run.ts:2407-2418`) (`src/usecases/run.ts:2802-2810,2943-2951,2973-2975`)。
 
 元素条目只有在绑定达到 `confirmed` 时才可以写入或覆盖，这是必须 (MUST) 遵守的条件。以下任一情况都会使绑定达到 `confirmed`：
 
 - 至少一个步骤在其非空的已提交 `confirms` 列表中列出该元素步骤，且所有这样的步骤都在同一用例中以有效依据通过。`element-visible` 断言只有在恰好一个候选匹配时才提供有效的确认依据。
 - 用例的所有步骤都通过。剩余的 click、press、fill、fill-secret 和 capture 绑定都会确认。其中包括未列在 `confirms` 中的操作，以及 `element-visible` 匹配到多个候选的操作。
 
-用例中途失败或中断时，不得 (MUST NOT) 持久化只达到 `acted` 的绑定。写入文件仍需回写开关允许 (`src/usecases/run.ts:3559-3582`) (`src/usecases/run.ts:3490-3524`) (`src/usecases/run.ts:4431-4437`) (`src/usecases/run.ts:4526-4536`)。
+用例中途失败或中断时，不得 (MUST NOT) 持久化只达到 `acted` 的绑定。写入文件仍需回写开关允许 (`src/usecases/run.ts:3937-3960`) (`src/usecases/run.ts:3868-3902`) (`src/usecases/run.ts:4878-4884`) (`src/usecases/run.ts:4973-5000`)。
 
-对于每个 `TraceFillSecret`，`secretRef` 必须 (MUST) 属于包含它的执行计划 AI 步骤中已提交的 `secrets[].ref` 集合。违反属于完整性失败，并且不得 (MUST NOT) 回退到智能体执行 (`src/usecases/run.ts:1158`) (`src/usecases/run.ts:1356`)。
+对于每个 `TraceFillSecret`，`secretRef` 必须 (MUST) 属于包含它的执行计划 AI 步骤中已提交的 `secrets[].ref` 集合。违反属于完整性失败，并且不得 (MUST NOT) 回退到智能体执行 (`src/usecases/run.ts:1275-1278`) (`src/usecases/run.ts:1473-1477`)。
 
 定位缓存的版本 2 和 3 已废弃。在已提交的策略下，`check` 会在模式校验之前报告 `stale-grounding`；在未提交的策略下，则得到 `fresh-without-grounding`。没有 `--resolve` 时，若执行计划摘要匹配且有元素步骤需要定位缓存，`run` 会报告带 `recoverable-miss` 的 `GROUNDING_UNRESOLVED`；摘要不同则得到 `missing`。
 

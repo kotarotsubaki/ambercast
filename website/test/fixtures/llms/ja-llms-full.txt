@@ -1349,6 +1349,7 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 | heal が `secret-set-changed` を報告する | Stage 3 の候補がシークレット名の集合全体を変えた。heal はこれを黙って付け替えることも、同意することもできない。 | `ambercast generate --force <file>` を実行して同意を取り直す。CLI は、`<file>` を実際のファイルのパスに置き換えて、次のヒントを表示する: `秘匿値の構成が変わった。ambercast generate --force <file> で再生成し同意を取り直す` |
 | リテラルのシークレット、または旧形式のシークレット構文 | 保護された IR が、シークレットの扱いの境界を拒否した。 | [シークレットの管理](/ambercast/ja/how-to/manage-secrets/)に従う。プロンプトにリテラルや旧形式のグラント行を書かない。 |
 | ブラウザ、プロバイダー、ストレージ、またはクラッシュ | 実行環境が失敗した。 | 出力を残し、環境を直してから、最小のコマンドを再実行する。 |
+| `AI_RESPONSE_INVALID` で、メッセージが `The <tool> input contains an invalid run reference.`。問題の `path` は `action.url`、`action.value`、`check.text`、`check.pattern` のいずれか | AI ステップの実行中に、プロバイダーが取得した値の書き方を誤り、直さずに終えた。 | `--resolve` を付けて再実行する。また失敗したら、どの取得した値をどこで使うかをプロンプトにはっきり書く。 |
 | 中断された処理 | バッチの処理が終わっていない。 | 中断の原因を解消してから再実行する。 |
 | アサーションの失敗 | 再生したケースに、失敗の証拠がある。 | レポートを読み、アプリかプロンプトを直してから再実行する。 |
 | 選択が空 | 指定した選択に一致するプロンプトがない。 | 選択を直す。意図して空にするときだけ `--allow-empty` を使う。 |
@@ -1749,7 +1750,7 @@ ambercast は前提を計画（plan）に保存しない。鮮度が保たれた
 | `not-ready` | `reason`: `grounding-missing`、`grounding-invalid`、`grounding-stale`、`grounding-unreadable` のいずれか |
 | `not-ready` | `reason: 'steps-unresolved'` と、計画の順に並ぶ空でない `steps` 配列 |
 
-`steps` の各項目は `{ id, reason }` である。`reason` は、項目がない `no-entry`、種類や意図が合わない `entry-mismatch`、AI ステップの記録が再生に必要な検証を含まない `trace-uncovered` のいずれかである。
+`steps` の各項目は `{ id, reason }` である。`reason` は、項目がない `no-entry`、種類や意図が合わない `entry-mismatch`、AI ステップの記録を再生に使えない `trace-uncovered` のいずれかである。`trace-uncovered` は、必要な検証がないか、navigate の URL に置き換わらない二重の波括弧がある記録を表す。この判定は保存内容だけを見るため、`--resolve` で記録し直せることは保証しない。
 
 判定は、書き戻しの処理後にファイルを読み直した内容を使う。`not-ready` で、保存すべき変更を書き戻しの許可がないため保存しなかった場合だけ、`unsavedReason: 'write-back-not-allowed'` が付く。書込みの失敗ではこの項目を付けず、ケースのエラーで伝える。
 
@@ -3676,7 +3677,9 @@ Source: https://kotarotsubaki.github.io/ambercast/ja/spec/steps/
 - HTTP(S) を使う。
 - そのターゲットのオリジンにとどまる。
 
-解決できない宛先、HTTP(S) 以外の宛先、別オリジンの宛先は、整合性の失敗である（`src/usecases/run.ts:993`）。
+解決できない宛先、HTTP(S) 以外の宛先、別オリジンの宛先は、整合性の失敗である（`src/usecases/run.ts:1110-1137,2500-2520,2943-2951`）。
+
+AI ステップは、`{{run.…}}` 参照の外側に `{{` を含む URL を開いてはならない（MUST NOT）。実行中の入力なら直せる拒否になる。キャッシュしたトレースなら、整合性とカバレッジの検査を通った後で、復旧できるミスになる。別オリジンの宛先は、どちらの場合も整合性の失敗のままである。
 
 ## `action` / `press` {#action-press}
 
@@ -3811,7 +3814,7 @@ Source: https://kotarotsubaki.github.io/ambercast/ja/spec/steps/
 
 保存済みのロケーターの出現を 1 回待つこと、保存済みの要素エントリの照合の繰り返し、初回バインディングは、1 つのステップの締切を共有する。締切はステップの開始から数え、これらの間で数え直さない。
 
-`element-visible`、`text-equals`、`element-count` は、グラウンディングを参照せず、更新せず、AI も呼び出さない。`--resolve` の有無にかかわらず、締切まで `accessibilitySnapshot()` と `matchQuotedCandidates` でポーリングする（`src/usecases/run.ts:3071-3184`）。
+`element-visible`、`text-equals`、`element-count` は、グラウンディングを参照せず、更新せず、AI も呼び出さない。`--resolve` の有無にかかわらず、締切まで `accessibilitySnapshot()` と `matchQuotedCandidates` でポーリングする（`src/usecases/run.ts:3432-3534,3552-3558`）。
 
 ## `capture` {#capture}
 
@@ -4073,16 +4076,16 @@ Source: https://kotarotsubaki.github.io/ambercast/ja/spec/grounding-document/
 
 ## 計画ダイジェストの束縛 {#plan-digest}
 
-既存のトレースの再生が成功した後、実装はそのエントリを変更せずに残さなければならない（MUST）。実装は、終端の成功基準を正確に被覆したエージェント実行が成功した後にだけ、AI エントリを書き込み、上書きしなければならない（MUST）。エージェント実行が成功しても、最後の観測がスナップショットか失敗したアサーションなら、コールドパスはエントリを書き込んではならない（MUST NOT）。成功したエージェント実行の最後の観測がスナップショットか失敗したアサーションなら、フォールバックパスは、原因の古いエントリを削除しなければならない（MUST）。エージェント実行が失敗するか中断した後、実装は既存のエントリを変更せずに残さなければならない（MUST）（`src/usecases/run.ts:2255-2266`、`src/usecases/run.ts:2565`）。
+navigate の URL に `{{run.…}}` 参照の外側の `{{` を含む保存済みのトレースは、再生してはならない（MUST NOT）。整合性とカバレッジの検査を通ったトレースなら、これは[適合性](/ambercast/ja/spec/conformance/#semantic-validation)の CON-27 による復旧できるミスである。既存のトレースの再生が成功した後、実装はそのエントリを変更せずに残さなければならない（MUST）。実装は、終端の成功基準を正確に被覆したエージェント実行が成功した後にだけ、AI エントリを書き込み、上書きしなければならない（MUST）。エージェント実行が成功しても、最後の観測がスナップショットか失敗したアサーションなら、コールドパスはエントリを書き込んではならない（MUST NOT）。成功したエージェント実行の最後の観測がスナップショットか失敗したアサーションなら、フォールバックパスは、原因の古いエントリを削除しなければならない（MUST）。エージェント実行が失敗するか中断した後、実装は既存のエントリを変更せずに残さなければならない（MUST）（`src/usecases/run.ts:2407-2418`、`src/usecases/run.ts:2802-2810,2943-2951,2973-2975`）。
 
 要素エントリは、そのバインディングが `confirmed` に達したときにだけ、書き込みまたは上書きしなければならない（MUST）。次のいずれかの契機で `confirmed` になる。
 
 - 少なくとも 1 つのステップが、空でないコミット済み `confirms` リストに要素ステップを挙げる。該当する全ステップが、同じケースで有効な確認の根拠を持って合格する。`element-visible` の成功が有効な根拠になるのは、一致した候補がちょうど 1 つのときだけである。
 - ケースの全ステップが合格する。残りの click・press・fill・fill-secret・capture のバインディングもすべて確認済みになる。`confirms` に挙がらない操作や、`element-visible` の一致が複数ある操作も含まれる。
 
-ケースが途中で失敗・中断した場合、`acted` だけのバインディングを永続化してはならない（MUST NOT）。ファイルへの保存には、引き続きライトバックのゲートの許可が必要である（`src/usecases/run.ts:3559-3582`、`src/usecases/run.ts:3490-3524`、`src/usecases/run.ts:4431-4437`、`src/usecases/run.ts:4526-4536`）。
+ケースが途中で失敗・中断した場合、`acted` だけのバインディングを永続化してはならない（MUST NOT）。ファイルへの保存には、引き続きライトバックのゲートの許可が必要である（`src/usecases/run.ts:3937-3960`、`src/usecases/run.ts:3868-3902`、`src/usecases/run.ts:4878-4884`、`src/usecases/run.ts:4973-5000`）。
 
-すべての `TraceFillSecret` について、`secretRef` は、それを含む計画の AI ステップのコミット済み `secrets[].ref` の集合に属さなければならない（MUST）。違反は整合性の失敗であり、エージェント実行へフォールバックしてはならない（MUST NOT）（`src/usecases/run.ts:1158`、`src/usecases/run.ts:1356`）。
+すべての `TraceFillSecret` について、`secretRef` は、それを含む計画の AI ステップのコミット済み `secrets[].ref` の集合に属さなければならない（MUST）。違反は整合性の失敗であり、エージェント実行へフォールバックしてはならない（MUST NOT）（`src/usecases/run.ts:1275-1278`、`src/usecases/run.ts:1473-1477`）。
 
 グラウンディングのバージョン 2 と 3 は廃止した。`check` は、コミット済みのポリシーではスキーマ検証の前に `stale-grounding` を報告し、未コミットのポリシーでは `fresh-without-grounding` を報告する。`--resolve` なしの `run` は、計画のダイジェストが一致し、要素ステップにグラウンディングが必要な場合、`GROUNDING_UNRESOLVED` を `recoverable-miss` として報告する。ダイジェストが異なる場合は `missing` になる。
 
@@ -4152,7 +4155,7 @@ Source: https://kotarotsubaki.github.io/ambercast/ja/spec/fingerprint/
 
 v2 以外のタグは、厳格なグラウンディングのスキーマ検証に失敗する（`src/core/ir/schema.ts:319-322`）。
 
-`run` では、現在の来歴を持つ生のグラウンディング文書が `trace.verificationCoverage` を主張している場合、その後の厳格検証または正準化の失敗は整合性の失敗になる。その主張がなければ、使えない付随ファイルはキャッシュミスになる（`src/usecases/run.ts:773-851`）。
+`run` では、現在の来歴を持つ生のグラウンディング文書が `trace.verificationCoverage` を主張している場合、その後の厳格検証または正準化の失敗は整合性の失敗になる。その主張がなければ、使えない付随ファイルはキャッシュミスになる（`src/usecases/run.ts:890-967`）。
 
 `check` では、グラウンディングの検査が、スキーマに反する付随ファイルを、来歴の比較より前に `invalid` と分類する。公開レポートの状態は、[鮮度とダイジェスト](/ambercast/ja/spec/freshness/#freshness-consequences)で定めるリポジトリ方針の対応に従う（`src/usecases/check-grounding.ts:50`）。
 
@@ -4188,7 +4191,7 @@ resolve が許可され、意図の一致する保存済みエントリが指紋
 
 却下した代替案の 1 つは、ツリー全体のハッシュである。無関係な変更でミスが過剰に生じるため、却下した。もう 1 つは、セレクタに由来する識別子である。セレクタは保持すべき意図の証拠ではなく実装の詳細であるため、却下した。
 
-v1 のパーサーは、アクセシビリティの証拠をフェイルクローズで走査できなかった。バージョン 2 ではアルゴリズムのタグを変え、v1 のフィンガープリントを v2 の証拠として解釈できないようにした。運用上の結果は、無条件に再解決へ戻すのではなく、[要素フィンガープリント](/ambercast/ja/spec/fingerprint/#digest)の、現在の来歴と被覆の主張に関する規則に従う（`CHANGELOG.md:257`、`src/usecases/run.ts:773-851`）。
+v1 のパーサーは、アクセシビリティの証拠をフェイルクローズで走査できなかった。バージョン 2 ではアルゴリズムのタグを変え、v1 のフィンガープリントを v2 の証拠として解釈できないようにした。運用上の結果は、無条件に再解決へ戻すのではなく、[要素フィンガープリント](/ambercast/ja/spec/fingerprint/#digest)の、現在の来歴と被覆の主張に関する規則に従う（`CHANGELOG.md:257`、`src/usecases/run.ts:890-967`）。
 
 ---
 
@@ -4332,7 +4335,7 @@ Source: https://kotarotsubaki.github.io/ambercast/ja/spec/secrets/
 
 送信先ポリシーは、実行時にオリジンを解析して正規化する。`secretSinkOrigins` に要求されたシークレットの項目がなければ、`baseUrl` だけを許可する。項目が空なら何も許可せず、空でない項目はこの既定を置き換える。
 
-実際の `fill-secret` ごとに、実行パイプラインは、シークレットを解決する直前に、ライブのページのオリジンを検査しなければならない（MUST）。ブラウザーアダプターは、要素を取得した後、入力する直前に同じポリシーを繰り返さなければならない（MUST）。これにより、ナビゲーションや DOM の変化でライブのオリジンの境界を迂回できない（`src/core/secrets/sink-policy.ts:59-100`、`src/usecases/run.ts:3033-3040`、`src/usecases/run.ts:1045-1059,1164-1166`、`src/adapters/browser/chromium.ts:424,439,443-444`）。
+実際の `fill-secret` ごとに、実行パイプラインは、シークレットを解決する直前に、ライブのページのオリジンを検査しなければならない（MUST）。ブラウザーアダプターは、要素を取得した後、入力する直前に同じポリシーを繰り返さなければならない（MUST）。これにより、ナビゲーションや DOM の変化でライブのオリジンの境界を迂回できない（`src/core/secrets/sink-policy.ts:59-100`、`src/usecases/run.ts:3394-3406`、`src/usecases/run.ts:1162-1179,1281`、`src/adapters/browser/chromium.ts:424,439,443-444`）。
 
 ## リテラルのシークレットの拒否 {#literal-secret-rejection}
 
@@ -4359,19 +4362,19 @@ Source: https://kotarotsubaki.github.io/ambercast/ja/spec/secrets/
 | SEC-05 | 生成 | プロバイダー由来の JSON は、永続化またはレポートのシリアライズの前に、リテラルのシークレットの拒否を通らなければならない（MUST）。 | `src/usecases/generator-secret-policy.ts:162-168,219` |
 | SEC-06 | フィンガープリントの生成 | 空でない解決済みシークレットを完全一致で含む記述子は、`secret-contaminated` を生成しなければならない（MUST）。部分文字列の照合は、比較する値が3 UTF-16 コード単位以上のときだけ使う。この記述子はフィンガープリントを生成してはならない（MUST NOT）。 | `src/core/ir/fingerprint.ts:266-268,388-390` |
 | SEC-07 | コミット済みトレース | `TraceFillSecret` は、実体化した値ではなく `secretRef` を保存しなければならない（MUST）。 | `src/core/ir/schema.ts:1293-1302` |
-| SEC-08 | グラウンディングの永続化 | 実行パイプラインは、走査した文字列値が空でない解決済みシークレットと等しいとき、または3 UTF-16 コード単位以上の解決値を含むとき、グラウンディングの書き込みを拒否しなければならない（MUST）。これは整合性違反に分類しなければならない（MUST）。 | `src/usecases/run.ts:4445-4459`; `src/usecases/run.ts:1526-1543` |
-| SEC-09 | 診断と報告可能なエラー | 実行パイプラインは、診断またはレポートのシリアライズの前に、JSON の文字列とオブジェクトキーをマスクしなければならない（MUST）。 | `src/usecases/run.ts:1829-1870,2081-2110` |
-| SEC-10 | AI に渡すアクセシビリティ証拠 | AI プロバイダーへ送るアクセシビリティ証拠は、文字列値とオブジェクトキーから解決済みの値をマスクしなければならない（MUST）。スクリーンショットのバイト列はこの境界を越えてはならない（MUST NOT）。 | `src/usecases/run.ts:2466-2485,2818-2828` |
-| SEC-11 | スクリーンショットの永続化 | アクセシビリティのキャプチャから解決済みシークレットの検出が値を見つけた場合、解決後にキャプチャを検査できない場合、検出に失敗した場合、スクリーンショットを保持してはならない（MUST NOT）。 | `src/usecases/run.ts:3318-3331,3396-3399` |
-| SEC-12 | AI トレースのシークレットマーカー | キャッシュした AI トレースの子孫のうち文字列値であるものは、専用の `TraceFillSecret.secretRef` フィールドを除き、連続した `{{secrets.` マーカーを含んではならない（MUST NOT）。違反は整合性の失敗であり、プロバイダーの実行へフォールバックしてはならない（MUST NOT）。 | `src/usecases/run.ts:1250-1264` |
-| SEC-13 | キャッシュした AI トレースの実体化シークレット | 再生の前に、パイプラインは、保存したトレースのイベントと検証リストにある各 `fill-secret` の参照のうち、含む計画の AI ステップが列挙したものを解決しなければならない（MUST）。得られた値は、現在のケースで解決済みの値に加わる。次に、固定の語彙 `type`・`check`・`element.strategy`・`key`・`secretRef` を除くすべてのトレースの値を走査しなければならない（MUST）。空でない解決済みシークレットとの完全一致、または3 UTF-16 コード単位以上のシークレットとの部分一致は整合性の失敗であり、プロバイダーの実行へフォールバックしてはならない（MUST NOT）。 | `src/usecases/run.ts:1351-1384`; `src/usecases/run.ts:1265-1274,1545-1566`; `src/usecases/run.ts:2680-2684,2719-2722` |
-| SEC-14 | AI の `fill.value` の認証情報リテラル | ブラウザーの実行の前に、保存したトレースと新しいエージェント実行の `fill.value` は、`sk-`・`ghp_`・`AKIA` の検出器を無条件に拒否しなければならない（MUST）。高エントロピーの一致が許されるのは、取得した現在のケースの値を除くと検出器に一致しなくなる場合だけである。この例外はプレフィックスの検出器には適用しない。違反は整合性の失敗である。保存したトレースの検証はフォールバックしてはならず（MUST NOT）、新しいエージェント実行はブラウザーの実行やジャーナルの永続化に到達してはならない（MUST NOT）。 | `src/usecases/run.ts:1295-1302`; `src/usecases/run.ts:1647-1680`; `src/usecases/run.ts:1710-1713,2343`; `src/usecases/run.ts:2680-2684,2719-2722` |
-| SEC-15 | プロバイダー境界での取得済みの実行値 | `verificationCoverage` を持たない旧形式の保存トレースは、未解決の `{{run.name}}` プレースホルダーを除き、固定語彙でないどの値にも、現在のケースで取得した空でない値を含んではならない（MUST NOT）。照合は部分文字列で行う。新しいエージェント実行のナビゲーション URL・`fill.value`・テキストとアサーションのパターンは、現在のケースで取得した値と等しくてはならない（MUST NOT）。保存トレースの違反は、ブラウザーの再生の前、またはプロバイダーが `priorTrace` を受け取る前に失敗させる。新しい実行の違反は、ブラウザーの実行と永続化の前に失敗させる。コンシューマーは、取得した値を実体化せず、認可された `RunRef` 補間を使わなければならない（MUST）。 | `src/usecases/run.ts:1590-1622`; `src/usecases/run.ts:1275-1281`; `src/usecases/run.ts:1704-1733`; `src/usecases/run.ts:2680-2684,2702` |
-| SEC-16 | 新しいエージェントのアクション・アサーションの実体化シークレット | 実体化の前に、新しいエージェントのすべてのアクションとアサーションは、固定語彙でない値を、現在のケースで解決済みの空でないすべてのシークレットに照らして走査しなければならない（MUST）。閉じた語彙として除外するのは `type`・`check`・`element.strategy`・`key`・`secretRef` だけである。走査した値は、完全一致、または3 UTF-16 コード単位以上の解決済みシークレットを含む場合に、失敗させなければならない（MUST）。この失敗はブラウザーの実行前の整合性の失敗である。アクションや成功したアサーションをジャーナルへ追加したり、グラウンディングを更新したり、アーティファクトの永続化に到達したりしてはならない（MUST NOT）。 | `src/usecases/run.ts:1526-1543`; `src/usecases/run.ts:1545-1588`; `src/usecases/run.ts:1695-1702`; `src/usecases/run.ts:2333-2343`; `src/usecases/run.ts:2391-2403`; `src/usecases/run.ts:2373` |
+| SEC-08 | グラウンディングの永続化 | 実行パイプラインは、走査した文字列値が空でない解決済みシークレットと等しいとき、または3 UTF-16 コード単位以上の解決値を含むとき、グラウンディングの書き込みを拒否しなければならない（MUST）。これは整合性違反に分類しなければならない（MUST）。 | `src/usecases/run.ts:4973-5000`; `src/usecases/run.ts:1643-1660` |
+| SEC-09 | 診断と報告可能なエラー | 実行パイプラインは、診断またはレポートのシリアライズの前に、JSON の文字列とオブジェクトキーをマスクしなければならない（MUST）。 | `src/usecases/run.ts:1946-1993,2205-2268` |
+| SEC-10 | AI に渡すアクセシビリティ証拠 | AI プロバイダーへ送るアクセシビリティ証拠は、文字列値とオブジェクトキーから解決済みの値をマスクしなければならない（MUST）。スクリーンショットのバイト列はこの境界を越えてはならない（MUST NOT）。 | `src/usecases/run.ts:2703-2713,3102-3112` |
+| SEC-11 | スクリーンショットの永続化 | アクセシビリティのキャプチャから解決済みシークレットの検出が値を見つけた場合、解決後にキャプチャを検査できない場合、検出に失敗した場合、スクリーンショットを保持してはならない（MUST NOT）。 | `src/usecases/run.ts:3672-3704,3757-3765` |
+| SEC-12 | AI トレースのシークレットマーカー | キャッシュした AI トレースの子孫のうち文字列値であるものは、専用の `TraceFillSecret.secretRef` フィールドを除き、連続した `{{secrets.` マーカーを含んではならない（MUST NOT）。違反は整合性の失敗であり、プロバイダーの実行へフォールバックしてはならない（MUST NOT）。 | `src/usecases/run.ts:1367-1381` |
+| SEC-13 | キャッシュした AI トレースの実体化シークレット | 再生の前に、パイプラインは、保存したトレースのイベントと検証リストにある各 `fill-secret` の参照のうち、含む計画の AI ステップが列挙したものを解決しなければならない（MUST）。得られた値は、現在のケースで解決済みの値に加わる。次に、固定の語彙 `type`・`check`・`element.strategy`・`key`・`secretRef` を除くすべてのトレースの値を走査しなければならない（MUST）。空でない解決済みシークレットとの完全一致、または3 UTF-16 コード単位以上のシークレットとの部分一致は整合性の失敗であり、プロバイダーの実行へフォールバックしてはならない（MUST NOT）。 | `src/usecases/run.ts:1468-1501`; `src/usecases/run.ts:1389-1391,1677-1705`; `src/usecases/run.ts:2923-2927,4696,2973-2975` |
+| SEC-14 | AI の `fill.value` の認証情報リテラル | ブラウザーの実行の前に、保存したトレースと新しいエージェント実行の `fill.value` は、`sk-`・`ghp_`・`AKIA` の検出器を無条件に拒否しなければならない（MUST）。高エントロピーの一致が許されるのは、取得した現在のケースの値を除くと検出器に一致しなくなる場合だけである。この例外はプレフィックスの検出器には適用しない。違反は整合性の失敗である。保存したトレースの検証はフォールバックしてはならず（MUST NOT）、新しいエージェント実行はブラウザーの実行やジャーナルの永続化に到達してはならない（MUST NOT）。 | `src/usecases/run.ts:1412-1420`; `src/usecases/run.ts:1764-1797`; `src/usecases/run.ts:1827-1830,2558`; `src/usecases/run.ts:2923-2927,4696,2973-2975` |
+| SEC-15 | プロバイダー境界での取得済みの実行値 | `verificationCoverage` を持たない旧形式の保存トレースは、未解決の `{{run.name}}` プレースホルダーを除き、固定語彙でないどの値にも、現在のケースで取得した空でない値を含んではならない（MUST NOT）。照合は部分文字列で行う。新しいエージェント実行のナビゲーション URL・`fill.value`・テキストとアサーションのパターンは、現在のケースで取得した値と等しくてはならない（MUST NOT）。保存トレースの違反は、ブラウザーの再生の前、またはプロバイダーが `priorTrace` を受け取る前に失敗させる。新しい実行の違反は、ブラウザーの実行と永続化の前に失敗させる。コンシューマーは、取得した値を実体化せず、認可された `RunRef` 補間を使わなければならない（MUST）。 | `src/usecases/run.ts:1707-1739`; `src/usecases/run.ts:1392-1398`; `src/usecases/run.ts:1821-1850`; `src/usecases/run.ts:2923-2927,4696,2959` |
+| SEC-16 | 新しいエージェントのアクション・アサーションの実体化シークレット | 実体化の前に、新しいエージェントのすべてのアクションとアサーションは、固定語彙でない値を、現在のケースで解決済みの空でないすべてのシークレットに照らして走査しなければならない（MUST）。閉じた語彙として除外するのは `type`・`check`・`element.strategy`・`key`・`secretRef` だけである。走査した値は、完全一致、または3 UTF-16 コード単位以上の解決済みシークレットを含む場合に、失敗させなければならない（MUST）。この失敗はブラウザーの実行前の整合性の失敗である。アクションや成功したアサーションをジャーナルへ追加したり、グラウンディングを更新したり、アーティファクトの永続化に到達したりしてはならない（MUST NOT）。 | `src/usecases/run.ts:1643-1660`; `src/usecases/run.ts:1677-1705`; `src/usecases/run.ts:1812-1819`; `src/usecases/run.ts:2545-2558`; `src/usecases/run.ts:2610-2622`; `src/usecases/run.ts:2589` |
 
-キャンバス・画像・CSS で描画したピクセルと、アクセシビリティの走査からスクリーンショットの取得までの間は、開示リスクとして残る。この実装は、それらを検出するとは主張しない（`src/usecases/run.ts:3358-3359`）。
+キャンバス・画像・CSS で描画したピクセルと、アクセシビリティの走査からスクリーンショットの取得までの間は、開示リスクとして残る。この実装は、それらを検出するとは主張しない（`src/usecases/run.ts:3719-3720`）。
 
-すべての `TraceFillSecret` について、記録した `secretRef` は、含む計画の AI ステップがコミットした `secrets[].ref` の集合に含まれなければならない（MUST）。列挙されていない参照は整合性の失敗であり、フォールバックを起こしてはならない（MUST NOT）（`src/usecases/run.ts:1356-1360,2668`、`src/usecases/run.ts:1158-1162`）。
+すべての `TraceFillSecret` について、記録した `secretRef` は、含む計画の AI ステップがコミットした `secrets[].ref` の集合に含まれなければならない（MUST）。列挙されていない参照は整合性の失敗であり、フォールバックを起こしてはならない（MUST NOT）（`src/usecases/run.ts:1473-1477`、`src/usecases/run.ts:1275-1278`）。
 
 ## 設計根拠 {#rationale}
 
@@ -4419,19 +4422,21 @@ JSON Schema の検証だけでは足りない。適合するバリデーター�
 | CON-12 | グラウンディングの終端の証拠 | 終端のアサーションは、`url-matches` であってはならず、実行値の具体化の後でイベントのアサーションと重複してもならない（MUST NOT）。 | `terminal-url-matches-forbidden`, `verification-assertion-repeated` | `src/usecases/instruction-coverage-policy.ts:623-636` |
 | CON-13 | グラウンディングの結合 | グラウンディングは、その `planDigest` が再計算した計画のダイジェストと等しいときだけ受け入れなければならない（MUST）。 | 検査の分類 `stale` | `src/usecases/check-grounding.ts:64` |
 | CON-14 | カバレッジを持つグラウンディングのバイト列 | カバレッジを主張するグラウンディング文書は、正準なアーティファクトのバイト列を使わなければならない（MUST）。 | 検査の分類 `invalid` | `src/usecases/check-grounding.ts:66-72` |
-| CON-15 | キャッシュした AI トレースのシークレット使用 | すべての `TraceFillSecret.secretRef` は、含む計画の AI ステップがコミットした `secrets[].ref` の集合に属さなければならない（MUST）。違反は整合性の失敗であり、フォールバックしてはならない（MUST NOT）。 | 整合性の失敗 | `src/usecases/run.ts:1356-1360` |
-| CON-16 | ナビゲーション | 計画・キャッシュしたトレース・新しいエージェント実行のナビゲーションはすべて、対象の `baseUrl` に対して解決され、HTTP(S) を使い、対象と同一オリジンのままでなければならない（MUST）。 | 整合性の失敗 | `src/usecases/run.ts:993-1021` |
-| CON-17 | キャッシュした AI トレースのシークレットマーカー | キャッシュした AI トレースの子孫のうち文字列値であるものは、専用の `TraceFillSecret.secretRef` フィールドを除き、連続した `{{secrets.` マーカーを含んではならない（MUST NOT）。違反は整合性の失敗であり、フォールバックしてはならない（MUST NOT）。 | 整合性の失敗 | `src/usecases/run.ts:1250-1264` |
-| CON-18 | キャッシュした AI トレースの `RunRef` | `RunRef` は、形式が正しく、含む AI ステップより前に宣言されたキャプチャ変数だけを指し、現在のケースで値が使えなければならない（MUST）。形式が不正、未認可、または値がない参照は整合性の失敗であり、フォールバックしてはならない（MUST NOT）。 | 整合性の失敗 | `src/usecases/run.ts:917-935`; `src/usecases/run.ts:4334-4336` |
-| CON-19 | キャッシュした AI トレースの実体化シークレット | 再生の前に、トレースのイベントと検証リストにある `fill-secret` の参照のうち、含む計画の AI ステップが列挙したものを解決する。現在のケースの解決済みの値とあわせて、固定語彙の `type`・`check`・`element.strategy`・`key`・`secretRef` を除くすべての値を走査する。空でない解決済みシークレットは、一致の場合も、3 UTF-16 コード単位以上のときの部分一致の場合も禁止される。 | 整合性の失敗; フォールバックしてはならない（MUST NOT） | `src/usecases/run.ts:1351-1384`; `src/usecases/run.ts:1265-1274,1545-1566`; `src/usecases/run.ts:2680-2684,2719-2722` |
-| CON-20 | 保存したトレースと新しい AI の `fill.value` の認証情報リテラル | 保存したトレースと新しいエージェントのアクションは、`sk-`・`ghp_`・`AKIA` で始まる入力値を無条件に拒否しなければならない（MUST）。高エントロピーの入力値は、取得した現在のケースの値を除いた残りのテキストが、どの検出器にも一致しないときだけ受け入れる。保存したトレースの失敗はフォールバックしてはならない（MUST NOT）。新しい実行の失敗は、ブラウザーの実行やジャーナルの永続化の前に起きる。 | 整合性の失敗 | `src/usecases/run.ts:1295-1302`; `src/usecases/run.ts:1647-1680`; `src/usecases/run.ts:1710-1713,2343`; `src/usecases/run.ts:2680-2684,2719-2722` |
-| CON-21 | AI の境界をまたぐ取得済みの値 | `verificationCoverage` を持たない旧形式の保存トレースは、未解決の `{{run.name}}` プレースホルダーを除き、固定語彙でないどの値にも、現在のケースで取得した空でない値を含んではならない（MUST NOT）。この検査は部分一致で行う。新しいエージェントのナビゲーション URL・入力値・アサーションのテキストとパターンは、取得した値と等しくてはならない（MUST NOT）。これらの値は、代わりに認可された `RunRef` 補間を使わなければならない（MUST）。違反は、保存したトレースがブラウザーやプロバイダーへのフォールバックに達する前、または新しい入力がブラウザーや永続化に達する前に失敗する。 | 整合性の失敗 | `src/usecases/run.ts:1590-1622`; `src/usecases/run.ts:1275-1281`; `src/usecases/run.ts:1704-1733`; `src/usecases/run.ts:2680-2684,2702` |
-| CON-22 | 新しいエージェントのアクション・アサーションの実体化シークレット | 実体化の前に、新しいエージェントのすべてのアクションとアサーションは、固定語彙でない値を、ケースで観測した空でないすべての解決済みシークレットに照らして走査しなければならない（MUST）。閉じた語彙として除外するのは、`type`・`check`・`element.strategy`・`key`・`secretRef` だけである。空でないシークレットとの完全一致は禁止される。シークレットが3 UTF-16 コード単位以上のときは、部分文字列の一致も禁止される。一致は、ブラウザーの実行、ジャーナルへの追加、グラウンディングの更新、永続化の前に起きる整合性の失敗である。 | 整合性の失敗 | `src/usecases/run.ts:1526-1543`; `src/usecases/run.ts:1545-1588`; `src/usecases/run.ts:1695-1702`; `src/usecases/run.ts:2333-2343`; `src/usecases/run.ts:2391-2403`; `src/usecases/run.ts:2373` |
+| CON-15 | キャッシュした AI トレースのシークレット使用 | すべての `TraceFillSecret.secretRef` は、含む計画の AI ステップがコミットした `secrets[].ref` の集合に属さなければならない（MUST）。違反は整合性の失敗であり、フォールバックしてはならない（MUST NOT）。 | 整合性の失敗 | `src/usecases/run.ts:1473-1477` |
+| CON-16 | ナビゲーション | 計画・キャッシュしたトレース・新しいエージェント実行のナビゲーションはすべて、対象の `baseUrl` に対して解決され、HTTP(S) を使い、対象と同一オリジンのままでなければならない（MUST）。 | 整合性の失敗 | `src/usecases/run.ts:1110-1137` |
+| CON-17 | キャッシュした AI トレースのシークレットマーカー | キャッシュした AI トレースの子孫のうち文字列値であるものは、専用の `TraceFillSecret.secretRef` フィールドを除き、連続した `{{secrets.` マーカーを含んではならない（MUST NOT）。違反は整合性の失敗であり、フォールバックしてはならない（MUST NOT）。 | 整合性の失敗 | `src/usecases/run.ts:1367-1381` |
+| CON-18 | キャッシュした AI トレースの `RunRef` | `RunRef` は、形式が正しく、含む AI ステップより前に宣言されたキャプチャ変数だけを指し、現在のケースで値が使えなければならない（MUST）。形式が不正、未認可、または値がない参照は整合性の失敗であり、フォールバックしてはならない（MUST NOT）。 | 整合性の失敗 | `src/usecases/run.ts:1034-1052`; `src/usecases/run.ts:2923-2927,4696` |
+| CON-19 | キャッシュした AI トレースの実体化シークレット | 再生の前に、トレースのイベントと検証リストにある `fill-secret` の参照のうち、含む計画の AI ステップが列挙したものを解決する。現在のケースの解決済みの値とあわせて、固定語彙の `type`・`check`・`element.strategy`・`key`・`secretRef` を除くすべての値を走査する。空でない解決済みシークレットは、一致の場合も、3 UTF-16 コード単位以上のときの部分一致の場合も禁止される。 | 整合性の失敗; フォールバックしてはならない（MUST NOT） | `src/usecases/run.ts:1468-1501`; `src/usecases/run.ts:1389-1391,1677-1705`; `src/usecases/run.ts:2923-2927,4696,2973-2975` |
+| CON-20 | 保存したトレースと新しい AI の `fill.value` の認証情報リテラル | 保存したトレースと新しいエージェントのアクションは、`sk-`・`ghp_`・`AKIA` で始まる入力値を無条件に拒否しなければならない（MUST）。高エントロピーの入力値は、取得した現在のケースの値を除いた残りのテキストが、どの検出器にも一致しないときだけ受け入れる。保存したトレースの失敗はフォールバックしてはならない（MUST NOT）。新しい実行の失敗は、ブラウザーの実行やジャーナルの永続化の前に起きる。 | 整合性の失敗 | `src/usecases/run.ts:1412-1420`; `src/usecases/run.ts:1764-1797`; `src/usecases/run.ts:1827-1830,2558`; `src/usecases/run.ts:2923-2927,4696,2973-2975` |
+| CON-21 | AI の境界をまたぐ取得済みの値 | `verificationCoverage` を持たない旧形式の保存トレースは、未解決の `{{run.name}}` プレースホルダーを除き、固定語彙でないどの値にも、現在のケースで取得した空でない値を含んではならない（MUST NOT）。この検査は部分一致で行う。新しいエージェントのナビゲーション URL・入力値・アサーションのテキストとパターンは、取得した値と等しくてはならない（MUST NOT）。これらの値は、代わりに認可された `RunRef` 補間を使わなければならない（MUST）。違反は、保存したトレースがブラウザーやプロバイダーへのフォールバックに達する前、または新しい入力がブラウザーや永続化に達する前に失敗する。 | 整合性の失敗 | `src/usecases/run.ts:1707-1739`; `src/usecases/run.ts:1392-1398`; `src/usecases/run.ts:1821-1850`; `src/usecases/run.ts:2923-2927,4696,2959` |
+| CON-22 | 新しいエージェントのアクション・アサーションの実体化シークレット | 実体化の前に、新しいエージェントのすべてのアクションとアサーションは、固定語彙でない値を、ケースで観測した空でないすべての解決済みシークレットに照らして走査しなければならない（MUST）。閉じた語彙として除外するのは、`type`・`check`・`element.strategy`・`key`・`secretRef` だけである。空でないシークレットとの完全一致は禁止される。シークレットが3 UTF-16 コード単位以上のときは、部分文字列の一致も禁止される。一致は、ブラウザーの実行、ジャーナルへの追加、グラウンディングの更新、永続化の前に起きる整合性の失敗である。 | 整合性の失敗 | `src/usecases/run.ts:1643-1660`; `src/usecases/run.ts:1677-1705`; `src/usecases/run.ts:1812-1819`; `src/usecases/run.ts:2545-2558`; `src/usecases/run.ts:2610-2622`; `src/usecases/run.ts:2589` |
 | CON-23 | 位置指定または探索で選んだプロンプトのパス | 選んだプロンプトのパスは、`testDir` の内側で、正確な `.test.md` の接尾辞と空でない名前部分を持つように解決されなければならない（MUST）。この検査は、ファイルごとの処理を始める前に、選択全体に対して1度だけ行う。`--list` はこの検査を適用してはならない（MUST NOT）。 | `PROMPT_PATH_INVALID` | `src/core/layout/resolve.ts:191`; `src/usecases/prompt-path-eligibility.ts:25` |
 | CON-24 | コミット済みおよび生成された要素意図 | 帰属付けとコミット済み形式の再検証は、次の5点をそれぞれ独立に確認しなければならない（MUST）。1つ目は、意図と引用のスパンが妥当なこと。2つ目は、空白のみの抜粋を拒否すること。3つ目は、プロバイダーの引用またはコミット済みの引用テキストが、場合に応じて一致すること。4つ目は、前後の引用符が対になっていること。5つ目は、引用が意図の中に収まること（境界が接する場合を含む）。コミット済み形式の再検証には、citation の比較がない。生成（Generation）は、期待テキストが対象の意図引用と一致する `text-equals` アサーションも拒否しなければならない（MUST）。どちらの引用も互いの役割を支持しないためである。 | `anchor-invalid`, `intent-span-invalid`, `intent-span-whitespace-only`, `intent-citation-mismatch`, `quote-span-invalid`, `quote-text-mismatch`, `quote-unpaired`, `quote-outside-intent`, `quote-whitespace-only`, `text-equals-self-quote` | `src/usecases/element-intent-policy.ts:75-105,129-188,211-231`; `src/usecases/generate.ts:246-254` |
 | CON-25 | 計画の `confirms` フィールド | `generate` と `heal` は、検証の前に、`navigate` ステップへの `confirms` の参照を取り除く。残ったすべての ID は、同じ計画の前にある click・press・fill・fill-secret・capture のステップを指し、1度しか現れず、計画の昇順に従わなければならない（MUST）。対象の同一性は検査しない。 | `confirms-unknown-step`, `confirms-not-earlier`, `confirms-not-action`, `confirms-duplicate`, `confirms-unsorted` | `src/core/ir/confirms-validation.ts:19-57,76-96` |
+| CON-26 | 実行中の AI ステップの実行値の参照 | 実行中の navigate の URL、`fill.value`、アサーションの `text`・`pattern` に誤った参照があれば、ブラウザーの操作より前に拒否しなければならず（MUST）、記録してはならない（MUST NOT）。navigate の URL では、`{{run.…}}` 参照の外側にある `{{` を誤りとする。どの欄でも、形式が不正な `{{run.…}}` 参照と、前のステップが取得していない値を指す参照を誤りとする。URL 以外の欄では、取得済みの名前と一致する `{{name}}` のような文字列を、欄の文字列全体が同じ入力につき、1つの AI ステップで1度だけ拒否する。同じ入力がもう1度届けば、リテラルの文字列として扱う。プロバイダーは、入力スキーマ違反と共有するステップごとの上限まで、拒否された入力を直せる。 URL の誤りが参照の外側の `{{` だけなら、正しい参照を置き換えた URL で CON-16 のオリジンの規則を先に検査する。 | 直せる拒否。直らなければ `AI_RESPONSE_INVALID`。CON-16 に反すれば整合性の失敗 | `src/usecases/run.ts:2500-2520`; `src/usecases/run-reference-policy.ts:92-120` |
+| CON-27 | キャッシュした AI トレースの navigate の URL | `events` の navigate の URL に、`{{run.…}}` 参照の外側の `{{` を含むトレースは、再生してはならず、プロバイダーに渡してもならない（MUST NOT）。この検査は、CON-11、CON-12、CON-15 から CON-21 を通った後にだけ適用する。 | 復旧できるミス。`--resolve` がなければ `GROUNDING_UNRESOLVED`、あれば AI で実行し直す | `src/usecases/run-reference-policy.ts:167-169`; `src/usecases/run.ts:2943-2951` |
 
-CON-23 はファイル選択の間に、ほかのすべての CON 項目より前に適用される。CON-01 から CON-06、CON-09、CON-10、CON-24 は、計画を永続化する前に適用される。CON-01、CON-07、CON-08、CON-24、CON-25 は、コミット済みの計画に適用される。CON-11 から CON-22 は、グラウンディングと再生の検証に適用される。グラウンディングと再生の検証は、ブラウザーの操作が実体化した値を受け取る前に、次を検査する。トレースのシークレットマーカー、解決済みシークレット、認証情報リテラル、取得済みの値の境界と、動的な `RunRef` の権限である（`src/usecases/instruction-coverage-policy.ts:380-381,496-499`、`src/usecases/generate.ts:1730-1819`、`src/usecases/check-grounding.ts:18`、`src/usecases/run.ts:917-935`、`src/usecases/run.ts:1250-1264`）。
+CON-23 はファイル選択の間に、ほかのすべての CON 項目より前に適用される。CON-01 から CON-06、CON-09、CON-10、CON-24 は、計画を永続化する前に適用される。CON-01、CON-07、CON-08、CON-24、CON-25 は、コミット済みの計画に適用される。CON-11 から CON-22 は、グラウンディングと再生の検証に適用される。CON-26 は、実行中の AI の入力に、入力スキーマの検証と CON-21 の取得済みの値の検査の後で適用される。CON-27 は、キャッシュしたトレースに、整合性とカバレッジの検査の後で適用される。グラウンディングと再生の検証は、ブラウザーの操作が実体化した値を受け取る前に、次を検査する。トレースのシークレットマーカー、解決済みシークレット、認証情報リテラル、取得済みの値の境界と、動的な `RunRef` の権限である（`src/usecases/instruction-coverage-policy.ts:380-381,496-499`、`src/usecases/generate.ts:1730-1819`、`src/usecases/check-grounding.ts:18`、`src/usecases/run.ts:1034-1052`、`src/usecases/run.ts:1367-1381`）。
 
 ## 検証手順 {#verification-procedure}
 
@@ -4441,7 +4446,7 @@ CON-23 はファイル選択の間に、ほかのすべての CON 項目より�
 2. [入力ダイジェスト](/ambercast/ja/spec/freshness/#inputs-digest)の規則で現在のダイジェストを計算する。
 3. 再生の前に意味の検査を適用する。
 
-グラウンディングの検証に失敗したら、キャッシュした再生を認可してはならない（MUST NOT）（`src/core/ir/schema.ts:1541,1753`、`src/usecases/run.ts:820-851`、`src/core/ir/digest.ts:170-175`）。
+グラウンディングの検証に失敗したら、キャッシュした再生を認可してはならない（MUST NOT）（`src/core/ir/schema.ts:1541,1753`、`src/usecases/run.ts:937-967`、`src/core/ir/digest.ts:170-175`）。
 
 ## 設計根拠 {#rationale}
 
@@ -4460,13 +4465,14 @@ Source: https://kotarotsubaki.github.io/ambercast/ja/spec/changelog/
 
 | 変更 | エビデンス | 移行義務 |
 | --- | --- | --- |
+| 実行中の AI ステップは、取得した値の誤った参照をブラウザーに送らない。プロバイダーは参照を直せる。直さなければ、ステップは `INTEGRITY_VIOLATION` でなく `AI_RESPONSE_INVALID` で失敗する。別オリジンの宛先は、今までどおり `INTEGRITY_VIOLATION` になる。`--resolve` なしの `run` は、navigate の URL に `{{run.…}}` 参照の外側の `{{` を含む保存済みのトレースを再生しない。整合性の検査を通ったトレースなら、`GROUNDING_UNRESOLVED` で止まる。`replayReadiness` は、このトレースを `trace-uncovered` と報告する。計画、グラウンディング、report、設定の形式は変わらない。 | `repo:src/usecases/run.ts`, `repo:src/adapters/ai/agentic/mcp-server.ts` | `GROUNDING_UNRESOLVED` で止まったら、`ambercast run --resolve --update-cache` を実行する。`INTEGRITY_VIOLATION` はこの方法では直らない。次の行にある参照書式の変更より後に生成した計画は、再生成しなくてよい。 |
 | ジェネレーターの指示に取得した値の参照書式 `{{run.<variable>}}` を追加する。`generate` と `heal` の Stage 2 は、navigate の URL に `{{run.…}}` 参照の外側に `{{` がある候補を拒否する。`{{run.` で始まる参照も、書式が正しくないか、それ以前のステップで取得していない値を指す場合は拒否する。他のテキスト欄では、`{{name}}` や `{{ run.name }}` などの二重波括弧で囲まれた文字列は、capture ステップがその名前を使う場合に限って拒否し、それ以外はそのまま扱う。`generate` は `AI_RESPONSE_INVALID` を報告し、再試行に修正箇所を伝える。ジェネレーターのフィンガープリントが変わり、既存の計画は stale になる。計画、グラウンディング、report、設定の形式は変わらない。 | `repo:src/core/ai/prompt-envelope.ts`, `repo:src/usecases/run-reference-policy.ts` | [プロデューサー変更後の再グラウンディング](/ambercast/ja/how-to/upgrade/#reground-after-producer-change) に従って計画を再生成し、グラウンディングを再構築する。 |
 | report 3.13 → 3.14: `STORAGE_STATE_INVALID`, `storage-state-unverified`, `targets.<name>.storageState` | `repo:src/report/schema.ts`, `repo:src/core/config/schema.ts` | パスや内容の変更による計画・グラウンディングの再生成は不要である。 |
 | 締切つきのポーリングを、保存済みの要素エントリの照合にも適用する。ミスの後は、最大 100ms 待って、エントリが一致するかステップの締切を過ぎるまで照合し直す。照合そのものの時間は別にかかる。締切の時点の最終観測で一致すれば再生が続き、一致しなければ止まるか、取り直す。グラウンディング、計画、レポート、設定の形式は変わらない。 | `repo:src/usecases/run.ts` | 移行は不要。保存済みエントリのミスですぐ止まることに頼るテストは、最大 `resolveTimeoutMs` の待ちを見込む。 |
 | report 3.12 → 3.13 は step の `binding.ignoredNames`、`neighbor-name-ignored` 警告と、recoverable-miss の `verification`、`difference`、`changedNames` を追加する。 | `repo:src/report/schema.ts`, `repo:src/usecases/run.ts` | 保存済みの3.12以前のレポートは、新項目を補わずに読める。新しい出力と公開スキーマは3.13だけを受け入れる。 |
 | グラウンディング v4 → v5 は、要素エントリに省略可能な `components` と `ignoredNames` を追加する。実行をまたぐ照合は保存済みの隣接する名前の除外を使える。同じ実行内の操作は完全な指紋で保護する。 | `src/core/ir/schema.ts`、`src/core/ir/fingerprint.ts` | v4は読み取れるため、再生成は不要である。文書の新しい書き込みはv5になり、変更のない実行はファイルを変更しない。v5スキーマはv5だけを受け入れ、v4スキーマは凍結版として残る。旧版の ambercast はv5を読み取れない。旧版へ戻す場合は `ambercast run --resolve --update-cache` でグラウンディングを再生成する。 |
 | report 3.11 → 3.12 は任意の `replayReadiness` を追加する。 | `repo:src/report/schema.ts:59` | この項目がない旧版のレポートも読める。計画 5 とグラウンディング 4 は変わらず、再生成は不要である。 |
-| ケースの全ステップが合格すると、click・press・fill・fill-secret・capture のグラウンディングエントリも、書き戻しの許可に従って保存する。グラウンディングの形式は変わらない。 | `repo:src/usecases/run.ts:3744-3778`, `repo:src/usecases/run.ts:4731-4737` | 移行は不要。 |
+| ケースの全ステップが合格すると、click・press・fill・fill-secret・capture のグラウンディングエントリも、書き戻しの許可に従って保存する。グラウンディングの形式は変わらない。 | `repo:src/usecases/run.ts:3868-3902`, `repo:src/usecases/run.ts:4878-4884` | 移行は不要。 |
 | プロバイダーの応答に任意の `assumptions` を追加し、`ambiguities` はターゲット未確定だけを意味する。プロデューサーのフィンガープリントが変わり、既存の計画は stale になる。 | `repo:src/core/ir/schema.ts`, `repo:src/core/ai/plan-producer-bundle.ts` | [プロデューサー変更後の再グラウンディング](/ambercast/ja/how-to/upgrade/#reground-after-producer-change) に従って計画を再生成し、グラウンディングを再構築する。 |
 | report 3.10 → 3.11 は `generator-assumption` の警告を追加する。Stage 3 で採用した仮定は `healed` 行だけの任意の `warnings` に載る。仮定では generate や heal を止めない。単一ターゲットの応答の曖昧さは再試行可能な `AI_RESPONSE_INVALID` と終了コード 3 になる。複数ターゲットの未確定は `PROMPT_AMBIGUOUS` と終了コード 2 のままである。 | `repo:src/report/schema.ts`, `repo:src/usecases/generate.ts`, `repo:src/usecases/heal.ts` | 閉じた union を検証する利用者は 3.11 のスキーマを使わなければならない（MUST）。[アップグレード手順](/ambercast/ja/how-to/upgrade/#reground-after-producer-change) を参照する。 |
 | CLI の `--strict` と MCP の generate 入力 `strict` を削除する。 | `repo:src/core/cli/manifest.ts`, `repo:src/adapters/mcp/tool-schemas.ts` | 呼び出しから両者を取り除く。`generate --strict` は未知のオプションとして終了コード 2 になり、MCP は `strict` を拒否する。[アップグレード手順](/ambercast/ja/how-to/upgrade/#reground-after-producer-change) を参照する。 |
@@ -4482,7 +4488,7 @@ Source: https://kotarotsubaki.github.io/ambercast/ja/spec/changelog/
 | グラウンディング v1 → v2 は、トレースのロケータのフィールド名を `element` に変える。 | `repo:src/core/ir/schema.ts` | 計画 v4 とともにグラウンディングを再生成する。 |
 | report 3.6 → 3.7 は、ステップのターゲット名とターゲットごとのセッションを追加する。 | `repo:src/report/schema.ts` | 利用側は report `3.7` のフィールドを受け入れなければならない（MUST）。 |
 | 計画 v1 → v2 で instruction coverage を追加 | `repo:src/core/ir/schema.ts:46-62`,, `repo:src/core/ir/schema.ts:906` | Producer および consumer は v1 を拒否し、再生成するか stale として報告しなければならず（MUST）、インプレースで移行してはならない（MUST NOT）（`repo:src/core/ir/schema.ts:1654`）。 |
-| fingerprint v1 → v2 | `repo:CHANGELOG.md:297` | v2 が唯一受け入れられるタグである。coverage claim を伴う current-provenance ドキュメントは、その後の strict/canonical 検証が失敗した場合、整合性の失敗（integrity failure）としなければならない（MUST）；その claim を持たないコンパニオンは `run` においてキャッシュミスとなる場合があるが、一方で `check` のグラウンディング検査はスキーマ無効なコンテンツを `invalid` として分類する（[鮮度とダイジェスト](/ambercast/ja/spec/freshness/#freshness-consequences) に基づく公開ステータス）（`repo:src/usecases/run.ts:898-905`、`repo:src/usecases/check-grounding.ts:62-63`）。 |
+| fingerprint v1 → v2 | `repo:CHANGELOG.md:297` | v2 が唯一受け入れられるタグである。coverage claim を伴う current-provenance ドキュメントは、その後の strict/canonical 検証が失敗した場合、整合性の失敗（integrity failure）としなければならない（MUST）；その claim を持たないコンパニオンは `run` においてキャッシュミスとなる場合があるが、一方で `check` のグラウンディング検査はスキーマ無効なコンテンツを `invalid` として分類する（[鮮度とダイジェスト](/ambercast/ja/spec/freshness/#freshness-consequences) に基づく公開ステータス）（`repo:src/usecases/run.ts:905-919`、`repo:src/usecases/check-grounding.ts:62-63`）。 |
 | producer bundle fingerprint が `inputsDigest` に入る | `repo:CHANGELOG.md:259` | この変更前に生成された計画は stale であるため、再生成しなければならない（MUST）（`repo:CHANGELOG.md:259`）。 |
 | report 2.0 → 3.0 | `repo:CHANGELOG.md:277`,, `repo:CHANGELOG.md:274` | Report consumer は、計画バージョンから互換性を推論するのではなく、現在の `3.0` コントラクトを受け入れなければならない（MUST）（`repo:src/report/schema.ts:59`）。 |
 | report 3.0 → 3.1 | `repo:src/report/schema.ts:446-489` | Report consumer は、計画バージョンから互換性を推論するのではなく、任意の構造化エラー診断を含む現在の `3.1` コントラクトを受け入れなければならない（MUST）（`repo:src/report/schema.ts:446-489`）。 |

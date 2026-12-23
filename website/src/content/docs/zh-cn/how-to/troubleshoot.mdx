@@ -39,6 +39,7 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 | heal 报告 `secret-set-changed` | Stage 3 候选改变了完整的机密名称集合，heal 无法悄然重新归因或同意。 | 运行 `ambercast generate --force <file>` 并重新完成同意。CLI 会把 `<file>` 换成实际的文件路径后输出这条提示：`秘匿値の構成が変わった。ambercast generate --force <file> で再生成し同意を取り直す` |
 | 明文机密或旧版机密语法 | 受保护的 IR 拒绝了机密处理边界。 | 按[管理机密](/ambercast/zh-cn/how-to/manage-secrets/)处理。不要在提示词中放入明文机密或旧版授权行。 |
 | 浏览器、提供商、存储故障或崩溃 | 执行环境发生故障。 | 保留输出，修复环境，然后重新运行最小的命令。 |
+| `AI_RESPONSE_INVALID`，且消息为 `The <tool> input contains an invalid run reference.`。问题的 `path` 为 `action.url`、`action.value`、`check.text` 或 `check.pattern` | 在 AI 步骤执行期间，提供商写错了捕获值的引用，并且没有修正就结束了。 | 带 `--resolve` 重新运行。如果仍然失败，在提示词中写明该步骤使用哪个捕获值以及用在哪里。 |
 | 工作中断 | 批处理未完成。 | 排除中断原因后重新运行。 |
 | 断言失败 | 回放的用例存在失败的证据。 | 阅读报告，修复应用或提示词，然后重新运行。 |
 | 选区为空 | 没有提示词与所请求的选区匹配。 | 修正选区。只有确实要选空时才使用 `--allow-empty`。 |

@@ -50,7 +50,9 @@ description: "この章は、コミットするすべてのステップの種類
 - HTTP(S) を使う。
 - そのターゲットのオリジンにとどまる。
 
-解決できない宛先、HTTP(S) 以外の宛先、別オリジンの宛先は、整合性の失敗である（`src/usecases/run.ts:993`）。
+解決できない宛先、HTTP(S) 以外の宛先、別オリジンの宛先は、整合性の失敗である（`src/usecases/run.ts:1110-1137,2500-2520,2943-2951`）。
+
+AI ステップは、`{{run.…}}` 参照の外側に `{{` を含む URL を開いてはならない（MUST NOT）。実行中の入力なら直せる拒否になる。キャッシュしたトレースなら、整合性とカバレッジの検査を通った後で、復旧できるミスになる。別オリジンの宛先は、どちらの場合も整合性の失敗のままである。
 
 ## `action` / `press` {#action-press}
 
@@ -185,7 +187,7 @@ description: "この章は、コミットするすべてのステップの種類
 
 保存済みのロケーターの出現を 1 回待つこと、保存済みの要素エントリの照合の繰り返し、初回バインディングは、1 つのステップの締切を共有する。締切はステップの開始から数え、これらの間で数え直さない。
 
-`element-visible`、`text-equals`、`element-count` は、グラウンディングを参照せず、更新せず、AI も呼び出さない。`--resolve` の有無にかかわらず、締切まで `accessibilitySnapshot()` と `matchQuotedCandidates` でポーリングする（`src/usecases/run.ts:3071-3184`）。
+`element-visible`、`text-equals`、`element-count` は、グラウンディングを参照せず、更新せず、AI も呼び出さない。`--resolve` の有無にかかわらず、締切まで `accessibilitySnapshot()` と `matchQuotedCandidates` でポーリングする（`src/usecases/run.ts:3432-3534,3552-3558`）。
 
 ## `capture` {#capture}
 

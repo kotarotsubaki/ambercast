@@ -70,7 +70,7 @@ ambercast 不会把假设存入执行计划。对仍然新鲜的执行计划再�
 | `not-ready` | `reason`：`grounding-missing`、`grounding-invalid`、`grounding-stale` 或 `grounding-unreadable` |
 | `not-ready` | `reason: 'steps-unresolved'`，以及按执行计划顺序排列的非空 `steps` 数组 |
 
-`steps` 中的每项为 `{ id, reason }`。缺少条目时，理由为 `no-entry`；类型或意图不匹配时为 `entry-mismatch`；AI 步骤的记录缺少回放所需验证时为 `trace-uncovered`。
+`steps` 中的每项为 `{ id, reason }`。缺少条目时，理由为 `no-entry`；类型或意图不匹配时为 `entry-mismatch`；AI 步骤的记录不能用于回放时为 `trace-uncovered`。这类记录缺少所需验证，或其 navigate URL 含有不会被替换的双花括号。此判定只看已保存的内容，不保证 `--resolve` 能重新记录该步骤。
 
 判定依据是回写处理结束后重新读取的文件。只有在 `not-ready` 且存在待保存的更改，但回写权限不允许保存时，结果才带 `unsavedReason: 'write-back-not-allowed'`。写入失败时不加此字段，而是通过用例错误说明。
 

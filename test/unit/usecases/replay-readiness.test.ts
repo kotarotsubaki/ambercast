@@ -7,6 +7,7 @@ import type { ReadStorageAdapter } from '#ports/storage.js';
 import { assessReplayReadiness, readReplayReadiness, replayEntrySteps, type GroundingSource } from '#usecases/replay-readiness.js';
 import { planCompletionPromotions, run } from '#usecases/run.js';
 import { buildRunReport } from '#usecases/run-report.js';
+import { ReplayReadiness } from '#report/schema.js';
 import { createFakeAiExecutor } from '../../doubles/fake-ai-executor.js';
 import { assertDiagnosable } from '../../support/report-assertions.js';
 import { FINGERPRINT, SUBMIT, aiStep, createScenario, DEFAULT_OPTIONS, seedFreshArtifacts, writePrompt } from '../../support/run-scenario.js';
@@ -34,6 +35,59 @@ function text(p: PlanDocument, entries: GroundingDocument['entries'] = {}, overr
 }
 const unresolved = (...steps: { id: string; reason: string }[]) => ({ status: 'not-ready', reason: 'steps-unresolved', steps });
 const artifactFailure = (reason: string) => ({ status: 'not-ready', reason });
+
+describe('TEST-11 covered trace readiness', () => {
+  function withUrl(url: string) {
+    return AiGroundingEntry.parse({
+      ...coveredAi,
+      trace: { ...coveredAi.trace, events: [{ type: 'navigate', url }] },
+    });
+  }
+
+  it.each(['/{{captured}}', '/{{captured}}/{{run.none}}'])('marks a covered navigation to %s as uncovered', url => {
+    const p = plan([ai]);
+    expect(assessReplayReadiness(p, text(p, { ai: withUrl(url) })))
+      .toEqual(unresolved({ id: 'ai', reason: 'trace-uncovered' }));
+  });
+
+  it('accepts covered fill and assertion text with literal braces', () => {
+    const p = plan([capture, ai]);
+    const entry = AiGroundingEntry.parse({
+      ...coveredAi,
+      trace: {
+        ...coveredAi.trace,
+        events: [{ type: 'fill', element: SUBMIT, value: '{{captured}}' }],
+        verification: [{ type: 'assert', check: 'text-visible', text: '{{captured}}' }],
+      },
+    });
+    expect(assessReplayReadiness(p, text(p, { capture: element(capture), ai: entry }))).toEqual({ status: 'ready' });
+  });
+
+  it('keeps unresolved steps in plan order with the existing reasons', () => {
+    const first = Step.parse({ ...ai, id: 'z-first' });
+    const last = Step.parse({ ...ai, id: 'a-last' });
+    const p = plan([first, capture, click, last]);
+    const badTrace = withUrl('/{{address}}');
+    expect(assessReplayReadiness(p, text(p, { 'a-last': badTrace, click: coveredAi, 'z-first': badTrace })))
+      .toEqual(unresolved(
+        { id: first.id, reason: 'trace-uncovered' },
+        { id: capture.id, reason: 'no-entry' },
+        { id: click.id, reason: 'entry-mismatch' },
+        { id: last.id, reason: 'trace-uncovered' },
+      ));
+  });
+
+  it('keeps the public readiness reason vocabulary', () => {
+    const reasons = ReplayReadiness.options.flatMap(({ shape }) => {
+      if ('steps' in shape) {
+        expect(shape.steps.element.shape.reason.options).toEqual(['no-entry', 'entry-mismatch', 'trace-uncovered']);
+        return [shape.reason.value];
+      }
+      return 'reason' in shape ? [...shape.reason.options] : [];
+    });
+    expect(reasons).toEqual(['grounding-missing', 'grounding-invalid', 'grounding-stale', 'grounding-unreadable', 'steps-unresolved']);
+  });
+});
 
 describe('TEST-READY-1 artifact assessment', () => {
   const p = plan();

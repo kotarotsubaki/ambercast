@@ -44,13 +44,15 @@ description: "本章定义每一种已提交的步骤类型及其字段和示例
 {"id":"open-home","kind":"action","action":"navigate","target":"app","url":"https://example.test"}
 ```
 
-执行时，每一次执行计划导航、缓存的轨迹导航和全新的智能体导航，都必须 (MUST) 满足以下条件 (`src/usecases/run.ts:993`)：
+执行时，每一次执行计划导航、缓存的轨迹导航和全新的智能体导航，都必须 (MUST) 满足以下条件 (`src/usecases/run.ts:1110-1137,2500-2520,2943-2951`)：
 
 - 以运行中目标的 `baseUrl` 为基准解析。
 - 使用 HTTP(S)。
 - 保持在该目标的来源之内。
 
 无法解析、非 HTTP(S) 或跨来源的目的地属于完整性失败。
+
+AI 步骤不得 (MUST NOT) 打开在 `{{run.…}}` 引用之外包含 `{{` 的 URL。实时输入会被拒绝并可修正。缓存的轨迹在通过完整性与覆盖检查之后，成为可恢复的未命中。跨来源的目的地在两种情况下仍属于完整性失败。
 
 ## `action` / `press` {#action-press}
 
@@ -180,7 +182,7 @@ description: "本章定义每一种已提交的步骤类型及其字段和示例
 
 单次等待已保存的定位器出现、重复比对已保存的元素条目，以及首次绑定，共用同一个步骤截止时间。截止时间从步骤开始时计时，在它们之间不会重新计时。
 
-`element-visible`、`text-equals` 和 `element-count` 从不查询或更新定位缓存，也不调用 AI：无论是否带 `--resolve`，它们都会轮询 `accessibilitySnapshot()` 和 `matchQuotedCandidates`，直到截止时间 (`src/usecases/run.ts:3071-3184`)。
+`element-visible`、`text-equals` 和 `element-count` 从不查询或更新定位缓存，也不调用 AI：无论是否带 `--resolve`，它们都会轮询 `accessibilitySnapshot()` 和 `matchQuotedCandidates`，直到截止时间 (`src/usecases/run.ts:3432-3534,3552-3558`)。
 
 ## `capture` {#capture}
 

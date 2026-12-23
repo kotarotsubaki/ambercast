@@ -16,6 +16,11 @@ import {
   AgenticTargetRejection,
   type AgenticToolName,
 } from '#core/errors/agentic-target-rejection.js';
+import {
+  AgenticReferenceInvalidError,
+  AgenticReferenceRejection,
+} from '#core/errors/agentic-reference-rejection.js';
+import type { RunReferenceIssueReason } from '#core/ir/run-ref.js';
 import type { InstructionCoverageAiActionController } from '#ports/ai.js';
 
 const PerformInput = z.strictObject({ action: TraceAction });
@@ -25,15 +30,16 @@ const EvaluateAssertInput = z.strictObject({
 });
 const SnapshotInput = z.strictObject({});
 
+// Providers learn each tool's input rules from its description.
 const tools = [
   {
     name: 'ambercast_perform',
-    description: 'Perform one browser action on the current page. The action object is discriminated by its type field: click {target}, press {target, key: Enter|Tab|Escape|ArrowDown|ArrowUp}, fill {target, value}, fill-secret {target, secretRef}, navigate {url}. Every target is {strategy: "accessibility", role, name} using the exact role and accessible name shown by ambercast_snapshot. Never place a secret value in fill; use fill-secret with the secretRef declared for this step, written as {{secrets.NAME}}.',
+    description: 'Perform one browser action on the current page. The action object is discriminated by its type field: click {target}, press {target, key: Enter|Tab|Escape|ArrowDown|ArrowUp}, fill {target, value}, fill-secret {target, secretRef}, navigate {url}. Every target is {strategy: "accessibility", role, name} using the exact role and accessible name shown by ambercast_snapshot. Never place a secret value in fill; use fill-secret with the secretRef declared for this step, written as {{secrets.NAME}}. To use a captured value in url or value, write {{run.NAME}} with a NAME from allowedRunRefs; {{NAME}} is never replaced. In navigate, write literal double braces as %7B%7B and %7D%7D.',
     inputSchema: z.toJSONSchema(PerformInput),
   },
   {
     name: 'ambercast_evaluate_assert',
-    description: 'Evaluate one assertion against the current page and return whether it passed. The check object always has type: "assert" and is discriminated by its check field: text-visible {text}, element-visible {target}, text-equals {target, text}, url-matches {pattern}, element-count {target, count}. Every target is {strategy: "accessibility", role, name} from ambercast_snapshot. Pass criterionId (the id of a trusted success criterion for this step) only on the terminal assertion that proves that criterion; omit it for intermediate checks.',
+    description: 'Evaluate one assertion against the current page and return whether it passed. The check object always has type: "assert" and is discriminated by its check field: text-visible {text}, element-visible {target}, text-equals {target, text}, url-matches {pattern}, element-count {target, count}. Every target is {strategy: "accessibility", role, name} from ambercast_snapshot. Pass criterionId (the id of a trusted success criterion for this step) only on the terminal assertion that proves that criterion; omit it for intermediate checks. To use a captured value in text or pattern, write {{run.NAME}} with a NAME from allowedRunRefs; {{NAME}} is never replaced.',
     inputSchema: z.toJSONSchema(EvaluateAssertInput),
   },
   {
@@ -45,6 +51,13 @@ const tools = [
 
 const AGENTIC_SCHEMA_REJECTION_LIMIT = 3;
 const TARGET_REJECTION_HINT = 'Call ambercast_snapshot to observe the current page, then retry with a target taken from that snapshot.';
+const REFERENCE_REJECTION_SUFFIX = ' The step fails unless a later call of the same kind runs.';
+const REFERENCE_REJECTION_HINTS: Readonly<Record<RunReferenceIssueReason, string>> = {
+  'url-unreplaced': 'This address contains double braces that are not replaced, so nothing was opened. To open a captured value, send navigate again with {{run.NAME}} and a NAME from allowedRunRefs. Use %7B%7B and %7D%7D only if the instruction asks for a literal address that contains double braces.',
+  'malformed': 'Nothing was done. Send the same kind of call again and write {{run.NAME}} with exactly one NAME from allowedRunRefs and no spaces.',
+  'not-captured': 'Nothing was done. No earlier step captured this name. Send the same kind of call again with a NAME from allowedRunRefs that holds the value the instruction asks for. If none does, report failure. Do not substitute an unrelated value.',
+  'ambiguous': 'Nothing was done. This text matches a captured name but is not replaced. To use the captured value, write {{run.NAME}}. Only if the page or the instruction requires this literal text, send the same call again unchanged.',
+};
 
 const toolDescriptionByName: Record<AgenticToolName, string> = Object.fromEntries(
   tools.map((tool) => [tool.name, tool.description] as const),
@@ -74,8 +87,9 @@ type AiResponseInvalidIssue = {
 interface LatchState {
   error?: unknown;
   status?: number;
+  /** All three tools share one per-step budget for schema and reference mistakes. Success never refills it. */
   schemaRejections: number;
-  /** Counts recoverable target rejections independently from schema corrections. */
+  /** Counts recoverable target rejections against a separate budget. */
   targetRejections: number;
 }
 
@@ -228,10 +242,11 @@ export async function startAgenticMcpServer(
     return { content: [{ type: 'text' as const, text: JSON.stringify(body) }], isError: true };
   };
 
+
   /**
    * Re-checks the latch first because a request can remain in flight while a
-   * different request exhausts the schema budget. The target-rejection budget
-   * remains independent so either budget can establish the terminal failure.
+   * different request exhausts the shared input budget. Either budget can
+   * establish the terminal failure.
    */
   const rejectTarget = (
     toolName: Exclude<AgenticToolName, 'ambercast_snapshot'>,
@@ -264,6 +279,49 @@ export async function startAgenticMcpServer(
     };
   };
 
+  /**
+   * Turns a reference rejection into a correction, counted together with schema
+   * rejections in the order this server handles them.
+   *
+   * The latch check comes first because another request can exhaust the budget
+   * while this one is in flight. The rejection that crosses the limit latches
+   * its own error. Nothing here awaits, so concurrent rejections cannot share a
+   * slot. Admitted calls still finish. The body carries no submitted text,
+   * captured value, or list of captured names, and its fixed hint keeps the
+   * provider from replacing the requested value with an unrelated one.
+   */
+  const rejectReference = (
+    toolName: Exclude<AgenticToolName, 'ambercast_snapshot'>,
+    error: AgenticReferenceRejection,
+  ): ReturnType<typeof toolError> => {
+    if (latch.error !== undefined) return toolError();
+    if (error.tool !== toolName) {
+      settleLatch(error);
+      return toolError();
+    }
+
+    latch.schemaRejections += 1;
+    if (latch.schemaRejections > AGENTIC_SCHEMA_REJECTION_LIMIT) {
+      settleLatch(new AgenticReferenceInvalidError(toolName, error.path));
+      return toolError();
+    }
+
+    return {
+      content: [{
+        type: 'text' as const,
+        text: JSON.stringify({
+          error: 'run-reference-invalid',
+          tool: toolName,
+          reason: error.reason,
+          path: error.path,
+          rejectionsRemaining: AGENTIC_SCHEMA_REJECTION_LIMIT - latch.schemaRejections,
+          hint: REFERENCE_REJECTION_HINTS[error.reason] + REFERENCE_REJECTION_SUFFIX,
+        }),
+      }],
+      isError: true,
+    };
+  };
+
   const createMcpServer = () => {
     const mcpServer = new Server(
       { name: 'ambercast-agentic', version: '0.0.0' },
@@ -289,6 +347,7 @@ export async function startAgenticMcpServer(
           return { content: [{ type: 'text' as const, text: 'null' }] };
         } catch (error) {
           if (error instanceof AgenticTargetRejection) return rejectTarget(name, error);
+          if (error instanceof AgenticReferenceRejection) return rejectReference(name, error);
           settleLatch(error);
           return toolError();
         }
@@ -304,6 +363,7 @@ export async function startAgenticMcpServer(
           return { content: [{ type: 'text' as const, text: JSON.stringify(outcome) }] };
         } catch (error) {
           if (error instanceof AgenticTargetRejection) return rejectTarget(name, error);
+          if (error instanceof AgenticReferenceRejection) return rejectReference(name, error);
           settleLatch(error);
           return toolError();
         }

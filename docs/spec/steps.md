@@ -45,7 +45,7 @@ Target identity is not checked. [repo:src/core/ir/confirms-validation.ts:45] [re
 {"id":"open-home","kind":"action","action":"navigate","target":"app","url":"https://example.test"}
 ```
 
-At execution, every Plan navigation, cached trace navigation, and fresh agentic navigation MUST resolve against the live target `baseUrl`, use HTTP(S), and remain on that target's origin. An unresolvable, non-HTTP(S), or cross-origin destination is an integrity failure. [repo:src/usecases/run.ts:1097]
+At execution, every Plan navigation, cached trace navigation, and fresh agentic navigation MUST resolve against the live target `baseUrl`, use HTTP(S), and remain on that target's origin. An unresolvable, non-HTTP(S), or cross-origin destination is an integrity failure. An AI step MUST NOT open a URL that has `{{` outside a `{{run.…}}` reference. Live input is rejected for correction. A cached trace that passes the integrity and coverage checks becomes a recoverable miss. A cross-origin destination stays an integrity failure in both cases. [repo:src/usecases/run.ts:1110-1137,2500-2520,2943-2951]
 
 ## `action` / `press` {#action-press}
 
@@ -180,7 +180,7 @@ Polling applies to the first stage of first binding, to the check of a stored el
 
 The single wait for the stored locator to be present, the repeated check of a stored element entry, and first binding share one step deadline. The deadline counts from the step start, and ambercast never restarts it between them.
 
-`element-visible`, `text-equals`, and `element-count` never consult or update grounding or call AI: with or without `--resolve`, they poll `accessibilitySnapshot()` and `matchQuotedCandidates` until their deadline. [repo:src/usecases/run.ts:3308-3421]
+`element-visible`, `text-equals`, and `element-count` never consult or update grounding or call AI: with or without `--resolve`, they poll `accessibilitySnapshot()` and `matchQuotedCandidates` until their deadline. [repo:src/usecases/run.ts:3432-3534,3552-3558]
 
 ## `capture` {#capture}
 

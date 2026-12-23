@@ -1,4 +1,4 @@
-import { load } from 'js-yaml';
+import { loadAll } from 'js-yaml';
 
 /**
  * Validates YAML syntax, then extracts the site's small frontmatter field subset needed by
@@ -13,14 +13,19 @@ import { load } from 'js-yaml';
  * @returns {{ title: string, description: string | undefined, status: 'available' | 'planned', body: string }}
  * Parsed metadata and the source after its frontmatter block, without modifying that body.
  * @throws {Error} If the leading frontmatter block or its `title` is missing, or if a supplied
- * `status` is not `available` or `planned`, or the frontmatter YAML is syntactically invalid.
+ * `status` is not `available` or `planned`, or the frontmatter YAML is syntactically invalid
+ * or contains more than one YAML document.
  */
 export function parseFrontmatter(markdown) {
   const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(markdown);
   if (!match) throw new Error('Missing leading frontmatter block');
 
-  try { load(match[1]); }
+  // Use loadAll because js-yaml 5 load rejects streams with no document (empty, blank, or
+  // comment-only blocks), which must still report a missing title. Keep load's single-document constraint.
+  let documents;
+  try { documents = loadAll(match[1]); }
   catch { throw new Error('Malformed frontmatter YAML'); }
+  if (documents.length > 1) throw new Error('Malformed frontmatter YAML');
 
   const valueFor = (key) => {
     const value = new RegExp(`^${key}:\\s*(.+)$`, 'm').exec(match[1])?.[1]?.trim();

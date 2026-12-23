@@ -40,7 +40,25 @@ describe('parseFrontmatter', () => {
   });
 
   it('rejects frontmatter containing syntactically invalid YAML', () => {
-    expect(() => parseFrontmatter('---\ntitle: Foo\ntags: [a, b\nstatus: available\n---\nBody')).toThrow(/frontmatter/i);
+    expect(() => parseFrontmatter('---\ntitle: Foo\ntags: [a, b\nstatus: available\n---\nBody')).toThrow(/^Malformed frontmatter YAML$/);
+  });
+
+  it('rejects frontmatter containing a duplicate mapping key', () => {
+    expect(() => parseFrontmatter('---\ntitle: One\ntitle: Two\n---\nBody')).toThrow(/^Malformed frontmatter YAML$/);
+  });
+
+  it.each([
+    ['empty', '---\n\n---\nBody'],
+    ['whitespace-only', '---\n  \t \n---\nBody'],
+    ['comment-only', '---\n# note\n---\nBody'],
+  ])('requires a title in %s frontmatter', (_name, markdown) => {
+    expect(() => parseFrontmatter(markdown)).toThrow(/^Frontmatter title is required$/);
+  });
+
+  it('rejects frontmatter containing a second YAML document', () => {
+    const markdown = '---\ntitle: One\n--- # second document\ntitle: Two\n---\nBody';
+
+    expect(() => parseFrontmatter(markdown)).toThrow(/^Malformed frontmatter YAML$/);
   });
 
   it('rejects frontmatter containing an unclosed quoted scalar', () => {

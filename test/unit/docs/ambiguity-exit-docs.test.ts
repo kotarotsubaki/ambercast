@@ -17,6 +17,13 @@ function tableRow(markdown: string, firstCell: string): string {
   return row;
 }
 
+function errorCell(table: string, tool: string): string | undefined {
+  const header = table.split('\n').find((line) => line.startsWith('|'));
+  const column = header?.split('|').findIndex((cell) => cell.trim() === '`isError: true`') ?? -1;
+  expect(column).toBeGreaterThan(0);
+  return tableRow(table, tool).split('|')[column];
+}
+
 describe('documented ambiguity exit codes', () => {
   const skill = readFileSync(new URL('../../../skills/ambercast/SKILL.md', import.meta.url), 'utf8');
   const exitTable = section(skill, /^## Reading results$/);
@@ -42,12 +49,12 @@ describe('documented ambiguity exit codes', () => {
   it.each(locales)('documents PROMPT_AMBIGUOUS in the %s generate tool row', (locale) => {
     const document = readFileSync(new URL(`../../../website/src/content/docs/${locale}reference/mcp-tools.md`, import.meta.url), 'utf8');
     const toolTable = section(document, /^## .+ \{#tool-table\}$/);
-    expect(tableRow(toolTable, '`ambercast_generate`')).toContain('PROMPT_AMBIGUOUS');
+    expect(errorCell(toolTable, '`ambercast_generate`')).toContain('PROMPT_AMBIGUOUS');
   });
 
   it.each(locales)('documents heal ambiguity in the %s MCP tool table', (locale) => {
     const document = readFileSync(new URL(`../../../website/src/content/docs/${locale}reference/mcp-tools.md`, import.meta.url), 'utf8');
     const toolTable = section(document, /^## .+ \{#tool-table\}$/);
-    expect(tableRow(toolTable, '`ambercast_heal`')).toContain('PROMPT_AMBIGUOUS');
+    expect(errorCell(toolTable, '`ambercast_heal`')).toContain('PROMPT_AMBIGUOUS');
   });
 });

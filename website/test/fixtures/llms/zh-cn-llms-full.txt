@@ -2446,6 +2446,78 @@ Source: https://kotarotsubaki.github.io/ambercast/zh-cn/reference/changelog/
 
 0.3.0 与 0.3.1 没有产品条目，所以不设章节。0.4.0 通过三次生产者包修订使既有执行计划过期，所以也不设章节。这三次修订是 `generatorSecretPolicy` 2 → 3 → 4 与 `instructionCoveragePolicy` 1 → 2。早期版本的执行计划需用 `ambercast generate` 重新生成。这些版本的其他条目也见仓库中的 `CHANGELOG.md`。
 
+## 0.12.0 版本 {#release-0120}
+
+发布日期：2026-12-22。报告 schema 3.14。
+
+| 类别 | 用户可见变更 |
+| --- | --- |
+| Feature | `run` 和 `heal` 可以从已保存的登录状态启动。报告 schema 3.14 新增用例级错误码 `STORAGE_STATE_INVALID` 与运行警告 `storage-state-unverified`，配置新增 `targets.<name>.storageState`。 |
+| Fix | Codex 实时 AI 步骤逐项批准 ambercast 的 MCP 工具。 |
+| Fix | Codex provider 进程不再获得用于读取本地文件的内置工具。 |
+
+0.12.0 版本未声明破坏性变更。
+
+ambercast 可读取现有的执行计划 v5 和定位缓存 v4、v5。升级或更改已保存的浏览器状态均无需重新生成。
+
+报告消费者必须支持 3.14。回退到 0.11.1 前，从目标配置中移除 `storageState` 并恢复使用 3.13 报告契约。此次回退无需重新生成执行计划或定位缓存。
+
+## 0.11.1 版本 {#release-0111}
+
+发布日期：2026-12-20。报告 schema 3.13。
+
+| 类别 | 用户可见变更 |
+| --- | --- |
+| Fix | 当坐标指向 prompt 文字但引用不一致、`generate` 因此重试时，它会把这些坐标告诉 provider；被指向的文字足够短时一并附上。 |
+
+0.11.1 版本未声明破坏性变更。
+
+ambercast 仍可读取执行计划 v5 和定位缓存 v4、v5。升级或回退到 0.11.0 均无需重新生成。报告契约仍为 3.13。
+
+## 0.11.0 版本 {#release-0110}
+
+发布日期：2026-12-14。报告 schema 3.13。
+
+| 类别 | 用户可见变更 |
+| --- | --- |
+| Feature | `run` 和 `check` 会报告用例是否已具备零 AI 调用回放的条件。 |
+| Feature | 报告显示何时停止比较相邻文本，以及回放为何停止。 |
+| Feature | `GROUNDING_UNRESOLVED` 的详情会说明首次绑定元素失败的原因。 |
+| Feature | 如果断言在前序操作执行前就已成立，`run` 会发出警告。 |
+| Fix | `generate` 向 Codex 发送严格模式的响应 schema。 |
+| Fix | 定位缓存 v5 为元素条目新增可选的 `components` 和 `ignoredNames`。 |
+| Fix | 在允许重新解析时，只要元素的角色、名称和结构仍然匹配，ambercast 就可以不再比较在多次运行之间发生变化的相邻名称。同一次运行内操作前的核对仍使用完整指纹。 |
+| Fix | `heal` 在 Stage 3 重新生成执行计划时会保留原有的目标集合。 |
+| Fix | 修复回放期间，`heal` 会提醒提出绑定建议的 provider，标签名称可能已经改变。 |
+| Fix | `run` 会反复核对已保存的绑定，直到匹配或达到步骤期限。 |
+| Fix | 允许写入缓存时，`run` 会保存成功用例中所有已操作元素的绑定。 |
+| Fix | 逐项编辑机密使用许可时，编辑器会继续读取标准输入。 |
+
+0.11.0 版本未声明破坏性变更。
+
+现有的执行计划 v5 和定位缓存 v4 仍可读取，升级时无需重新生成。新写入的定位缓存采用 v5。
+
+已保存的 3.12 及更早版本的 `run` 报告仍可查看。但公开的 3.13 schema 只接受 3.13，报告消费者必须支持它。回退到 0.10.0 时保留执行计划，报告契约为 3.11；用 0.10.0 执行 `ambercast run --resolve --update-cache`，把 v5 定位缓存重建为 v4。
+
+## 0.10.0 版本 {#release-0100}
+
+发布日期：2026-11-07。报告 schema 3.11。
+
+| 类别 | 用户可见变更 |
+| --- | --- |
+| BREAKING | 存在假设时，`generate` 和 `heal` 不再失败。`generate` 以报告 schema 3.11 新增的 `generator-assumption` 警告报告假设；`heal` 在被采纳的 Stage 3 修复中，把警告记在 `healed` 行上。CLI 的 `--strict` 已移除，传入它会按未知选项以退出码 2 结束；MCP 拒绝 `strict` 输入。当请求只允许一个 Target 时，报告的歧义现在是 `AI_RESPONSE_INVALID`：`generate` 可以重试，而 `heal` 的 Stage 3 不重试并以退出码 3 结束。多个 Target 间无法确定归属时仍为 `PROMPT_AMBIGUOUS`（退出码 2）。 |
+| BREAKING | 如果已验证的状态能证明先前输入生效，`generate` 可以确认这些输入。 |
+| BREAKING | 定位缓存 v4 支持仅靠角色即可唯一定位的无名称元素。ambercast 停止读取 v2 和 v3。 |
+| Fix | 元素绑定响应采用两家 provider 都接受的顶层对象格式。 |
+
+0.10.0 版本包含 3 项已声明的破坏性变更。
+
+ambercast 可以读取旧版执行计划 v5，但会将其判为过期。用 `ambercast generate` 重新生成执行计划，再用 `ambercast run --resolve --update-cache` 重建定位缓存。
+
+ambercast 无法读取定位缓存 v2 或 v3。按 schema 验证报告的消费者须切换到 3.11。
+
+回退到 0.9.0 时，用该版本重新生成执行计划和定位缓存。该版本无法读取 v4 定位缓存，也无法恢复无名称元素的绑定。
+
 ## 0.9.0 版本 {#release-090}
 
 发布日期：2026-10-08。报告 schema 3.10。
@@ -3493,7 +3565,7 @@ Source: https://kotarotsubaki.github.io/ambercast/zh-cn/spec/overview/
 
 ## 状态 {#status}
 
-本规范描述了 ambercast 0.12.0 接受的工件。该实现接受执行计划模式版本 5 和定位缓存模式版本 5，且仍可读取 v4 定位缓存 (`src/core/ir/schema.ts:62`) (`src/core/ir/schema.ts:74`)。
+本规范描述了 ambercast 0.12.0 接受的工件。该实现接受执行计划模式版本 5 和定位缓存模式版本 5，且仍可读取 v4 定位缓存 (`src/core/ir/schema.ts:62`) (`src/core/ir/schema.ts:75`)。
 
 ## 规范性用语 {#normative-language}
 
@@ -3524,9 +3596,9 @@ Source: https://kotarotsubaki.github.io/ambercast/zh-cn/spec/overview/
 | 产物 | 接受的值 | 证据 |
 | --- | --- | --- |
 | 执行计划的 `schemaVersion` | `5` | `src/core/ir/schema.ts:62` |
-| 定位缓存的 `schemaVersion` | `5`, `4` | `src/core/ir/schema.ts:74` |
-| 指纹算法 | `a11y-neighborhood-v2` | `src/core/ir/schema.ts:303` |
-| Report `schemaVersion` | `3.14` | `src/report/schema.ts:58` |
+| 定位缓存的 `schemaVersion` | `5`, `4` | `src/core/ir/schema.ts:75` |
+| 指纹算法 | `a11y-neighborhood-v2` | `src/core/ir/schema.ts:307` |
+| Report `schemaVersion` | `3.14` | `src/report/schema.ts:59` |
 
 ## 阅读顺序 {#reading-order}
 

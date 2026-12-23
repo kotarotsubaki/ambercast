@@ -12,7 +12,7 @@ import { promptForHealConfirmation } from '../../../src/runtime/heal-command.js'
 import { createFakeAiExecutor } from '../../doubles/fake-ai-executor.js';
 import { createFakeBrowserSession, elementRefKey, type FakeBrowserSessionEntry } from '../../doubles/fake-browser-session.js';
 import { createFakeUiExecutor } from '../../doubles/fake-ui-executor.js';
-import { createScenario, committedIntent, groundingEntry, healAccessibilityTree, FINGERPRINT, SUBMIT, REPAIRED_SUBMIT, OPTIONS, TARGETS } from '../../support/heal-scenario.js';
+import { createScenario, stage2Frontier, committedIntent, groundingEntry, healAccessibilityTree, FINGERPRINT, SUBMIT, REPAIRED_SUBMIT, OPTIONS, TARGETS } from '../../support/heal-scenario.js';
 import { DEFAULT_OPTIONS } from '../../support/run-scenario.js';
 import { assertDiagnosable, assertZeroAiCalls, assertNoSecretDisclosure, collectStorageArtifacts } from '../../support/report-assertions.js';
 
@@ -55,7 +55,7 @@ describe('TEST-SAVE-11 completion saving through heal', () => {
           return (request.context as { description?: string } | undefined)?.description === REPAIRED_SUBMIT.name
             ? proposal() : { data: { proposal: { outcome: 'none' } }, raw: '{}' };
         }
-        const frontier = (request.context as { trustedInputs?: { frontier?: unknown } } | undefined)?.trustedInputs?.frontier;
+        const frontier = stage2Frontier(request);
         return { data: { steps: stage === 'stage3' && frontier !== undefined
           ? [{ id: 'wrong-id', kind: 'action', target: 'web', action: 'navigate', url: '/ignored' }]
           : [generatedClick(stage === 'stage2' ? 'click-submit' : 'regenerated-submit')], ambiguities: [] }, raw: '{}' };

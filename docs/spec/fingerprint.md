@@ -49,7 +49,7 @@ Implementations MUST serialize the descriptor with [[spec/canonical-json#digest-
 
 A tag other than v2 fails strict Grounding schema validation. [repo:src/core/ir/schema.ts:323-326]
 
-In `run`, a current-provenance raw Grounding document that claims `trace.verificationCoverage` turns a subsequent strict or canonical failure into an integrity failure. Without that claim, the unusable companion is a cache miss. [repo:src/usecases/run.ts:877-955]
+In `run`, a current-provenance raw Grounding document that claims `trace.verificationCoverage` turns a subsequent strict or canonical failure into an integrity failure. Without that claim, the unusable companion is a cache miss. [repo:src/usecases/run.ts:890-967]
 
 In `check`, grounding inspection classifies a schema-invalid companion as `invalid` before provenance comparison. The public report status is the repository-policy mapping defined in [[spec/freshness#freshness-consequences]]. [repo:src/usecases/check-grounding.ts:50]
 
@@ -85,4 +85,4 @@ The chosen design hashes target, parent, and immediately adjacent siblings after
 
 One rejected alternative was a whole-tree hash; it was rejected because unrelated changes create excessive misses. Another was selector-derived identity; it was rejected because selectors are implementation detail rather than retained intent evidence.
 
-The v1 parser could not provide fail-closed scanning of accessibility evidence. Version 2 changes the algorithm tag so a v1 fingerprint cannot be interpreted as v2 evidence. Its operational outcome follows the current-provenance and coverage-claim rules in [[spec/fingerprint#digest]], rather than unconditionally falling back to re-resolution. [repo:CHANGELOG.md:297] [repo:src/usecases/run.ts:877-955]
+The v1 parser could not provide fail-closed scanning of accessibility evidence. Version 2 changes the algorithm tag so a v1 fingerprint cannot be interpreted as v2 evidence. Its operational outcome follows the current-provenance and coverage-claim rules in [[spec/fingerprint#digest]], rather than unconditionally falling back to re-resolution. [repo:CHANGELOG.md:297] [repo:src/usecases/run.ts:890-967]

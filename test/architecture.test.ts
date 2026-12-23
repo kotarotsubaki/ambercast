@@ -865,6 +865,7 @@ describe('architecture guardrails', () => {
       { functionName: 'materializeStep', planStepNavigation: true },
       { functionName: 'materializeTraceAction', planStepNavigation: false },
       { functionName: 'preScanTraceEntry', planStepNavigation: false },
+      { functionName: '#admitReferences', planStepNavigation: false },
     ]);
   }, 90_000);
 

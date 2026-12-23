@@ -70,7 +70,7 @@ ambercast は前提を計画（plan）に保存しない。鮮度が保たれた
 | `not-ready` | `reason`: `grounding-missing`、`grounding-invalid`、`grounding-stale`、`grounding-unreadable` のいずれか |
 | `not-ready` | `reason: 'steps-unresolved'` と、計画の順に並ぶ空でない `steps` 配列 |
 
-`steps` の各項目は `{ id, reason }` である。`reason` は、項目がない `no-entry`、種類や意図が合わない `entry-mismatch`、AI ステップの記録が再生に必要な検証を含まない `trace-uncovered` のいずれかである。
+`steps` の各項目は `{ id, reason }` である。`reason` は、項目がない `no-entry`、種類や意図が合わない `entry-mismatch`、AI ステップの記録を再生に使えない `trace-uncovered` のいずれかである。`trace-uncovered` は、必要な検証がないか、navigate の URL に置き換わらない二重の波括弧がある記録を表す。この判定は保存内容だけを見るため、`--resolve` で記録し直せることは保証しない。
 
 判定は、書き戻しの処理後にファイルを読み直した内容を使う。`not-ready` で、保存すべき変更を書き戻しの許可がないため保存しなかった場合だけ、`unsavedReason: 'write-back-not-allowed'` が付く。書込みの失敗ではこの項目を付けず、ケースのエラーで伝える。
 

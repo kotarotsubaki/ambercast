@@ -1,22 +1,16 @@
 /**
- * Generation and heal Stage 2 share this policy for accepting candidate plans.
- * Keeping it outside the plan schema preserves how check, run, and heal
- * classify existing plans. Report violations so the caller can reject the
- * candidate without rewriting it. An unprefixed name could be literal text
- * or refer to a different variable, and guessing could make a wrong test pass.
+ * Candidate plans, live AI input, and stored traces share field verdicts.
+ * Keeping candidate checks outside the plan schema preserves how check, run,
+ * and heal classify existing plans. Report violations so callers can reject
+ * a candidate without rewriting it. Unreplaced braces in an address suggest a
+ * mistake because literal braces can be percent-encoded. Text such as
+ * `{{name}}` can be legitimate on a page about templates.
  */
-import type { Step, StepId } from '#core/ir/schema.js';
+import type { Step, StepId, TraceAction, TraceAssert, TraceRecord } from '#core/ir/schema.js';
+import type { RunReferenceIssueReason } from '#core/ir/run-ref.js';
+import type { AgenticReferencePath } from '#core/errors/agentic-reference-rejection.js';
 import { locateReferenceTokens, runReferenceField } from '#core/ir/run-ref.js';
 import { detectSecretLiteral } from './generator-secret-policy.js';
-
-/**
- * `url-unreplaced` marks an opening brace pair outside run tokens in a URL,
- * even if it never closes. `malformed` marks a malformed run token or a
- * dotted name, since a reference must name one variable. `not-captured`
- * marks a well-formed name with no earlier capture. `ambiguous` marks a
- * bare token outside navigation whose name matches a capture anywhere.
- */
-export type RunReferenceIssueReason = 'url-unreplaced' | 'malformed' | 'not-captured' | 'ambiguous';
 
 export interface RunReferenceIssue {
   readonly reason: RunReferenceIssueReason;
@@ -45,20 +39,11 @@ function disclosable(raw: string): boolean {
 }
 
 /**
- * Collects all capture names first, then walks steps in order to track which
- * names were captured before each field. Captures are shared across targets.
- *
- * In a navigate URL, check every opening brace pair, including overlapping
- * pairs, for a pair sharing no character with any run token. Unreplaced
- * braces in an address are likely a mistake, and literal braces can be
- * percent-encoded. Elsewhere, reject a bare token only if its name matches
- * a capture anywhere in the plan, with case preserved in the comparison.
- * Text such as `{{name}}` can be legitimate on a page about templates.
+ * Uses all plan capture names for ambiguity and earlier capture names for
+ * availability. Captures are shared across targets.
  *
  * Report issues in step order with a zero-based field path and step ID.
- * Within a field, emit at most one `url-unreplaced` issue first, then emit
- * one issue per violating token in source order, including repeats. Decide
- * malformed syntax before checking whether the name was captured earlier.
+ * Field verdicts follow {@link inspectReferenceField}.
  */
 export function validateRunReferences(steps: readonly Step[]): readonly RunReferenceIssue[] {
   const captured = new Set(steps.flatMap((step) => step.kind === 'capture' ? [step.variable] : []));
@@ -68,30 +53,14 @@ export function validateRunReferences(steps: readonly Step[]): readonly RunRefer
   steps.forEach((step, index) => {
     const field = runReferenceField(step);
     if (field !== undefined) {
-      const report = (reason: RunReferenceIssueReason, raw?: string): void => {
+      const results = inspectReferenceField(field.name, field.value, { captured: earlier, ambiguous: captured });
+      for (const result of results) {
         issues.push({
-          reason,
+          reason: result.reason,
           path: ['steps', index, field.name],
           stepId: step.id,
-          ...(raw !== undefined && disclosable(raw) ? { token: raw } : {}),
+          ...(result.token === undefined ? {} : { token: result.token }),
         });
-      };
-
-      const tokens = locateReferenceTokens(field.value);
-      if (field.name === 'url' && hasUnreplacedBraces(field.value, tokens)) {
-        report('url-unreplaced', tokens.find(({ form }) => form === 'bare')?.raw);
-      }
-
-      for (const { form, raw, name, malformed } of tokens) {
-        if (form === 'run') {
-          if (malformed || name === undefined || name.includes('.')) {
-            report('malformed', raw);
-          } else if (!earlier.has(name)) {
-            report('not-captured', raw);
-          }
-        } else if (field.name !== 'url' && name !== undefined && captured.has(name)) {
-          report('ambiguous', raw);
-        }
       }
     }
     if (step.kind === 'capture') earlier.add(step.variable);
@@ -109,4 +78,92 @@ function hasUnreplacedBraces(value: string, tokens: readonly { readonly form: 'r
     if (next === runs.length || runs[next]!.start >= at + 2) return true;
   }
   return false;
+}
+
+/**
+ * Reports at most one unreplaced opening brace pair first in navigate's `url`, then
+ * violating tokens in source order, including repeats. Malformed syntax takes
+ * precedence over name lookup. The captured set governs `not-captured` and
+ * the ambiguity set governs case-sensitive bare-name matches in other fields.
+ * Overlapping opening pairs count when they share no character with a run token.
+ * Disclose only closed, safe name-like tokens in their original spelling.
+ * For an unreplaced URL, only the first bare token is eligible for disclosure.
+ */
+export function inspectReferenceField(field: 'url' | 'value' | 'text' | 'pattern' | 'instruction', value: string, names: { readonly captured: ReadonlySet<string>; readonly ambiguous: ReadonlySet<string> }): readonly { readonly reason: RunReferenceIssueReason; readonly token?: string }[] {
+  const tokens = locateReferenceTokens(value);
+  const results: { readonly reason: RunReferenceIssueReason; readonly token?: string }[] = [];
+
+  const report = (reason: RunReferenceIssueReason, raw?: string): void => {
+    results.push({
+      reason,
+      ...(raw !== undefined && disclosable(raw) ? { token: raw } : {}),
+    });
+  };
+
+  if (field === 'url' && hasUnreplacedBraces(value, tokens)) {
+    report('url-unreplaced', tokens.find(({ form }) => form === 'bare')?.raw);
+  }
+
+  for (const { form, raw, name, malformed } of tokens) {
+    if (form === 'run') {
+      if (malformed || name === undefined || name.includes('.')) {
+        report('malformed', raw);
+      } else if (!names.captured.has(name)) {
+        report('not-captured', raw);
+      }
+    } else if (field !== 'url' && name !== undefined && names.ambiguous.has(name)) {
+      report('ambiguous', raw);
+    }
+  }
+
+  return results;
+}
+
+/**
+ * Selects the one field whose text is substituted before use. Role and
+ * accessible name are excluded because they are never substituted, so braces
+ * in them are always literal.
+ */
+export function traceReferenceField(entry: TraceAction | TraceAssert): { readonly path: AgenticReferencePath; readonly value: string } | undefined {
+  if (entry.type === 'navigate') {
+    return { path: ['action', 'url'], value: entry.url };
+  }
+  if (entry.type === 'fill') {
+    return { path: ['action', 'value'], value: entry.value };
+  }
+  if (entry.type === 'assert') {
+    if (entry.check === 'text-visible' || entry.check === 'text-equals') {
+      return { path: ['check', 'text'], value: entry.text };
+    }
+    if (entry.check === 'url-matches') {
+      return { path: ['check', 'pattern'], value: entry.pattern };
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Inspects one live call. The names captured before its step serve as both name
+ * sets, because a live step can only mean a value that already exists.
+ * Returns undefined only when the entry has no reference field.
+ */
+export function inspectTraceEntryReferences(entry: TraceAction | TraceAssert, captured: ReadonlySet<string>): { readonly path: AgenticReferencePath; readonly reasons: readonly RunReferenceIssueReason[] } | undefined {
+  const reference = traceReferenceField(entry);
+  if (reference === undefined) {
+    return undefined;
+  }
+  const path = reference.path;
+  const value = reference.value;
+  const lastPathElement = path[path.length - 1] as 'url' | 'value' | 'text' | 'pattern';
+  const results = inspectReferenceField(lastPathElement, value, { captured, ambiguous: captured });
+  return { path, reasons: results.map(r => r.reason) };
+}
+
+/**
+ * Looks only at navigation in events, independently of captured names.
+ * Stored fill and assertion text cannot distinguish confirmed literals from
+ * reference mistakes.
+ */
+export function traceHasUnreplacedUrl(trace: TraceRecord): boolean {
+  return trace.events.some(e => e.type === 'navigate' && inspectReferenceField('url', e.url, { captured: new Set(), ambiguous: new Set() }).some(r => r.reason === 'url-unreplaced'));
 }

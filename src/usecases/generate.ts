@@ -58,10 +58,10 @@ import { AiResponseIssue, CONFIRMS_ISSUE_CODES } from '#report/schema.js';
 import type { AiResponseIssueCode, AiResponseIssuePath, GeneratorAssumptionWarning, ReportErrorCode } from '#report/schema.js';
 import { REDACTED_ISSUE_PATH_SEGMENT, redactDynamicPathSegments } from '#core/ai/response-issue-path.js';
 import {
-  assertNoLiteralSecrets,
-  enumerateSecretUses,
+  assertNoLiteralSecrets, enumerateSecretUses,
   InstructionCoverageAttributionError,
 } from './generator-secret-policy.js';
+import { RUN_REFERENCE_FIXES, validateRunReferences } from './run-reference-policy.js';
 import {
   compareSecretWarnings,
   canonicalTargetKey,
@@ -700,8 +700,15 @@ type GenerateResponseIssue = {
   readonly stepId?: string;
 };
 
-/** Provider feedback that can carry a {@link RejectedRange} for an attribution mismatch. */
-type RetryResponseIssue = GenerateResponseIssue & { readonly rejectedRange?: RejectedRange };
+/**
+ * Provider feedback can carry a {@link RejectedRange} for an attribution
+ * mismatch or `rejectedReference` with fixed repair guidance and an optional
+ * token whose original spelling is safe to disclose.
+ */
+type RetryResponseIssue = GenerateResponseIssue & {
+  readonly rejectedRange?: RejectedRange;
+  readonly rejectedReference?: { readonly token?: string; readonly fix: string };
+};
 
 /**
  * Records the safe feedback from one rejected provider attempt.
@@ -710,6 +717,8 @@ type RetryResponseIssue = GenerateResponseIssue & { readonly rejectedRange?: Rej
  * rejected-range excerpt is already present in the prompt in the same
  * request, so it discloses nothing new to the provider. The excerpt stays
  * out of error details, reports, and persisted artifacts.
+ * The `rejectedReference` field exists only in the retry record and is not
+ * copied to error details, reports, or artifacts.
  */
 type PreviousAttemptContext =
   | {
@@ -1415,6 +1424,26 @@ async function generatePreparedOccurrence(deps: GenerateDeps & { readonly stageT
             assertNoLiteralSecrets(parsedPlan.data);
           } catch (error) {
             return outcomeForError(fileFailure(error, 'The generated plan could not be inspected.'));
+          }
+
+          // Check references after the whole-plan literal-secret scan so retry
+          // feedback never describes unsafe values or adds reference issues to
+          // an earlier rejection. Reject here before building rows or artifacts,
+          // including in dry runs. A nonempty result produces one retryable
+          // invalid-response error with the usual code, path, and step fields
+          // on each issue. Pass a separate retry list alongside it that pairs
+          // each issue with its fixed guidance and includes the token only
+          // when policy permits.
+          const referenceIssues = validateRunReferences(parsedPlan.data.steps);
+          if (referenceIssues.length > 0) {
+            const issues = referenceIssues.map(({ path, stepId }) => ({ code: 'schema-mismatch' as const, path: [...path], stepId }));
+            return outcomeForError(
+              new AiResponseInvalidError('The AI provider response contains an invalid run reference.', { raw: response.raw, issues }),
+              referenceIssues.map(({ reason, token }, index) => ({
+                ...issues[index]!,
+                rejectedReference: { ...(token === undefined ? {} : { token }), fix: RUN_REFERENCE_FIXES[reason] },
+              })),
+            );
           }
 
           const secrets = secretRowsForPlan(parsedPlan.data, secretAllow, named.uses);

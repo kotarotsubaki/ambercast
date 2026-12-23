@@ -1269,12 +1269,15 @@ Plan v2 用に作ったプロンプトには、旧形式のシークレットの
 
 ジェネレーターの指示や応答契約が変わるとプロデューサーのフィンガープリントも変わり、以前の計画は `stale` になる。計画を再生成するとグラウンディングは空に置き換わるため、以下の手順ですべての要素ステップを束縛し直す。Plan 5 と Grounding 4 は変わらない。
 
+以前の計画では、`{{run.publicUrl}}` を `{{publicUrl}}` と書くなど、取得した値の参照が壊れていると、別のページを開いて誤って pass することがあった。再生成で計画が置き換わるため、手で直す必要はない。
+
 report 3.11 は `generator-assumption` の警告と、`healed` 行の任意の `warnings` を追加する。閉じた union を検証する利用者は report のスキーマを更新する。
 
 CLI の `--strict` と MCP の `strict` 引数は削除された。呼び出しから両者を取り除く。`ambercast generate --strict` は未知のオプションとして終了コード 2 になり、MCP は `strict` を入力検証で拒否する。
 
 1. `npx ambercast check --json` を実行し、対象の計画が `stale` と報告されることを確かめる。
 2. `stale` の計画ごとに `npx ambercast generate <file>` を実行する。差分を見て、入力の効果を示す assert の `confirms` にその入力が入ったことを確かめる。
+   - 再生成した計画の差分で、各 `navigate` ステップがプロンプトで指定した宛先を開くことを確かめる。取得した値の参照が `{{run.<variable>}}` の書式になっていることも確かめる。
    - `action-unconfirmed` は assert の質に関する警告であり、再生の可否を決めるものではない。
    - 確認の質を上げるには、サインイン後のユーザー名のように、その入力の効果を示す assert を足し、手順 2 をやり直す。
 3. 手元で `npx ambercast run --resolve --update-cache <file>` を実行する。再生成の直後はグラウンディングが空なので、逐語の引用がない要素ステップごとに ambercast が AI を 1 回呼ぶ。CI は既定でグラウンディングを保存しない。
@@ -1284,6 +1287,10 @@ CLI の `--strict` と MCP の `strict` 引数は削除された。呼び出し�
    - `uncommitted` なら、グラウンディングは手元に置く。
 
 以前のバージョンは、`confirms` に挙がった操作の binding だけを保存していた。現在は、書き戻しが許可された passing な `run --resolve` が完走時に全操作の binding を保存する。以前の版で警告を受けて追加した assert は、確認の質を上げるため、そのまま残してよい。
+
+`generate` と `heal` の Stage 2 は、5 つの欄で `{{run.` から始まる文字列を参照として扱う。該当するのは `navigate` の `url`、`fill` の `value`、テキスト assert の `text`、`url-matches` の `pattern`、`ai` の `instruction` である。正しい書式で前のステップが取得した値を参照していなければ拒否するため、この書き出しはリテラルとして使えない。
+
+`generate` と `heal` の Stage 2 は、`navigate` の URL にある `{{run.…}}` 参照の外側の `{{` も拒否する。プロンプトが二重波括弧を含むアドレスを指定する場合は、開きと閉じの括弧を `%7B%7B` と `%7D%7D` で書く。クエリやフラグメントではバイト列が変わるため、復号しないクライアント側のルーターは別のアドレスとして扱うことがある。
 
 ## 確認 \{#verification}
 
@@ -3837,7 +3844,7 @@ Source: https://kotarotsubaki.github.io/ambercast/ja/spec/steps/
 
 ## コミット済み AI シークレット使用 {#committed-ai-secret-grants}
 
-コミット済みの AI ステップの任意の `secrets` 配列の各要素は、厳格な `AiStepSecretUse` であり、解決済みの参照だけを記録する。同意と許可リストによる認可は計画の永続化より前に行われ、計画の来歴フィールドではない（`src/core/ir/schema.ts:883,898-903`、`src/usecases/generate.ts:1652-1728`）。
+コミット済みの AI ステップの任意の `secrets` 配列の各要素は、厳格な `AiStepSecretUse` であり、解決済みの参照だけを記録する。同意と許可リストによる認可は計画の永続化より前に行われ、計画の来歴フィールドではない（`src/core/ir/schema.ts:883,898-903`、`src/usecases/generate.ts:1730-1806`）。
 
 | field | type | required/optional | constraint | description | evidence |
 | --- | --- | --- | --- | --- | --- |
@@ -4303,21 +4310,21 @@ Source: https://kotarotsubaki.github.io/ambercast/ja/spec/secrets/
 
 ## 同意と許可リスト {#grant-origin}
 
-生成は、まず候補の計画を作り、その計画とグラウンディングを永続化する前に同意を決めなければならない（MUST）。候補の段階では、プロバイダーの各提案をローカルで `SecretName` に解決し、`SecretRef` に包み、すべての使用を報告する。同意の段階では、`ambercast.config.json` の `secrets.allow` にすでにある名前と、ユーザーが受け入れた名前だけを通す（`src/usecases/generate.ts:1314-1326,1564-1624`、`src/usecases/generate.ts:1670-1741`、`src/core/config/schema.ts:139-145`）。
+生成は、まず候補の計画を作り、その計画とグラウンディングを永続化する前に同意を決めなければならない（MUST）。候補の段階では、プロバイダーの各提案をローカルで `SecretName` に解決し、`SecretRef` に包み、すべての使用を報告する。同意の段階では、`ambercast.config.json` の `secrets.allow` にすでにある名前と、ユーザーが受け入れた名前だけを通す（`src/usecases/generate.ts:1351-1363,1642-1702`、`src/usecases/generate.ts:1748-1819`、`src/core/config/schema.ts:139-145`）。
 
 `SecretName` は、設定と同意が使う論理名そのものである。`SecretRef` は、その名前を計画で `{{secrets.NAME}}` の形に包んだものである。プロバイダー向けの `fill-secret` は、代わりに `secret?: SecretNameChoice` を持ってもよい（MAY）。`{ "allowedName": SecretName }` は、すでに投影された許可リスト内の名前を要求する。`{ "nameHint": SecretNameHint }` は、新しく見つけた名前を提案する。
 
 `SecretNameChoice` は排他的な厳密ユニオンであり、`SecretNameHint` は `/^[a-z][a-z0-9_]{0,63}$/` に一致する。プロバイダー向けの AI のシークレット使用にも同じ選択を使い、プロバイダーが選択を出さないときは空の厳密オブジェクトを使う。コミットされる `SecretRef` はすべて、プロバイダーの参照ではなく、ローカルの決定論的な命名が作る（`src/core/ir/schema.ts:100-148`、`src/core/ir/schema.ts:1016-1029`、`src/core/ir/schema.ts:1139-1160`、`src/usecases/secret-naming.ts:172-205,320-337`）。
 
-受け入れの際には、新しく受け入れた名前を `secrets.allow` にマージしなければならない（MUST）。これにより、以後の生成ではその名前について改めて判断しない。`secrets.allow: "*"` はすべての名前を受け入れ、同意のゲートを通さない。このワイルドカードは、手間を減らす代わりにリスクが高い抜け道である。AI が提案した任意のシークレット名を、名前ごとの確認なしに受け入れる。そのリスクを理解した場合にだけ使わなければならない（MUST）（`src/usecases/generate.ts:1670-1671,1711-1729`、`src/config/write-secrets-allow.ts:52-82`）。
+受け入れの際には、新しく受け入れた名前を `secrets.allow` にマージしなければならない（MUST）。これにより、以後の生成ではその名前について改めて判断しない。`secrets.allow: "*"` はすべての名前を受け入れ、同意のゲートを通さない。このワイルドカードは、手間を減らす代わりにリスクが高い抜け道である。AI が提案した任意のシークレット名を、名前ごとの確認なしに受け入れる。そのリスクを理解した場合にだけ使わなければならない（MUST）（`src/usecases/generate.ts:1748-1749,1789-1807`、`src/config/write-secrets-allow.ts:52-82`）。
 
-`consentMode: "forbid"` を使うとき、生成は提案した計画とシークレットの使用を含む `candidate` の結果を返さなければならない（MUST）。このときアーティファクトを書いたり同意を求めたりしてはならない（MUST NOT）。同意が拒否された場合や、端末が非対話式で同意を取れない場合、生成は `SECRET_CONSENT_REQUIRED` で失敗しなければならない（MUST）。候補を黙って永続化してはならない（MUST NOT）（`src/usecases/generate.ts:1652-1668`、`src/usecases/generate.ts:1673-1674`、`src/usecases/generate.ts:1498-1505,1730-1740`、`src/runtime/secret-consent.ts:293-321`）。
+`consentMode: "forbid"` を使うとき、生成は提案した計画とシークレットの使用を含む `candidate` の結果を返さなければならない（MUST）。このときアーティファクトを書いたり同意を求めたりしてはならない（MUST NOT）。同意が拒否された場合や、端末が非対話式で同意を取れない場合、生成は `SECRET_CONSENT_REQUIRED` で失敗しなければならない（MUST）。候補を黙って永続化してはならない（MUST NOT）（`src/usecases/generate.ts:1730-1746`、`src/usecases/generate.ts:1751-1752`、`src/usecases/generate.ts:1555-1562,1808-1818`、`src/runtime/secret-consent.ts:293-321`）。
 
-プロバイダーが受け取るのは、投影または交渉したシークレット名であり、シークレットの値ではない。名前自体が内容を示すことがあるため（たとえば `stripe_api_key`）、これはプロバイダーへの開示リスクとして受け入れる。実装は、これを値の開示として表してはならない（MUST NOT）（`src/usecases/generate.ts:927-947,1183`、`src/core/ir/schema.ts:100-148`）。
+プロバイダーが受け取るのは、投影または交渉したシークレット名であり、シークレットの値ではない。名前自体が内容を示すことがあるため（たとえば `stripe_api_key`）、これはプロバイダーへの開示リスクとして受け入れる。実装は、これを値の開示として表してはならない（MUST NOT）（`src/usecases/generate.ts:946-966,1218`、`src/core/ir/schema.ts:100-148`）。
 
 `heal` は、新しい同意の判断をしてはならない（MUST NOT）。Stage 3 のフル計画の候補が論理的なシークレット名の集合を変えるとき、`heal` はオーバーレイを元に戻さなければならない（MUST）。その場合、`heal` は `secret-set-rejected` の結果の分岐を返さなければならない（MUST）。この分岐は `stage3Rejection.reason: "secret-set-changed"`、`added`、`removed` を持ち、ケースの結果は `commit: undefined` になる。
 
-出荷済みの CLI は、この分岐のローカライズしたヒントを `秘匿値の構成が変わった。ambercast generate --force <file> で再生成し同意を取り直す` のまま表示する。ローカルの命名、許可リストの検証、環境変数の衝突のいずれかが、許可された置換計画を妨げるときは、Stage 2 が別の拒否理由 `secret-name-invalid` を使う（`src/usecases/heal.ts:210-221`、`src/usecases/heal.ts:1034-1068`、`src/usecases/heal.ts:1188,1207-1214`、`src/usecases/heal.ts:1528-1556`、`src/ports/system.ts:8-33`、`src/cli/main.ts:299-301`）。
+出荷済みの CLI は、この分岐のローカライズしたヒントを `秘匿値の構成が変わった。ambercast generate --force <file> で再生成し同意を取り直す` のまま表示する。ローカルの命名、許可リストの検証、環境変数の衝突のいずれかが、許可された置換計画を妨げるときは、Stage 2 が別の拒否理由 `secret-name-invalid` を使う（`src/usecases/heal.ts:211-222`、`src/usecases/heal.ts:1062-1096`、`src/usecases/heal.ts:1238,1264-1273`、`src/usecases/heal.ts:1594-1621`、`src/ports/system.ts:8-33`、`src/cli/main.ts:299-301`）。
 
 ## 送信先とマスキング {#sink-and-redaction}
 
@@ -4333,7 +4340,7 @@ Source: https://kotarotsubaki.github.io/ambercast/ja/spec/secrets/
 
 文字列の値またはオブジェクトキーごとに、埋め込まれた `{{secrets.` マーカー（SEC-17）は、下の4つの基本検出器を調べる前に拒否しなければならない（MUST）。基本検出器のうち、下の固定順で最初に一致したものを拒否しなければならない（MUST）（`src/usecases/generator-secret-policy.ts:162-250`）。
 
-秘密の検出に一致した `assumptions` の項目は、`An assumption was omitted because it looked like a secret.` に置き換えなければならない（MUST）。生成は、その置換を使って続けなければならない（MUST）（`src/usecases/generate.ts:1242-1254`）。
+秘密の検出に一致した `assumptions` の項目は、`An assumption was omitted because it looked like a secret.` に置き換えなければならない（MUST）。生成は、その置換を使って続けなければならない（MUST）（`src/usecases/generate.ts:1277-1289`）。
 
 | id | 検出器 | 一致する値 | 例外 | 分類される失敗 |
 | --- | --- | --- | --- | --- |
@@ -4407,7 +4414,7 @@ JSON Schema の検証だけでは足りない。適合するバリデーター�
 | CON-07 | コミット済みの基準 | 基準は空であってはならず、ID と範囲が一意で、再抽出するとプロンプトの空白でないテキストになり、幅が0でない有効な UTF-16 座標を使わなければならない（MUST）。 | `criterion-id-duplicate`, `criterion-range-duplicate`, `source-span-invalid`, `source-span-whitespace-only`, `success-criterion-missing` | `src/usecases/instruction-coverage-policy.ts:509-522` |
 | CON-08 | コミット済みの基準 | 基準は、ソース・終端・種別・ID の正準な順序にすでに並んでいなければならない（MUST）。 | `criterion-order-invalid` | `src/usecases/instruction-coverage-policy.ts:523-529` |
 | CON-09 | 生成されたシークレット名 | プロバイダーのシークレットの選択は、ローカルで有効なコミット済みの `SecretRef` に解決されなければならない（MUST）。1つの環境変数に対応づく別々の参照は拒否しなければならない（MUST）。 | `SECRET_ENV_VAR_COLLISION` | `src/usecases/secret-naming.ts:205-344`; `src/core/secrets/env-var-name.ts:28-45` |
-| CON-10 | 候補の計画の同意 | `secrets.allow` にない名前を含む候補は、`secrets.allow: "*"` の場合を除き、永続化の前に同意の判断を受けなければならない（MUST）。`consentMode: "forbid"` は、永続化せずに `candidate` を返さなければならない（MUST）。 | `SECRET_CONSENT_REQUIRED`; `candidate` | `src/usecases/generate.ts:1652-1741` |
+| CON-10 | 候補の計画の同意 | `secrets.allow` にない名前を含む候補は、`secrets.allow: "*"` の場合を除き、永続化の前に同意の判断を受けなければならない（MUST）。`consentMode: "forbid"` は、永続化せずに `candidate` を返さなければならない（MUST）。 | `SECRET_CONSENT_REQUIRED`; `candidate` | `src/usecases/generate.ts:1730-1819` |
 | CON-11 | グラウンディングのカバレッジ | `verificationCoverage` は、すべての success の基準と success の基準だけを、範囲内で互いに異なる終端検証のインデックスに1つずつ対応づけなければならない（MUST）。終端のインデックスはすべて対応づけなければならない（MUST）。 | `verification-coverage-id-missing`, `verification-coverage-id-unknown`, `verification-coverage-id-action`, `verification-coverage-index-duplicate`, `verification-coverage-index-invalid` | `src/usecases/instruction-coverage-policy.ts:605-621` |
 | CON-12 | グラウンディングの終端の証拠 | 終端のアサーションは、`url-matches` であってはならず、実行値の具体化の後でイベントのアサーションと重複してもならない（MUST NOT）。 | `terminal-url-matches-forbidden`, `verification-assertion-repeated` | `src/usecases/instruction-coverage-policy.ts:623-636` |
 | CON-13 | グラウンディングの結合 | グラウンディングは、その `planDigest` が再計算した計画のダイジェストと等しいときだけ受け入れなければならない（MUST）。 | 検査の分類 `stale` | `src/usecases/check-grounding.ts:64` |
@@ -4424,7 +4431,7 @@ JSON Schema の検証だけでは足りない。適合するバリデーター�
 | CON-24 | コミット済みおよび生成された要素意図 | 帰属付けとコミット済み形式の再検証は、次の5点をそれぞれ独立に確認しなければならない（MUST）。1つ目は、意図と引用のスパンが妥当なこと。2つ目は、空白のみの抜粋を拒否すること。3つ目は、プロバイダーの引用またはコミット済みの引用テキストが、場合に応じて一致すること。4つ目は、前後の引用符が対になっていること。5つ目は、引用が意図の中に収まること（境界が接する場合を含む）。コミット済み形式の再検証には、citation の比較がない。生成（Generation）は、期待テキストが対象の意図引用と一致する `text-equals` アサーションも拒否しなければならない（MUST）。どちらの引用も互いの役割を支持しないためである。 | `anchor-invalid`, `intent-span-invalid`, `intent-span-whitespace-only`, `intent-citation-mismatch`, `quote-span-invalid`, `quote-text-mismatch`, `quote-unpaired`, `quote-outside-intent`, `quote-whitespace-only`, `text-equals-self-quote` | `src/usecases/element-intent-policy.ts:75-105,129-188,211-231`; `src/usecases/generate.ts:246-254` |
 | CON-25 | 計画の `confirms` フィールド | `generate` と `heal` は、検証の前に、`navigate` ステップへの `confirms` の参照を取り除く。残ったすべての ID は、同じ計画の前にある click・press・fill・fill-secret・capture のステップを指し、1度しか現れず、計画の昇順に従わなければならない（MUST）。対象の同一性は検査しない。 | `confirms-unknown-step`, `confirms-not-earlier`, `confirms-not-action`, `confirms-duplicate`, `confirms-unsorted` | `src/core/ir/confirms-validation.ts:19-57,76-96` |
 
-CON-23 はファイル選択の間に、ほかのすべての CON 項目より前に適用される。CON-01 から CON-06、CON-09、CON-10、CON-24 は、計画を永続化する前に適用される。CON-01、CON-07、CON-08、CON-24、CON-25 は、コミット済みの計画に適用される。CON-11 から CON-22 は、グラウンディングと再生の検証に適用される。グラウンディングと再生の検証は、ブラウザーの操作が実体化した値を受け取る前に、次を検査する。トレースのシークレットマーカー、解決済みシークレット、認証情報リテラル、取得済みの値の境界と、動的な `RunRef` の権限である（`src/usecases/instruction-coverage-policy.ts:380-381,496-499`、`src/usecases/generate.ts:1652-1741`、`src/usecases/check-grounding.ts:18`、`src/usecases/run.ts:917-935`、`src/usecases/run.ts:1250-1264`）。
+CON-23 はファイル選択の間に、ほかのすべての CON 項目より前に適用される。CON-01 から CON-06、CON-09、CON-10、CON-24 は、計画を永続化する前に適用される。CON-01、CON-07、CON-08、CON-24、CON-25 は、コミット済みの計画に適用される。CON-11 から CON-22 は、グラウンディングと再生の検証に適用される。グラウンディングと再生の検証は、ブラウザーの操作が実体化した値を受け取る前に、次を検査する。トレースのシークレットマーカー、解決済みシークレット、認証情報リテラル、取得済みの値の境界と、動的な `RunRef` の権限である（`src/usecases/instruction-coverage-policy.ts:380-381,496-499`、`src/usecases/generate.ts:1730-1819`、`src/usecases/check-grounding.ts:18`、`src/usecases/run.ts:917-935`、`src/usecases/run.ts:1250-1264`）。
 
 ## 検証手順 {#verification-procedure}
 
@@ -4453,6 +4460,7 @@ Source: https://kotarotsubaki.github.io/ambercast/ja/spec/changelog/
 
 | 変更 | エビデンス | 移行義務 |
 | --- | --- | --- |
+| ジェネレーターの指示に取得した値の参照書式 `{{run.<variable>}}` を追加する。`generate` と `heal` の Stage 2 は、navigate の URL に `{{run.…}}` 参照の外側に `{{` がある候補を拒否する。`{{run.` で始まる参照も、書式が正しくないか、それ以前のステップで取得していない値を指す場合は拒否する。他のテキスト欄では、`{{name}}` や `{{ run.name }}` などの二重波括弧で囲まれた文字列は、capture ステップがその名前を使う場合に限って拒否し、それ以外はそのまま扱う。`generate` は `AI_RESPONSE_INVALID` を報告し、再試行に修正箇所を伝える。ジェネレーターのフィンガープリントが変わり、既存の計画は stale になる。計画、グラウンディング、report、設定の形式は変わらない。 | `repo:src/core/ai/prompt-envelope.ts`, `repo:src/usecases/run-reference-policy.ts` | [プロデューサー変更後の再グラウンディング](/ambercast/ja/how-to/upgrade/#reground-after-producer-change) に従って計画を再生成し、グラウンディングを再構築する。 |
 | report 3.13 → 3.14: `STORAGE_STATE_INVALID`, `storage-state-unverified`, `targets.<name>.storageState` | `repo:src/report/schema.ts`, `repo:src/core/config/schema.ts` | パスや内容の変更による計画・グラウンディングの再生成は不要である。 |
 | 締切つきのポーリングを、保存済みの要素エントリの照合にも適用する。ミスの後は、最大 100ms 待って、エントリが一致するかステップの締切を過ぎるまで照合し直す。照合そのものの時間は別にかかる。締切の時点の最終観測で一致すれば再生が続き、一致しなければ止まるか、取り直す。グラウンディング、計画、レポート、設定の形式は変わらない。 | `repo:src/usecases/run.ts` | 移行は不要。保存済みエントリのミスですぐ止まることに頼るテストは、最大 `resolveTimeoutMs` の待ちを見込む。 |
 | report 3.12 → 3.13 は step の `binding.ignoredNames`、`neighbor-name-ignored` 警告と、recoverable-miss の `verification`、`difference`、`changedNames` を追加する。 | `repo:src/report/schema.ts`, `repo:src/usecases/run.ts` | 保存済みの3.12以前のレポートは、新項目を補わずに読める。新しい出力と公開スキーマは3.13だけを受け入れる。 |

@@ -55,12 +55,15 @@ Plan v2 用に作ったプロンプトには、旧形式のシークレットの
 
 ジェネレーターの指示や応答契約が変わるとプロデューサーのフィンガープリントも変わり、以前の計画は `stale` になる。計画を再生成するとグラウンディングは空に置き換わるため、以下の手順ですべての要素ステップを束縛し直す。Plan 5 と Grounding 4 は変わらない。
 
+以前の計画では、`{{run.publicUrl}}` を `{{publicUrl}}` と書くなど、取得した値の参照が壊れていると、別のページを開いて誤って pass することがあった。再生成で計画が置き換わるため、手で直す必要はない。
+
 report 3.11 は `generator-assumption` の警告と、`healed` 行の任意の `warnings` を追加する。閉じた union を検証する利用者は report のスキーマを更新する。
 
 CLI の `--strict` と MCP の `strict` 引数は削除された。呼び出しから両者を取り除く。`ambercast generate --strict` は未知のオプションとして終了コード 2 になり、MCP は `strict` を入力検証で拒否する。
 
 1. `npx ambercast check --json` を実行し、対象の計画が `stale` と報告されることを確かめる。
 2. `stale` の計画ごとに `npx ambercast generate <file>` を実行する。差分を見て、入力の効果を示す assert の `confirms` にその入力が入ったことを確かめる。
+   - 再生成した計画の差分で、各 `navigate` ステップがプロンプトで指定した宛先を開くことを確かめる。取得した値の参照が `{{run.<variable>}}` の書式になっていることも確かめる。
    - `action-unconfirmed` は assert の質に関する警告であり、再生の可否を決めるものではない。
    - 確認の質を上げるには、サインイン後のユーザー名のように、その入力の効果を示す assert を足し、手順 2 をやり直す。
 3. 手元で `npx ambercast run --resolve --update-cache <file>` を実行する。再生成の直後はグラウンディングが空なので、逐語の引用がない要素ステップごとに ambercast が AI を 1 回呼ぶ。CI は既定でグラウンディングを保存しない。
@@ -70,6 +73,10 @@ CLI の `--strict` と MCP の `strict` 引数は削除された。呼び出し�
    - `uncommitted` なら、グラウンディングは手元に置く。
 
 以前のバージョンは、`confirms` に挙がった操作の binding だけを保存していた。現在は、書き戻しが許可された passing な `run --resolve` が完走時に全操作の binding を保存する。以前の版で警告を受けて追加した assert は、確認の質を上げるため、そのまま残してよい。
+
+`generate` と `heal` の Stage 2 は、5 つの欄で `{{run.` から始まる文字列を参照として扱う。該当するのは `navigate` の `url`、`fill` の `value`、テキスト assert の `text`、`url-matches` の `pattern`、`ai` の `instruction` である。正しい書式で前のステップが取得した値を参照していなければ拒否するため、この書き出しはリテラルとして使えない。
+
+`generate` と `heal` の Stage 2 は、`navigate` の URL にある `{{run.…}}` 参照の外側の `{{` も拒否する。プロンプトが二重波括弧を含むアドレスを指定する場合は、開きと閉じの括弧を `%7B%7B` と `%7D%7D` で書く。クエリやフラグメントではバイト列が変わるため、復号しないクライアント側のルーターは別のアドレスとして扱うことがある。
 
 ## 確認 \{#verification}
 

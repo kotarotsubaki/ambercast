@@ -138,6 +138,18 @@ describe('executeAgentic', () => {
     expect(order).toEqual(['cleanup', 'close']);
   });
 
+  it('TEST-1 omits the generator policy from live agentic provider stdin', async () => {
+    mcp.start.mockResolvedValue({ url: 'http://127.0.0.1:1', token: 'token', awaitDrain: async () => undefined, peekLatchedError: () => undefined, close: async () => undefined });
+    const result = { outcome: 'exited' as const, stdout: '', stderr: '', exitCode: 0 };
+    const run: CommandRunner = async (_command, _args, options) => {
+      expect(options?.input).toContain('Complete sign-in.');
+      expect(options?.input).not.toContain("To use a value that a capture step reads, write {{run.<variable>}} with that capture step's variable; for a variable named orderId, write {{run.orderId}}. Reference only a variable that an earlier step captures. Any other double-brace text, such as {{orderId}}, is never replaced and stays literal, so do not use it for a captured value. Do not give a capture step a variable name that also appears as literal double-brace text in the plan. In a navigate url, percent-encode double braces as %7B%7B and %7D%7D only when the prompt asks for a literal address that contains them.");
+      options?.onChildSettled?.(result);
+      return result;
+    };
+    await expect(executeAgentic(request(), run, invocation([], async () => ({ outcome: 'success' })))).resolves.toStrictEqual({ outcome: 'success' });
+  });
+
   it('passes the instruction-covered prompt to provider stdin and reads the final outcome before disposal', async () => {
     const order: string[] = [];
     mcp.start.mockResolvedValue({ url: 'http://127.0.0.1:1', token: 'token', awaitDrain: async () => undefined, peekLatchedError: () => undefined, close: async () => { order.push('close'); } });

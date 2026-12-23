@@ -212,7 +212,7 @@ description: "本章定义每一种已提交的步骤类型及其字段和示例
 ```
 ## 已提交的 AI 机密使用 {#committed-ai-secret-grants}
 
-已提交的 AI 步骤的可选 `secrets` 数组中的每个成员都是严格的 `AiStepSecretUse`，只记录解析后的引用。同意和允许列表授权发生在执行计划持久化之前，不是执行计划的溯源字段 (`src/core/ir/schema.ts:883,898-903`) (`src/usecases/generate.ts:1652-1728`)。
+已提交的 AI 步骤的可选 `secrets` 数组中的每个成员都是严格的 `AiStepSecretUse`，只记录解析后的引用。同意和允许列表授权发生在执行计划持久化之前，不是执行计划的溯源字段 (`src/core/ir/schema.ts:883,898-903`) (`src/usecases/generate.ts:1730-1806`)。
 
 | 字段 | 类型 | 必填/可选 | 约束 | 描述 | 证据 |
 | --- | --- | --- | --- | --- | --- |

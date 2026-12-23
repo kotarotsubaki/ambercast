@@ -519,7 +519,7 @@ describe('startAgenticMcpServer', () => {
   });
 
   it('keeps the producer-bundle fingerprint at the #600 baseline', () => {
-    expect(computePlanProducerBundleFingerprint(liveProducerBundleInputs())).toBe('2813562340845d7d78a8c46b0417ed2fac4571f88d2b270c388983c77af15020');
+    expect(computePlanProducerBundleFingerprint(liveProducerBundleInputs())).toBe('7edad69d3c071ac4acbf39a7c4637dea55ce59ba9d557cf3d23b53c1cd424693');
   });
 
   it('projects a terminal schema latch into the case report without attempts', async () => {

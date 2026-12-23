@@ -218,7 +218,7 @@ description: "この章は、コミットするすべてのステップの種類
 
 ## コミット済み AI シークレット使用 {#committed-ai-secret-grants}
 
-コミット済みの AI ステップの任意の `secrets` 配列の各要素は、厳格な `AiStepSecretUse` であり、解決済みの参照だけを記録する。同意と許可リストによる認可は計画の永続化より前に行われ、計画の来歴フィールドではない（`src/core/ir/schema.ts:883,898-903`、`src/usecases/generate.ts:1652-1728`）。
+コミット済みの AI ステップの任意の `secrets` 配列の各要素は、厳格な `AiStepSecretUse` であり、解決済みの参照だけを記録する。同意と許可リストによる認可は計画の永続化より前に行われ、計画の来歴フィールドではない（`src/core/ir/schema.ts:883,898-903`、`src/usecases/generate.ts:1730-1806`）。
 
 | field | type | required/optional | constraint | description | evidence |
 | --- | --- | --- | --- | --- | --- |

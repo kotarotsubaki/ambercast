@@ -13,21 +13,21 @@ description: "この章は、計画がシークレットを参照する方法、
 
 ## 同意と許可リスト {#grant-origin}
 
-生成は、まず候補の計画を作り、その計画とグラウンディングを永続化する前に同意を決めなければならない（MUST）。候補の段階では、プロバイダーの各提案をローカルで `SecretName` に解決し、`SecretRef` に包み、すべての使用を報告する。同意の段階では、`ambercast.config.json` の `secrets.allow` にすでにある名前と、ユーザーが受け入れた名前だけを通す（`src/usecases/generate.ts:1314-1326,1564-1624`、`src/usecases/generate.ts:1670-1741`、`src/core/config/schema.ts:139-145`）。
+生成は、まず候補の計画を作り、その計画とグラウンディングを永続化する前に同意を決めなければならない（MUST）。候補の段階では、プロバイダーの各提案をローカルで `SecretName` に解決し、`SecretRef` に包み、すべての使用を報告する。同意の段階では、`ambercast.config.json` の `secrets.allow` にすでにある名前と、ユーザーが受け入れた名前だけを通す（`src/usecases/generate.ts:1351-1363,1642-1702`、`src/usecases/generate.ts:1748-1819`、`src/core/config/schema.ts:139-145`）。
 
 `SecretName` は、設定と同意が使う論理名そのものである。`SecretRef` は、その名前を計画で `{{secrets.NAME}}` の形に包んだものである。プロバイダー向けの `fill-secret` は、代わりに `secret?: SecretNameChoice` を持ってもよい（MAY）。`{ "allowedName": SecretName }` は、すでに投影された許可リスト内の名前を要求する。`{ "nameHint": SecretNameHint }` は、新しく見つけた名前を提案する。
 
 `SecretNameChoice` は排他的な厳密ユニオンであり、`SecretNameHint` は `/^[a-z][a-z0-9_]{0,63}$/` に一致する。プロバイダー向けの AI のシークレット使用にも同じ選択を使い、プロバイダーが選択を出さないときは空の厳密オブジェクトを使う。コミットされる `SecretRef` はすべて、プロバイダーの参照ではなく、ローカルの決定論的な命名が作る（`src/core/ir/schema.ts:100-148`、`src/core/ir/schema.ts:1016-1029`、`src/core/ir/schema.ts:1139-1160`、`src/usecases/secret-naming.ts:172-205,320-337`）。
 
-受け入れの際には、新しく受け入れた名前を `secrets.allow` にマージしなければならない（MUST）。これにより、以後の生成ではその名前について改めて判断しない。`secrets.allow: "*"` はすべての名前を受け入れ、同意のゲートを通さない。このワイルドカードは、手間を減らす代わりにリスクが高い抜け道である。AI が提案した任意のシークレット名を、名前ごとの確認なしに受け入れる。そのリスクを理解した場合にだけ使わなければならない（MUST）（`src/usecases/generate.ts:1670-1671,1711-1729`、`src/config/write-secrets-allow.ts:52-82`）。
+受け入れの際には、新しく受け入れた名前を `secrets.allow` にマージしなければならない（MUST）。これにより、以後の生成ではその名前について改めて判断しない。`secrets.allow: "*"` はすべての名前を受け入れ、同意のゲートを通さない。このワイルドカードは、手間を減らす代わりにリスクが高い抜け道である。AI が提案した任意のシークレット名を、名前ごとの確認なしに受け入れる。そのリスクを理解した場合にだけ使わなければならない（MUST）（`src/usecases/generate.ts:1748-1749,1789-1807`、`src/config/write-secrets-allow.ts:52-82`）。
 
-`consentMode: "forbid"` を使うとき、生成は提案した計画とシークレットの使用を含む `candidate` の結果を返さなければならない（MUST）。このときアーティファクトを書いたり同意を求めたりしてはならない（MUST NOT）。同意が拒否された場合や、端末が非対話式で同意を取れない場合、生成は `SECRET_CONSENT_REQUIRED` で失敗しなければならない（MUST）。候補を黙って永続化してはならない（MUST NOT）（`src/usecases/generate.ts:1652-1668`、`src/usecases/generate.ts:1673-1674`、`src/usecases/generate.ts:1498-1505,1730-1740`、`src/runtime/secret-consent.ts:293-321`）。
+`consentMode: "forbid"` を使うとき、生成は提案した計画とシークレットの使用を含む `candidate` の結果を返さなければならない（MUST）。このときアーティファクトを書いたり同意を求めたりしてはならない（MUST NOT）。同意が拒否された場合や、端末が非対話式で同意を取れない場合、生成は `SECRET_CONSENT_REQUIRED` で失敗しなければならない（MUST）。候補を黙って永続化してはならない（MUST NOT）（`src/usecases/generate.ts:1730-1746`、`src/usecases/generate.ts:1751-1752`、`src/usecases/generate.ts:1555-1562,1808-1818`、`src/runtime/secret-consent.ts:293-321`）。
 
-プロバイダーが受け取るのは、投影または交渉したシークレット名であり、シークレットの値ではない。名前自体が内容を示すことがあるため（たとえば `stripe_api_key`）、これはプロバイダーへの開示リスクとして受け入れる。実装は、これを値の開示として表してはならない（MUST NOT）（`src/usecases/generate.ts:927-947,1183`、`src/core/ir/schema.ts:100-148`）。
+プロバイダーが受け取るのは、投影または交渉したシークレット名であり、シークレットの値ではない。名前自体が内容を示すことがあるため（たとえば `stripe_api_key`）、これはプロバイダーへの開示リスクとして受け入れる。実装は、これを値の開示として表してはならない（MUST NOT）（`src/usecases/generate.ts:946-966,1218`、`src/core/ir/schema.ts:100-148`）。
 
 `heal` は、新しい同意の判断をしてはならない（MUST NOT）。Stage 3 のフル計画の候補が論理的なシークレット名の集合を変えるとき、`heal` はオーバーレイを元に戻さなければならない（MUST）。その場合、`heal` は `secret-set-rejected` の結果の分岐を返さなければならない（MUST）。この分岐は `stage3Rejection.reason: "secret-set-changed"`、`added`、`removed` を持ち、ケースの結果は `commit: undefined` になる。
 
-出荷済みの CLI は、この分岐のローカライズしたヒントを `秘匿値の構成が変わった。ambercast generate --force <file> で再生成し同意を取り直す` のまま表示する。ローカルの命名、許可リストの検証、環境変数の衝突のいずれかが、許可された置換計画を妨げるときは、Stage 2 が別の拒否理由 `secret-name-invalid` を使う（`src/usecases/heal.ts:210-221`、`src/usecases/heal.ts:1034-1068`、`src/usecases/heal.ts:1188,1207-1214`、`src/usecases/heal.ts:1528-1556`、`src/ports/system.ts:8-33`、`src/cli/main.ts:299-301`）。
+出荷済みの CLI は、この分岐のローカライズしたヒントを `秘匿値の構成が変わった。ambercast generate --force <file> で再生成し同意を取り直す` のまま表示する。ローカルの命名、許可リストの検証、環境変数の衝突のいずれかが、許可された置換計画を妨げるときは、Stage 2 が別の拒否理由 `secret-name-invalid` を使う（`src/usecases/heal.ts:211-222`、`src/usecases/heal.ts:1062-1096`、`src/usecases/heal.ts:1238,1264-1273`、`src/usecases/heal.ts:1594-1621`、`src/ports/system.ts:8-33`、`src/cli/main.ts:299-301`）。
 
 ## 送信先とマスキング {#sink-and-redaction}
 
@@ -43,7 +43,7 @@ description: "この章は、計画がシークレットを参照する方法、
 
 文字列の値またはオブジェクトキーごとに、埋め込まれた `{{secrets.` マーカー（SEC-17）は、下の4つの基本検出器を調べる前に拒否しなければならない（MUST）。基本検出器のうち、下の固定順で最初に一致したものを拒否しなければならない（MUST）（`src/usecases/generator-secret-policy.ts:162-250`）。
 
-秘密の検出に一致した `assumptions` の項目は、`An assumption was omitted because it looked like a secret.` に置き換えなければならない（MUST）。生成は、その置換を使って続けなければならない（MUST）（`src/usecases/generate.ts:1242-1254`）。
+秘密の検出に一致した `assumptions` の項目は、`An assumption was omitted because it looked like a secret.` に置き換えなければならない（MUST）。生成は、その置換を使って続けなければならない（MUST）（`src/usecases/generate.ts:1277-1289`）。
 
 | id | 検出器 | 一致する値 | 例外 | 分類される失敗 |
 | --- | --- | --- | --- | --- |

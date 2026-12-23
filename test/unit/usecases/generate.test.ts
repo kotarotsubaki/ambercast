@@ -53,6 +53,178 @@ import { createRecordingEventSink } from '../../doubles/create-recording-event-s
 import { assertDiagnosable, assertNoSecretDisclosure, collectStorageArtifacts } from '../../support/report-assertions.js';
 import { createScenario, withSecretConfig, writePrompt, createFreshPlan, seedFreshArtifacts, createRecordingStorage, TEST_DIR, RUNS_DIR, TARGETS, RESOLVED_TARGETS, NAMED_INTENT_LINE, PROMPT, RESPONSE, DEFAULT_OPTIONS } from '../../support/generate-scenario.js';
 
+const RUN_REFERENCE_POLICY_TEXT = "To use a value that a capture step reads, write {{run.<variable>}} with that capture step's variable; for a variable named orderId, write {{run.orderId}}. Reference only a variable that an earlier step captures. Any other double-brace text, such as {{orderId}}, is never replaced and stays literal, so do not use it for a captured value. Do not give a capture step a variable name that also appears as literal double-brace text in the plan. In a navigate url, percent-encode double braces as %7B%7B and %7D%7D only when the prompt asks for a literal address that contains them.";
+
+describe('generate run references', () => {
+  const navigate = (url: string) => ({ id: 'visit', kind: 'action', action: 'navigate', target: 'web', url } as const);
+  const assertion = (text: string) => ({ id: 'verify', kind: 'assert', check: 'text-visible', target: 'web', text } as const);
+  const capture = (variable: string) => ({
+    id: 'capture', kind: 'capture', target: 'web', variable,
+    intent: { description: 'Captured value', startAnchor: 'L3', endAnchor: 'L3', startColumn: 8, endColumn: 14, citation: 'submit' },
+  } as const);
+  const issue = (index: number, field: string, stepId: string) => ({ code: 'schema-mismatch', path: ['steps', index, field], stepId });
+  const urlFix = 'Keep the destination the prompt asks for. If it is a captured value, write {{run.<variable>}} with the variable of the earlier step that captures it. Use %7B%7B and %7D%7D only if the prompt asks for a literal address that contains double braces.';
+  const malformedFix = 'Keep the value the prompt asks for. Write {{run.<variable>}} with exactly one variable name and no spaces.';
+  const missingFix = "Keep the value the prompt asks for. Capture that value in an earlier step, then reference that step's variable. Do not substitute an unrelated variable.";
+  const ambiguousFix = 'If this is the captured value, write {{run.<variable>}}. If the prompt asks for this literal text, keep it, give the capture step a different variable name, and update every {{run.<variable>}} that uses it.';
+
+  async function setup(first: unknown[], second = first) {
+    const response = (steps: unknown[]) => {
+      const data = { steps, ambiguities: [] } as GeneratedPlanResponse;
+      return { data, raw: JSON.stringify(data) };
+    };
+    const scenario = createScenario();
+    scenario.execute.mockResolvedValueOnce(response(first)).mockResolvedValueOnce(response(second));
+    const file = await writePrompt(scenario.deps.storage);
+    const retry = () => (scenario.execute.mock.calls[1]?.[0].context as { previousAttempts?: unknown } | undefined)?.previousAttempts;
+    return { ...scenario, file, retry };
+  }
+
+  it('TEST-1 sends the policy on both attempts', async () => {
+    const scenario = await setup([{ kind: 'invalid' }], [navigate('/')]);
+    await generate(scenario.deps, DEFAULT_OPTIONS);
+    expect(scenario.execute).toHaveBeenCalledTimes(2);
+    for (const [request] of scenario.execute.mock.calls) {
+      expect.soft(request.prompt).toContain(RUN_REFERENCE_POLICY_TEXT);
+    }
+  });
+
+  it('TEST-1 changes both producer fingerprints', () => {
+    expect.soft(planProducerBundle.planProducerBundleFingerprint()).not.toBe('2813562340845d7d78a8c46b0417ed2fac4571f88d2b270c388983c77af15020');
+    expect.soft(promptTemplateFingerprint()).not.toBe('90af9b1b05b4b37057cdf8b2c52e24998474bc79c6c402482f7d137248f8e535');
+  });
+
+  it('TEST-6 preserves issue order and multiplicity in errors and retry feedback', async () => {
+    const scenario = await setup([
+      capture('name'),
+      assertion('{{run.missing}} {{name}} {{run.missing}} {{run.unclosed'),
+      navigate('/{{run.a.b}}/{{x}}'),
+    ]);
+    const outcome = await generate(scenario.deps, DEFAULT_OPTIONS);
+    const issues = [
+      issue(1, 'text', 'verify'), issue(1, 'text', 'verify'), issue(1, 'text', 'verify'),
+      issue(1, 'text', 'verify'), issue(2, 'url', 'visit'), issue(2, 'url', 'visit'),
+    ];
+    expect.soft(outcome.results[0]?.error?.details?.issues).toStrictEqual(issues);
+    const rejectedReferences = [
+      { token: '{{run.missing}}', fix: missingFix },
+      { token: '{{name}}', fix: ambiguousFix },
+      { token: '{{run.missing}}', fix: missingFix },
+      { fix: malformedFix },
+      { token: '{{x}}', fix: urlFix },
+      { token: '{{run.a.b}}', fix: malformedFix },
+    ];
+    const retry = scenario.retry() as { issues: { rejectedReference: object }[] }[] | undefined;
+    expect(retry).toStrictEqual([{ attempt: 1, code: 'AI_RESPONSE_INVALID', issues: issues.map((entry, index) => ({
+      ...entry, rejectedReference: rejectedReferences[index],
+    })) }]);
+    expect(Object.hasOwn(retry![0]!.issues[3]!.rejectedReference, 'token')).toBe(false);
+  });
+
+  it.each([
+    ['TEST-7 corrects navigation', [capture('publicUrl'), navigate('{{publicUrl}}')], [capture('publicUrl'), navigate('{{run.publicUrl}}')], issue(1, 'url', 'visit'), '{{publicUrl}}', urlFix, 'url', '{{run.publicUrl}}'],
+    ['TEST-8 retains literal assertion text', [capture('name'), assertion('{{name}}')], [capture('sampleName'), assertion('{{name}}')], issue(1, 'text', 'verify'), '{{name}}', ambiguousFix, 'text', '{{name}}'],
+  ] as const)('%s', async (_name, first, second, expectedIssue, token, fix, field, value) => {
+    const scenario = await setup([...first], [...second]);
+    const outcome = await generate(scenario.deps, DEFAULT_OPTIONS);
+    expect.soft(outcome.results).toMatchObject([{ status: 'generated', aiCalls: 2 }]);
+    expect.soft(scenario.retry()).toStrictEqual([{ attempt: 1, code: 'AI_RESPONSE_INVALID', issues: [
+      { ...expectedIssue, rejectedReference: { token, fix } },
+    ] }]);
+    const { storage, layout } = scenario.deps;
+    const report = buildGenerateReport({ outcome, options: DEFAULT_OPTIONS, startedAt: '2026-12-23T00:00:00Z', durationMs: 0 });
+    const planText = await storage.readText(layout.planPathFor(scenario.file));
+    const groundingText = await storage.readText(layout.groundingPathFor(scenario.file)!);
+    for (const text of [planText, groundingText, JSON.stringify(report)]) {
+      expect.soft(text).not.toContain('rejectedReference');
+      expect.soft(text).not.toContain(fix);
+    }
+    const plan = JSON.parse(planText);
+    expect(plan.steps[1][field]).toBe(value);
+    if (field === 'text') expect(plan.steps[0].variable).toBe('sampleName');
+  });
+
+  it.each([true, false])('TEST-9 rejects both attempts with existing artifacts=%s', async (existing) => {
+    const name = 'zebraDestination';
+    const token = `{{${name}}}`;
+    const scenario = await setup([navigate(token)]);
+    const { deps, file, recordingStorage } = scenario;
+    const paths = [deps.layout.planPathFor(file), deps.layout.groundingPathFor(file)];
+    if (existing) await seedFreshArtifacts(deps.storage, file);
+    const before = existing ? await Promise.all(paths.map(path => deps.storage.readText(path))) : [];
+    recordingStorage.reset();
+    const options = { ...DEFAULT_OPTIONS, force: existing };
+    const outcome = await generate(deps, options);
+    expect(scenario.retry()).toStrictEqual([{ attempt: 1, code: 'AI_RESPONSE_INVALID', issues: [
+      { ...issue(0, 'url', 'visit'), rejectedReference: { token, fix: urlFix } },
+    ] }]);
+    expect(scenario.execute).toHaveBeenCalledTimes(2);
+    expect(outcome.results).toMatchObject([{ status: 'failed' }]);
+    const error = outcome.results[0]?.error;
+    expect(error).toBeInstanceOf(AiResponseInvalidError);
+    expect(error?.message).toBe('The AI provider response contains an invalid run reference.');
+    expect(error?.exitCode).toBe(3);
+    expect(Object.keys(error!.details!).sort()).toStrictEqual(['attempts', 'issues', 'raw']);
+    expect(Object.hasOwn(error!.details!, 'rejectedReference')).toBe(false);
+    expect(error?.details?.issues).toStrictEqual([issue(0, 'url', 'visit')]);
+    const report = buildGenerateReport({ outcome, options, startedAt: '2026-12-23T00:00:00Z', durationMs: 0 });
+    expect(report.exitCode).toBe(3);
+    expect(report.envelope.errors).toMatchObject([{ code: 'AI_RESPONSE_INVALID' }]);
+    assertDiagnosable(report.envelope);
+    const { raw, ...publicDetails } = error!.details!;
+    expect(raw).toContain(token);
+    const artifacts = await collectStorageArtifacts(deps.storage, [TEST_DIR]);
+    const outputs = [
+      JSON.stringify(report.envelope),
+      JSON.stringify(publicDetails),
+      ...artifacts.map(({ bytes }) => new TextDecoder().decode(bytes)),
+    ];
+    for (const output of outputs) {
+      for (const privateText of ['rejectedReference', token, name, urlFix, malformedFix, missingFix, ambiguousFix]) {
+        expect.soft(output).not.toContain(privateText);
+      }
+    }
+    expect(recordingStorage.writes).toStrictEqual([]);
+    if (existing) {
+      expect(await Promise.all(paths.map(path => deps.storage.readText(path)))).toStrictEqual(before);
+    } else {
+      expect(await Promise.all(paths.map(path => deps.storage.exists(path)))).toStrictEqual([false, false]);
+    }
+  });
+
+  it('TEST-11 keeps reference feedback out of literal-secret rejections', async () => {
+    const scenario = await setup([navigate('{{publicUrl}}'), assertion('sk-abc123')], [navigate('/')]);
+    const outcome = await generate(scenario.deps, DEFAULT_OPTIONS);
+    expect(outcome.results).toMatchObject([{ status: 'generated', aiCalls: 2 }]);
+    expect(scenario.retry()).toStrictEqual([{ attempt: 1, code: 'SECRET_LITERAL_REJECTED' }]);
+    expect(Object.hasOwn((scenario.retry() as object[])[0]!, 'issues')).toBe(false);
+  });
+
+  it('TEST-11 rejects invalid references during dry-run', async () => {
+    const scenario = await setup([navigate('{{publicUrl}}')]);
+    scenario.recordingStorage.reset();
+    const options = { ...DEFAULT_OPTIONS, dryRun: true };
+    const outcome = await generate(scenario.deps, options);
+    expect(outcome.results).toMatchObject([{ status: 'failed', aiCalls: 2 }]);
+    const error = outcome.results[0]?.error;
+    expect(error).toBeInstanceOf(AiResponseInvalidError);
+    expect(error?.message).toBe('The AI provider response contains an invalid run reference.');
+    const report = buildGenerateReport({ outcome, options, startedAt: '2026-12-23T00:00:00Z', durationMs: 0 });
+    expect(report.envelope.errors).toMatchObject([{ code: 'AI_RESPONSE_INVALID' }]);
+    expect(report.exitCode).toBe(3);
+    expect(scenario.recordingStorage.writes).toStrictEqual([]);
+  });
+
+  it('TEST-7 preserves a valid percent-encoded provider URL', async () => {
+    const url = '/docs/%7B%7Bx%7D%7D';
+    const scenario = await setup([navigate(url)]);
+    const outcome = await generate(scenario.deps, DEFAULT_OPTIONS);
+    expect(outcome.results).toMatchObject([{ status: 'generated', aiCalls: 1 }]);
+    const plan = JSON.parse(await scenario.deps.storage.readText(scenario.deps.layout.planPathFor(scenario.file)));
+    expect(plan.steps[0].url).toBe(url);
+  });
+});
+
 const ASSUMPTION_TARGETS = {
   admin: { surface: 'web' as const, baseUrl: 'https://admin.example.test', description: 'Administration console' },
   shop: { surface: 'web' as const, baseUrl: 'https://shop.example.test', description: 'Customer storefront' },
@@ -853,7 +1025,7 @@ describe('generate', () => {
     await generate(deps, DEFAULT_OPTIONS);
 
     expect(request?.prompt).toBe(
-      `${GENERATOR_INSTRUCTION_COVERAGE_POLICY_TEMPLATE.trim()}\n\n${GENERATOR_ELEMENT_INTENT_POLICY_TEMPLATE.trim()}\n\n${GENERATOR_SECRET_POLICY_TEMPLATE.trim()}\n\nGenerate a deterministic ambercast execution plan. Assign target: web to every step. Leave ambiguities empty. In assumptions, list each assumption the plan depends on that the prompt does not state, such as an inferred page path or URL. Never put secret values or secret references in assumptions.`, // TEST-2 / SPEC-1
+      `${GENERATOR_INSTRUCTION_COVERAGE_POLICY_TEMPLATE.trim()}\n\n${GENERATOR_ELEMENT_INTENT_POLICY_TEMPLATE.trim()}\n\n${GENERATOR_SECRET_POLICY_TEMPLATE.trim()}\n\n${RUN_REFERENCE_POLICY_TEXT}\n\nGenerate a deterministic ambercast execution plan. Assign target: web to every step. Leave ambiguities empty. In assumptions, list each assumption the plan depends on that the prompt does not state, such as an inferred page path or URL. Never put secret values or secret references in assumptions.`, // TEST-2 / SPEC-1
     );
     expect(request?.context).toEqual({
       testMd: toAnchoredLines(normalizeTestMd(PROMPT)),

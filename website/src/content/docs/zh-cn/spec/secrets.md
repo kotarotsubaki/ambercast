@@ -13,21 +13,21 @@ description: "本章定义执行计划如何引用机密、如何授权机密名
 
 ## 同意与允许列表 {#grant-origin}
 
-生成必须 (MUST) 先构造候选执行计划，再在持久化该执行计划或其定位缓存之前决定是否同意。候选阶段在本地把提供方的每个提议解析为 `SecretName`，包装成 `SecretRef`，并报告每一处使用。同意阶段只放行 `ambercast.config.json` 的 `secrets.allow` 中已有的名称，以及用户接受的名称 (`src/usecases/generate.ts:1314-1326,1564-1624`) (`src/usecases/generate.ts:1670-1741`) (`src/core/config/schema.ts:139-145`)。
+生成必须 (MUST) 先构造候选执行计划，再在持久化该执行计划或其定位缓存之前决定是否同意。候选阶段在本地把提供方的每个提议解析为 `SecretName`，包装成 `SecretRef`，并报告每一处使用。同意阶段只放行 `ambercast.config.json` 的 `secrets.allow` 中已有的名称，以及用户接受的名称 (`src/usecases/generate.ts:1351-1363,1642-1702`) (`src/usecases/generate.ts:1748-1819`) (`src/core/config/schema.ts:139-145`)。
 
 `SecretName` 是配置和同意所用的裸逻辑名称。`SecretRef` 是它在执行计划中的 `{{secrets.NAME}}` 包装形式。面向提供方的 `fill-secret` 可以 (MAY) 改为携带 `secret?: SecretNameChoice`。`{ "allowedName": SecretName }` 请求一个已投影的、在允许列表中的名称。`{ "nameHint": SecretNameHint }` 提议一个新发现的名称。
 
 `SecretNameChoice` 是严格的互斥联合类型，`SecretNameHint` 是 `/^[a-z][a-z0-9_]{0,63}$/`。面向提供方的 AI 机密使用采用同样的选择；提供方没有给出选择时，使用空的严格对象。每个已提交的 `SecretRef` 都由本地的确定性命名生成，而不是来自提供方的引用 (`src/core/ir/schema.ts:100-148`) (`src/core/ir/schema.ts:1016-1029`) (`src/core/ir/schema.ts:1139-1160`) (`src/usecases/secret-naming.ts:172-205,320-337`)。
 
-接受时，新接受的名称必须 (MUST) 合并进 `secrets.allow`，所以之后的生成不会再次就这些名称做决定。`secrets.allow: "*"` 接受所有名称，并绕过同意关卡。这个通配符有意降低了操作门槛，但风险很高：它会不经逐个名称审查，就接受 AI 提议的任意机密名称。只有在理解该风险时才可以 (MUST) 使用它 (`src/usecases/generate.ts:1670-1671,1711-1729`) (`src/config/write-secrets-allow.ts:52-82`)。
+接受时，新接受的名称必须 (MUST) 合并进 `secrets.allow`，所以之后的生成不会再次就这些名称做决定。`secrets.allow: "*"` 接受所有名称，并绕过同意关卡。这个通配符有意降低了操作门槛，但风险很高：它会不经逐个名称审查，就接受 AI 提议的任意机密名称。只有在理解该风险时才可以 (MUST) 使用它 (`src/usecases/generate.ts:1748-1749,1789-1807`) (`src/config/write-secrets-allow.ts:52-82`)。
 
-使用 `consentMode: "forbid"` 时，生成必须 (MUST) 返回 `candidate` 结果，其中包含被提议的执行计划和机密使用情况。此时不得 (MUST NOT) 写入产物或请求同意。如果同意被拒绝，或终端不是交互式而无法获得同意，生成必须 (MUST) 以 `SECRET_CONSENT_REQUIRED` 失败。不得 (MUST NOT) 悄悄持久化候选 (`src/usecases/generate.ts:1652-1668`) (`src/usecases/generate.ts:1673-1674`) (`src/usecases/generate.ts:1498-1505,1730-1740`) (`src/runtime/secret-consent.ts:293-321`)。
+使用 `consentMode: "forbid"` 时，生成必须 (MUST) 返回 `candidate` 结果，其中包含被提议的执行计划和机密使用情况。此时不得 (MUST NOT) 写入产物或请求同意。如果同意被拒绝，或终端不是交互式而无法获得同意，生成必须 (MUST) 以 `SECRET_CONSENT_REQUIRED` 失败。不得 (MUST NOT) 悄悄持久化候选 (`src/usecases/generate.ts:1730-1746`) (`src/usecases/generate.ts:1751-1752`) (`src/usecases/generate.ts:1555-1562,1808-1818`) (`src/runtime/secret-consent.ts:293-321`)。
 
-提供方收到的是投影或协商后的机密名称，而不是机密值。名称本身可能带有描述性，例如 `stripe_api_key`，所以这是被接受的提供方披露风险。实现不得 (MUST NOT) 把它表述为值的披露 (`src/usecases/generate.ts:927-947,1183`) (`src/core/ir/schema.ts:100-148`)。
+提供方收到的是投影或协商后的机密名称，而不是机密值。名称本身可能带有描述性，例如 `stripe_api_key`，所以这是被接受的提供方披露风险。实现不得 (MUST NOT) 把它表述为值的披露 (`src/usecases/generate.ts:946-966,1218`) (`src/core/ir/schema.ts:100-148`)。
 
 `heal` 不得 (MUST NOT) 做出新的同意决定。如果它的 Stage 3 完整执行计划候选改变了逻辑上的机密名称集合，`heal` 必须 (MUST) 恢复其覆盖层。这时 `heal` 必须 (MUST) 返回 `secret-set-rejected` 结果分支。该分支带有 `stage3Rejection.reason: "secret-set-changed"`、`added` 和 `removed`，其用例结果为 `commit: undefined`。
 
-已发布的 CLI 会原样输出该分支的本地化提示：`秘匿値の構成が変わった。ambercast generate --force <file> で再生成し同意を取り直す`。当本地命名、允许列表校验或环境变量冲突使允许的替换执行计划无法生成时，Stage 2 使用另一个拒绝原因 `secret-name-invalid` (`src/usecases/heal.ts:210-221`) (`src/usecases/heal.ts:1034-1068`) (`src/usecases/heal.ts:1188,1207-1214`) (`src/usecases/heal.ts:1528-1556`) (`src/ports/system.ts:8-33`) (`src/cli/main.ts:299-301`)。
+已发布的 CLI 会原样输出该分支的本地化提示：`秘匿値の構成が変わった。ambercast generate --force <file> で再生成し同意を取り直す`。当本地命名、允许列表校验或环境变量冲突使允许的替换执行计划无法生成时，Stage 2 使用另一个拒绝原因 `secret-name-invalid` (`src/usecases/heal.ts:211-222`) (`src/usecases/heal.ts:1062-1096`) (`src/usecases/heal.ts:1238,1264-1273`) (`src/usecases/heal.ts:1594-1621`) (`src/ports/system.ts:8-33`) (`src/cli/main.ts:299-301`)。
 
 ## 汇点与脱敏 {#sink-and-redaction}
 
@@ -43,7 +43,7 @@ description: "本章定义执行计划如何引用机密、如何授权机密名
 
 对每个字符串值或对象键，嵌入的 `{{secrets.` 标记 (SEC-17) 必须 (MUST) 在检查下面四个基础检测器之前被拒绝。在这些检测器中，按下面固定顺序第一个匹配的必须 (MUST) 被拒绝 (`src/usecases/generator-secret-policy.ts:162-250`)。
 
-匹配到机密检测的 `assumptions` 条目必须 (MUST) 变成 `An assumption was omitted because it looked like a secret.`。生成必须 (MUST) 使用该替换文本继续 (`src/usecases/generate.ts:1242-1254`)。
+匹配到机密检测的 `assumptions` 条目必须 (MUST) 变成 `An assumption was omitted because it looked like a secret.`。生成必须 (MUST) 使用该替换文本继续 (`src/usecases/generate.ts:1277-1289`)。
 
 | id | 检测器 | 匹配的值 | 例外 | 归类的失败 |
 | --- | --- | --- | --- | --- |

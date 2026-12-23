@@ -85,6 +85,17 @@ export function toAnchoredLines(
 export const GENERATOR_SECRET_POLICY_TEMPLATE = `Secret inputs (passwords, one-time codes, API keys) must never be written as values. Represent each secret input as a "fill-secret" step. If context.allowedSecretNames contains a name whose meaning clearly matches the field, set "secret" to { "allowedName": "<that name>" }. For a new secret, propose { "nameHint": "<short_ascii_name>" }. When unsure, omit "secret" entirely. Example: { "id": "fill-password", "target": "web", "kind": "action", "action": "fill-secret", "intent": { "description": "Password field", "roleHint": "textbox", "startAnchor": "L3", "startColumn": 1, "endAnchor": "L3", "endColumn": 15, "citation": "password field" }, "secret": { "nameHint": "password" } }`;
 
 /**
+ * Teaches the provider which spelling reuses a captured value, since a
+ * plausible unprefixed placeholder would otherwise remain literal.
+ *
+ * The generator task composer supplies this policy to every generation
+ * attempt, heal repair and regeneration, and binding proposal. Live AI steps
+ * use the agentic composer. These bytes participate in the generator template
+ * fingerprint, so changing them makes existing plans stale.
+ */
+export const GENERATOR_RUN_REFERENCE_POLICY_TEMPLATE = `To use a value that a capture step reads, write {{run.<variable>}} with that capture step's variable; for a variable named orderId, write {{run.orderId}}. Reference only a variable that an earlier step captures. Any other double-brace text, such as {{orderId}}, is never replaced and stays literal, so do not use it for a captured value. Do not give a capture step a variable name that also appears as literal double-brace text in the plan. In a navigate url, percent-encode double braces as %7B%7B and %7D%7D only when the prompt asks for a literal address that contains them.`;
+
+/**
  * Supplies the literal task instruction for ordinary plan generation.
  *
  * Keeping these bytes in core makes the live provider request and the
@@ -108,14 +119,15 @@ export const GENERATE_PLAN_TASK_INSTRUCTION = 'Generate a deterministic ambercas
 export const AGENTIC_INSTRUCTION_COVERAGE_POLICY_TEMPLATE = `Evaluate terminal assertions with the matching trusted success criterion identifier. Action criteria guide interaction but cannot identify terminal proof.`;
 
 /**
- * Prefixes one generation task with the exact fingerprinted coverage policy.
+ * Prefixes one generator task with the fingerprinted generator policies.
  *
+ * @remarks
  * The same composer feeds both the static fingerprint skeleton and every live
  * generation request, so delimiter or policy-byte drift cannot make freshness
  * provenance describe a different prompt from the provider input.
  */
 export function buildGeneratorTask(task: string): string {
-  return `${GENERATOR_INSTRUCTION_COVERAGE_POLICY_TEMPLATE.trim()}\n\n${GENERATOR_ELEMENT_INTENT_POLICY_TEMPLATE.trim()}\n\n${GENERATOR_SECRET_POLICY_TEMPLATE.trim()}\n\n${task}`;
+  return `${GENERATOR_INSTRUCTION_COVERAGE_POLICY_TEMPLATE.trim()}\n\n${GENERATOR_ELEMENT_INTENT_POLICY_TEMPLATE.trim()}\n\n${GENERATOR_SECRET_POLICY_TEMPLATE.trim()}\n\n${GENERATOR_RUN_REFERENCE_POLICY_TEMPLATE.trim()}\n\n${task}`;
 }
 
 function agenticTaskSlot(task: string): string {
@@ -125,8 +137,7 @@ function agenticTaskSlot(task: string): string {
 /**
  * The fingerprinted generator policy partition.
  *
- * This value composes only common framing and generator-only coverage policy;
- * agentic-only bytes are excluded by construction.
+ * This value composes common framing with generator-only policies.
  */
 export const GENERATOR_PROMPT_TEMPLATE = staticGrammar(buildGeneratorTask(PLACEHOLDERS.task));
 

@@ -58,7 +58,7 @@ async function fixture(options: { stage?: 'stage1' | 'confirms' | 'stage2' | 'st
       if ((options.stage === 'stage2' || options.stage === 'stage3' || options.stage === 'rejected') && description !== 'Repaired submit') return none();
       return proposal(description === 'Other' ? other : RELAX_REF);
     }
-    const frontier = (request.context as { trustedInputs?: { frontier?: unknown } } | undefined)?.trustedInputs?.frontier;
+    const frontier = healing.stage2Frontier(request);
     return { data: { steps: options.stage === 'rejected'
       ? [{ id: frontier === undefined ? 'broken' : 'click-submit', kind: 'action', target: 'web', action: 'navigate', url: 'http://[' }]
       : options.stage === 'stage3' && frontier !== undefined

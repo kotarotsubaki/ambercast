@@ -7,6 +7,78 @@ This page lists product behavior and public-contract entries only. It leaves out
 
 Releases 0.3.0 and 0.3.1 have no section because they have no product entries. Release 0.4.0 has no section because it made existing Plans stale through three producer-bundle revisions. Those revisions are `generatorSecretPolicy` 2 → 3 → 4 and `instructionCoveragePolicy` 1 → 2, so Plans from earlier releases are regenerated with `ambercast generate`. The repository's `CHANGELOG.md` also lists the other entries of those releases.
 
+## Release 0.12.0 {#release-0120}
+
+Release date: 2026-12-22. Report schema 3.14.
+
+| Class | User-visible entry |
+| --- | --- |
+| Feature | `run` and `heal` can start from a saved signed-in browser state. Report schema 3.14 adds the case-scoped error code `STORAGE_STATE_INVALID` and the run warning `storage-state-unverified`, and the configuration adds `targets.<name>.storageState`. |
+| Fix | Codex live AI steps approve ambercast's MCP tools individually. |
+| Fix | The Codex provider process no longer receives built-in tools for reading local files. |
+
+Version 0.12.0 declares no breaking change.
+
+Ambercast reads existing Plan v5 and grounding v4 or v5. Upgrading or changing the saved browser state requires no regeneration.
+
+Report consumers must accept 3.14. Before returning to 0.11.1, remove `storageState` from the target configuration and use the 3.13 report contract. Plans and grounding need no regeneration on that rollback.
+
+## Release 0.11.1 {#release-0111}
+
+Release date: 2026-12-20. Report schema 3.13.
+
+| Class | User-visible entry |
+| --- | --- |
+| Fix | When `generate` retries after a quote mismatch whose coordinates point at prompt text, it tells the provider those coordinates and, if short enough, the text they covered. |
+
+Version 0.11.1 declares no breaking change.
+
+Ambercast still reads Plan v5 and grounding v4 or v5. The upgrade and a rollback to 0.11.0 require no regeneration. The report contract stays at 3.13.
+
+## Release 0.11.0 {#release-0110}
+
+Release date: 2026-12-14. Report schema 3.13.
+
+| Class | User-visible entry |
+| --- | --- |
+| Feature | `run` and `check` report whether a case is ready for zero-AI replay. |
+| Feature | Reports show when ambercast stops comparing neighboring text and why replay stopped. |
+| Feature | `GROUNDING_UNRESOLVED` details explain why the initial element binding failed. |
+| Feature | `run` warns when an assertion already held before the preceding actions ran. |
+| Fix | `generate` sends Codex a strict-mode response schema. |
+| Fix | Grounding v5 adds optional `components` and `ignoredNames` to element entries. |
+| Fix | When re-resolution is allowed, ambercast can stop comparing a neighbor name that changed between runs, provided the role, name, and structure of the element still match. The check before an action within one run still uses the complete fingerprint. |
+| Fix | Stage 3 of `heal` preserves the plan's target set when regenerating it. |
+| Fix | During repair replays, `heal` tells the provider proposing a binding that a label may have changed. |
+| Fix | `run` rechecks a saved binding until it matches or the step deadline passes. |
+| Fix | `run` saves every element binding used by a successful case when cache writes are enabled. |
+| Fix | The secret-consent editor keeps reading standard input while consent is edited for individual secrets. |
+
+Version 0.11.0 declares no breaking change.
+
+Existing Plan v5 and grounding v4 remain readable, so upgrading requires no regeneration. New grounding writes use v5.
+
+Stored `run` reports from 3.0 through 3.12 can still be viewed, but the published 3.13 schema accepts only 3.13, so report consumers must accept it. When rolling back to 0.10.0, keep the plans, use the 3.11 report contract, and rebuild any v5 grounding as v4 by running `ambercast run --resolve --update-cache` with 0.10.0.
+
+## Release 0.10.0 {#release-0100}
+
+Release date: 2026-11-07. Report schema 3.11.
+
+| Class | User-visible entry |
+| --- | --- |
+| BREAKING | Assumptions no longer make `generate` or `heal` fail. `generate` reports them as `generator-assumption` warnings, which report schema 3.11 adds, and an accepted Stage 3 repair of `heal` carries them on its `healed` row. The CLI `--strict` flag is removed and is now an unknown option with exit 2, and MCP rejects the `strict` input. When the request allows only one Target, a reported ambiguity is now `AI_RESPONSE_INVALID`: `generate` can retry it, while Stage 3 of `heal` does not and exits 3. An unresolved assignment across several Targets stays `PROMPT_AMBIGUOUS` with exit 2. |
+| BREAKING | `generate` can confirm earlier inputs when the verified state shows their effects. |
+| BREAKING | Grounding v4 supports unnamed elements unique by role. Ambercast drops support for grounding v2 and v3. |
+| Fix | Element-binding responses use a top-level object that both providers accept. |
+
+Version 0.10.0 has three declared breaking changes.
+
+Ambercast can read older Plan v5 files, but treats them as stale. Run `ambercast generate` to regenerate plans and `ambercast run --resolve --update-cache` to rebuild grounding.
+
+Ambercast cannot read grounding v2 or v3. Consumers that validate against the report schema must switch to 3.11.
+
+On rollback to 0.9.0, regenerate plans and grounding with that version. It cannot read v4 grounding or recover bindings to unnamed elements.
+
 ## Release 0.9.0 {#release-090}
 
 Release date: 2026-10-08. Report schema 3.10.

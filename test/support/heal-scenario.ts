@@ -19,6 +19,16 @@ import { createFakeUiExecutor } from '../doubles/fake-ui-executor.js';
 import { createFakeBrowserSession, elementRefKey, type FakeBrowserSessionEntry } from '../doubles/fake-browser-session.js';
 import { createFakeSecretsProvider } from '../doubles/fake-secrets-provider.js';
 
+export type Stage2RequestContext = {
+  readonly trustedInputs?: {
+    readonly frontier?: { readonly index: number; readonly stepId: string };
+  };
+};
+
+export function stage2Frontier(request: { readonly context?: unknown }): { readonly index: number; readonly stepId: string } | undefined {
+  return (request.context as Stage2RequestContext | undefined)?.trustedInputs?.frontier;
+}
+
 export const TEST_DIR = '/workspace/tests';
 export const RUNS_DIR = '/workspace/tests/.runs';
 export const PROMPT = '# Sign in\n\nWhen I submit valid credentials, I reach the dashboard.\n';

@@ -7,7 +7,9 @@ import { orderedPages } from '../src/sidebar.mjs';
 import { parseFrontmatter } from '../scripts/lib/frontmatter.mjs';
 import { plannedPageSlugs, readCapabilityPages } from '../scripts/lib/capability-pages.mjs';
 import { main as syncSpec } from '../scripts/sync-spec.mjs';
+import { splitFencedCodeRegions } from '../scripts/lib/wikilinks.mjs';
 import {
+  buildLlmsBody,
   buildPageUrl,
   inflateHowItWorks,
   renderLlmsFullTxt,
@@ -24,6 +26,10 @@ const websiteRoot = fileURLToPath(new URL('../', import.meta.url));
 const locales = ['en', 'ja', 'zh-cn'] as const;
 
 type Locale = typeof locales[number];
+const figures = Object.fromEntries(locales.map((locale) => [
+  locale,
+  JSON.parse(readFileSync(new URL(`../src/data/how-it-works/${locale}.json`, import.meta.url), 'utf8')),
+]));
 
 beforeAll(async () => {
   if (!existsSync(specDirectory)) await syncSpec({ websiteRoot });
@@ -63,14 +69,30 @@ function sourcePath(locale: Locale, slug: string) {
 
 function recordsFor(locale: Locale) {
   return orderedPages.map((page) => {
-    const parsed = parseFrontmatter(readFileSync(sourcePath(locale, page.slug), 'utf8'));
-    const body = page.slug === 'how-it-works'
-      ? inflateHowItWorks(
-        parsed.body,
-        JSON.parse(readFileSync(new URL(`../src/data/how-it-works/${locale}.json`, import.meta.url), 'utf8')),
-      )
-      : parsed.body;
-    return { ...page, ...parsed, body, url: buildPageUrl(locale, page.slug) };
+    const sourceName = fileURLToPath(sourcePath(locale, page.slug));
+    const parsed = parseFrontmatter(readFileSync(sourceName, 'utf8'));
+    const body = buildLlmsBody({ slug: page.slug, sourceName, body: parsed.body, figureJson: figures[locale] });
+    return { ...page, ...parsed, body, sourceName, sourceBody: parsed.body, url: buildPageUrl(locale, page.slug) };
+  });
+}
+
+function documentMarkers(body: string, fromSource: boolean) {
+  return splitFencedCodeRegions(body.trim().replace(/\r\n/g, '\n')).flatMap(({ text, isCode }, regionIndex, regions) => {
+    if (isCode) return [{ kind: 'fence', text }];
+    return text.split('\n').flatMap((line, lineIndex, lines) => {
+      const card = /^<LinkCard title="([^"]*)" href="([^"]*)" description="([^"]*)" \/>$/.exec(line);
+      if (fromSource && card) {
+        const [, title, href, description] = card;
+        const link = `- [${title}](${href}): ${description}`;
+        const isPageEnd = regionIndex === regions.length - 1 && lineIndex === lines.length - 1;
+        return [{ kind: 'link', text: isPageEnd ? link.trimEnd() : link }];
+      }
+      if (/^ {0,3}(?:\d+\. )?#{1,6} /.test(line)) {
+        return [{ kind: 'heading', text: fromSource ? line.replace(/\\(\{#[a-z0-9-]+\})[ \t]*$/, '$1') : line }];
+      }
+      if (/^- \[[^\]]*\]\([^)]*\):(?: .*)?$/s.test(line)) return [{ kind: 'link', text: line }];
+      return [];
+    });
   });
 }
 
@@ -115,8 +137,19 @@ describe('cross-locale real-document integrity oracle', () => {
       const sourceUrls = [...full.matchAll(/^Source: (.+)$/gm)].map((match) => match[1]);
 
       expect(sourceUrls).toEqual(indexUrls);
-      for (const record of records.filter(({ slug }) => slug !== 'how-it-works')) {
-        expect(full).toContain(`# ${record.title}\nSource: ${record.url}\n\n${record.body.trim()}`);
+      const pageStarts = [...full.matchAll(/^# .+\nSource: .+\n\n/gm)];
+      expect(pageStarts).toHaveLength(records.length);
+      for (const [index, record] of records.entries()) {
+        const start = pageStarts[index];
+        const next = pageStarts[index + 1];
+        expect(start[0]).toBe(`# ${record.title}\nSource: ${record.url}\n\n`);
+        const body = full.slice(start.index! + start[0].length, next ? next.index! - '\n\n---\n\n'.length : -1);
+        if (record.sourceName.endsWith('.md')) {
+          expect(body, record.sourceName).toBe(record.sourceBody.trim());
+        } else {
+          expect(body, record.sourceName).toBe(record.body.trim());
+          expect(documentMarkers(body, false), record.sourceName).toEqual(documentMarkers(record.sourceBody, true));
+        }
       }
     });
   }
@@ -247,6 +280,177 @@ describe('renderLlmsPlannedTxt', () => {
     expect(rendered).toBe('- [Configuration](https://kotarotsubaki.github.io/ambercast/reference/configuration/)\n');
     expect(rendered).not.toContain('): ');
     expect(rendered).not.toContain('undefined');
+  });
+});
+
+describe('buildLlmsBody', () => {
+  const sourceName = '/docs/example.mdx';
+  const card = '<LinkCard title="Guide" href="../guide/" description="Read the guide." />';
+  const otherCard = '<LinkCard title="Reference" href="/reference/" description="See the options." />';
+  const link = '- [Guide](../guide/): Read the guide.';
+  const otherLink = '- [Reference](/reference/): See the options.';
+  const convert = (body: string) => buildLlmsBody({ slug: 'example', sourceName, body, figureJson: figures.en });
+
+  it.each(['\u2028', '\u2029'])('rejects Steps after non-LF separator %j', (separator) => {
+    const line = `Intro${separator}<Steps>`;
+    expect(() => convert(`${line}\nAfter`)).toThrow(`Unsupported MDX in ${sourceName}: ${line}.`);
+  });
+
+  it.each(['\u2028', '\u2029'])('preserves an escaped anchor after non-LF separator %j', (separator) => {
+    const body = `Intro${separator}## Title \\{#title}`;
+    expect(convert(body)).toBe(body);
+  });
+
+  it('removes declarations and Steps wrappers while preserving blank lines and list contents', () => {
+    expect(convert([
+      'Before',
+      '',
+      "import { Steps } from '@astrojs/starlight/components';",
+      '',
+      'export const answer = 42;',
+      '',
+      '<Steps>',
+      '1. First step',
+      '2. Second step',
+      '</Steps>',
+      '',
+      'After',
+      '',
+    ].join('\n'))).toBe('Before\n\n\n\n1. First step\n2. Second step\n\nAfter\n');
+  });
+
+  it('converts a single LinkCard', () => {
+    expect(convert([card, ''].join('\n'))).toBe([link, ''].join('\n'));
+  });
+
+  it('converts consecutive LinkCards in order', () => {
+    expect(convert([card, otherCard].join('\n'))).toBe([link, otherLink].join('\n'));
+  });
+
+  it('unescapes trailing heading anchors and preserves inline code and non-heading anchors', () => {
+    expect(convert([
+      '## Plain \\{#id}',
+      '1. ## T \\{#t}',
+      '### Inline `\\{#x}` \\{#inline}  ',
+      'Paragraph \\{#untouched}',
+      '',
+    ].join('\n'))).toBe([
+      '## Plain {#id}',
+      '1. ## T {#t}',
+      '### Inline `\\{#x}` {#inline}',
+      'Paragraph \\{#untouched}',
+      '',
+    ].join('\n'));
+  });
+
+  const backticks = '```';
+
+  it('normalizes CRLF and converts prose after a closing fence', () => {
+    const fence = [backticks + 'mdx', card, backticks];
+    expect(convert([...fence, card, '## After \\{#after}', ''].join('\r\n')))
+      .toBe([...fence, link, '## After {#after}', ''].join('\n'));
+  });
+
+  it.each([
+    [backticks, ''],
+    [backticks, '   '],
+    ['~~~', ''],
+    ['~~~', '   '],
+  ])('preserves %s fenced examples with indent "%s"', (marker, indent) => {
+    const body = [
+      'Before',
+      indent + marker + 'mdx',
+      "import Example from './example';",
+      '<Steps>',
+      card,
+      '## Literal \\{#x}',
+      '</Steps>',
+      indent + marker,
+      'After',
+      '',
+    ].join('\n');
+    expect(convert(body)).toBe(body);
+  });
+
+  it('preserves inline code containing tags and expressions', () => {
+    const body = 'Show `<name>` and `{x}` inline.\n';
+    expect(convert(body)).toBe(body);
+  });
+
+  it.each([
+    ['<Tabs>', '<Tabs>'],
+    ['<LinkCard href="/guide/" title="Guide" description="Read." />', '<LinkCard href="/guide/" title="Guide" description="Read." />'],
+    ['  <Steps>', '  <Steps>'],
+    ["import {\n  Steps,\n} from './components';", 'import {'],
+    ['export const options = {\n  enabled: true,\n};', 'export const options = {'],
+    ['export function example() {}', 'export function example() {}'],
+    ['{expr}', '{expr}'],
+    ['<LinkCard title="Guide" href="/guide/" description="{expr}" />', '- [Guide](/guide/): {expr}'],
+    ['Before `code\n{expr}\nmore code` after', '{expr}'],
+    ['{/* c */}', '{/* c */}'],
+    ['<br />', '<br />'],
+    ['<LinkCard title="Guide]" href="/guide/" description="Read." />', '<LinkCard title="Guide]" href="/guide/" description="Read." />'],
+    ['<LinkCard title="Guide" href="/guide)/" description="Read." />', '<LinkCard title="Guide" href="/guide)/" description="Read." />'],
+    [[backticks, card, backticks, '<Tabs>', ''].join('\r\n'), '<Tabs>'],
+  ])('reports the complete diagnostic for %j', (body, offendingLine) => {
+    expect(() => convert(body)).toThrow(new Error(
+      `Unsupported MDX in ${sourceName}: ${offendingLine}. Add a conversion rule in website/scripts/lib/llms.mjs.`,
+    ));
+  });
+
+  it.each(['example', 'how-it-works'])('returns the .md body unchanged for %s', (slug) => {
+    const body = '\r\n<Steps>\r\n## Literal \\{#x}\r\n';
+    expect(buildLlmsBody({ slug, sourceName: '/docs/' + slug + '.md', body, figureJson: figures.en })).toBe(body);
+  });
+
+  const figureJson = {
+    cycle: {
+      caption: null,
+      alt: 'A replayable cycle.',
+      nodes: [{ id: 'run', label: 'RUN', text: 'Replay the test.' }],
+      edges: [{ from: 'run', to: 'run', label: 'repeat', direction: 'forward' }],
+    },
+  };
+  const imports = [
+    "import CycleFigure from '../../components/how-it-works/CycleFigure.astro';",
+    "import figure from '../../data/how-it-works/en.json';",
+  ];
+  const figure = '<CycleFigure {...figure.cycle} />';
+
+  it.each([
+    { fault: 'missing expected import', importLines: imports.slice(1), data: figureJson, message: 'Expected exactly one import for CycleFigure and figure data' },
+    { fault: 'duplicated expected import', importLines: [...imports, imports[0]], data: figureJson, message: 'Expected exactly one import for CycleFigure and figure data' },
+    {
+      fault: 'invalid figure JSON',
+      importLines: imports,
+      data: { cycle: { ...figureJson.cycle, edges: [{ ...figureJson.cycle.edges[0], direction: 'invalid' }] } },
+      message: 'Invalid edge in cycle',
+    },
+  ])('propagates the inflation error for $fault', ({ importLines, data, message }) => {
+    const body = [...importLines, '', figure, ''].join('\n');
+    expect(() => buildLlmsBody({ slug: 'how-it-works', sourceName: '/docs/how-it-works.mdx', body, figureJson: data }))
+      .toThrow(new Error(message));
+  });
+
+  it.each([
+    { format: 'LF', newline: '\n', fence: [] },
+    { format: 'CRLF with a closed fence before the figure', newline: '\r\n', fence: [backticks + 'mdx', ...imports, figure, backticks, ''] },
+  ])('inflates the how-it-works figure for $format', ({ newline, fence }) => {
+    const body = [...imports, '', 'Before', '', ...fence, figure, '', 'After', ''].join(newline);
+    expect(buildLlmsBody({ slug: 'how-it-works', sourceName: '/docs/how-it-works.mdx', body, figureJson })).toBe([
+      '',
+      'Before',
+      '',
+      ...fence,
+      'A replayable cycle.',
+      '',
+      '- `run` — RUN: Replay the test.',
+      '',
+      '- `run → run` (`repeat`)',
+      '',
+      'After',
+      '',
+    ].join('\n'));
   });
 });
 

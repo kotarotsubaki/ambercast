@@ -108,7 +108,7 @@ Source: https://kotarotsubaki.github.io/ambercast/zh-cn/how-it-works/
 
 ambercast 的运作方式可以用三个文件和 generate、run、heal 三个命令来说明。此外还有一个只读的 check，用于 CI。这里以一个测试 `login.test.md` 为例，追踪从生成到修复的全过程。
 
-## 编写测试 \{#write-a-test}
+## 编写测试 {#write-a-test}
 
 测试用自然语言写在一个 Markdown 文件里。
 
@@ -125,7 +125,7 @@ prompt 可以用你自己的语言书写。密码的值不会被写在任何地�
 
 这里没有选择器，没有等待逻辑，也没有测试代码。写在这里的只有"想确认什么"。这个文件就是唯一的正本。
 
-## generate：AI 只生成一次执行计划 \{#generate}
+## generate：AI 只生成一次执行计划 {#generate}
 
 ```bash
 ambercast generate
@@ -157,7 +157,7 @@ AI 的工作是生成执行计划，通常只需要 1 次调用。
 - `run → heal` (`repair needed`)
 - `heal → artifacts` (`authorized update`)
 
-## run：不调用 AI 进行回放 \{#run}
+## run：不调用 AI 进行回放 {#run}
 
 ```bash
 ambercast run --resolve
@@ -169,7 +169,7 @@ ambercast run --resolve
 
 在 CI 中，会先用 `ambercast check` 确认执行计划是否已经过期，再用 `ambercast run` 进行回放。check 是一项只读检查，既不调用 AI，也不启动浏览器；run 遇到问题也不会自作主张地去修复。
 
-## heal：先批准，再修复 \{#heal}
+## heal：先批准，再修复 {#heal}
 
 当 UI 真的发生了变化，比如按钮文案从"Sign in"变成了"Log in"，回放就会失败。此时才会执行修复。
 
@@ -181,7 +181,7 @@ AI 从失败的那一步开始生成修复方案，并给出要修改内容的�
 
 由于意图并没有改变，`login.test.md` 不会有一个字被改动，改变的只是衍生文件。
 
-## 小结 \{#summary}
+## 小结 {#summary}
 
 | 阶段 | 命令 | AI 调用 | 会被改写的内容 |
 | --- | --- | --- | --- |
@@ -199,11 +199,9 @@ AI 从失败的那一步开始生成修复方案，并给出要修改内容的�
 # 5 分钟内完成第一个测试
 Source: https://kotarotsubaki.github.io/ambercast/zh-cn/tutorials/quick-start/
 
-import { Steps, LinkCard } from '@astrojs/starlight/components';
-
 先用 `npx ambercast init` 初始化项目，再用 `npx ambercast generate` 和 `npx ambercast run` 跑通第一个测试。
 
-## 前提条件 \{#prerequisites}
+## 前提条件 {#prerequisites}
 
 - 需要 Node.js 22.14 或更高版本。
 - 需要已认证的 Claude Code 或 Codex CLI。首次 `generate` 直接需要 Node.js 和已认证的提供商；没有可用提供商时的错误代码见[错误代码](/ambercast/zh-cn/reference/error-codes/#code-vocabulary)。
@@ -214,7 +212,7 @@ ambercast 使用以下默认值。
 - 默认 `testDir` 为 `tests/ambercast`。
 - 默认目标为 `web-user`，地址为 `http://localhost:3000`，使用 Chromium。
 
-## 操作步骤 \{#steps}
+## 操作步骤 {#steps}
 
 运行 `npx ambercast init` 并确认后，会创建以下文件。
 
@@ -235,15 +233,14 @@ When I open the application, navigate to the search page, search for "ambercast"
 
 :::
 
-<Steps>
 
-1. ## 初始化项目 \{#init}
+1. ## 初始化项目 {#init}
 
    ```bash
    npx ambercast init
    ```
 
-2. ## 启动应用并生成执行计划 \{#generate}
+2. ## 启动应用并生成执行计划 {#generate}
 
    由人工或操作员启动并确认应用运行在配置的 `baseUrl` 上。
 
@@ -258,7 +255,7 @@ When I open the application, navigate to the search page, search for "ambercast"
 
    使用[设置提示词](/ambercast/zh-cn/agents/setup-prompt/#copy-paste-prompt)的 agent 会假定服务已在运行，未经请求不会自行启动服务。
 
-3. ## 重放测试 \{#run}
+3. ## 重放测试 {#run}
 
    ```bash
    npx ambercast run --resolve tests/ambercast/find-page.test.md
@@ -269,7 +266,7 @@ When I open the application, navigate to the search page, search for "ambercast"
    - 退出码 `0`
    - 在配置的 runs 目录下，为本次调用写入一份 `report.json`
 
-4. ## 检查并提交改动 \{#review-commit}
+4. ## 检查并提交改动 {#review-commit}
 
    ```bash
    git status --short
@@ -279,51 +276,47 @@ When I open the application, navigate to the search page, search for "ambercast"
 
    默认由人工在检查后提交这三个文件；由 agent 提交时，agent 会展示完整的变更集，并且只在对话中收到明确请求后才提交。任何 CLI 标志或 `--yes` 都不算该请求 ([设置提示词](/ambercast/zh-cn/agents/setup-prompt/#copy-paste-prompt))。`init` 创建的 `ambercast.config.json` 等文件也要单独检查并提交，方式与提交其他改动相同。
 
-</Steps>
 
 不带参数的 `npx ambercast generate` 和 `npx ambercast run` 会匹配配置的测试目录、匹配规则、忽略规则下的全部测试。本教程的命令特意指定了单个 `.test.md`；仅在另行获得批准的全量测试操作中使用不带参数的形式。
 
-## 验证 \{#verification}
+## 验证 {#verification}
 
 - 确认解析器创建了 `tests/ambercast/find-page.ambercast.plan.json` 和 `tests/ambercast/find-page.ambercast.grounding.json`。
 - 确认 `npx ambercast run --resolve tests/ambercast/find-page.test.md` 以退出码 `0` 结束，并报告该用例 `passed`。
 
-## 下一步 \{#next-steps}
+## 下一步 {#next-steps}
 
 接下来学习如何编写 prompt。
 
-<LinkCard title="编写高效的 Prompt" href="/ambercast/zh-cn/how-to/write-effective-prompts/" description="学习编写易于审阅、聚焦明确的测试 prompt。" />
+- [编写高效的 Prompt](/ambercast/zh-cn/how-to/write-effective-prompts/): 学习编写易于审阅、聚焦明确的测试 prompt。
 
 ---
 
 # 阅读您的首个执行计划与定位缓存
 Source: https://kotarotsubaki.github.io/ambercast/zh-cn/tutorials/review-your-first-plan/
 
-import { Steps, LinkCard } from '@astrojs/starlight/components';
-
 本教程接续 [5 分钟内完成第一个测试](/ambercast/zh-cn/tutorials/quick-start/)。
 
-## 前提条件 \{#prerequisites}
+## 前提条件 {#prerequisites}
 
 - 您已完成快速入门：根据示例 `tests/ambercast/find-page.test.md` 生成了执行计划和定位缓存，并回放过一次。
 
-## 操作步骤 \{#steps}
+## 操作步骤 {#steps}
 
-<Steps>
 
-1. ## 打开执行计划 \{#open-plan}
+1. ## 打开执行计划 {#open-plan}
 
    打开 `tests/ambercast/find-page.ambercast.plan.json`，读取 `schemaVersion`、`source.inputsDigest` 和 `steps`。
 
    这个路径由 prompt 的 `.test.md` 后缀替换为 `.ambercast.plan.json` 得到。结构见[执行计划文档](/ambercast/zh-cn/spec/plan-document/)，文件位置见[文件布局](/ambercast/zh-cn/reference/file-layout/)。
 
-2. ## 打开定位缓存 \{#open-grounding}
+2. ## 打开定位缓存 {#open-grounding}
 
    打开 `tests/ambercast/find-page.ambercast.grounding.json`，读取 `schemaVersion`、`planDigest` 和 `entries`。
 
    这个路径同样由同一个 prompt 得到，后缀为 `.ambercast.grounding.json`。结构见[定位缓存文档](/ambercast/zh-cn/spec/grounding-document/)。
 
-3. ## 检查新鲜度 \{#check-freshness}
+3. ## 检查新鲜度 {#check-freshness}
 
    ```bash
    npx ambercast check tests/ambercast/find-page.test.md --json
@@ -331,40 +324,36 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 
    `check` 会输出包含新鲜度结果的报告。新鲜的结果状态为 `fresh` 或 `fresh-without-grounding`。
 
-</Steps>
 
-## 验证 \{#verification}
+## 验证 {#verification}
 
 - 您能说出执行计划和定位缓存都位于 prompt 旁边。
 - 状态为 `fresh`。只有 `grounding.repositoryPolicy` 为 `uncommitted` 时才会出现 `fresh-without-grounding`，所以快速入门的默认配置得到的是 `fresh`。
 - 只有整份报告没有失败、用例错误和中断时，`check` 才以退出码 `0` 结束。用例新鲜并不能保证这一点，因为 `check` 还会扫描伴生文件中的孤立项。详见 [ambercast check](/ambercast/zh-cn/reference/cli/check/) 和[审查生成的 diff](/ambercast/zh-cn/how-to/review-generated-diffs/)。
 
-## 下一步 \{#next-steps}
+## 下一步 {#next-steps}
 
 接下来修复一个因 UI 变更而失败的测试。
 
-<LinkCard title="UI 变更后的测试自愈" href="/ambercast/zh-cn/tutorials/repair-your-first-drift/" description="修改练习应用的 UI，并修复失败的测试。" />
+- [UI 变更后的测试自愈](/ambercast/zh-cn/tutorials/repair-your-first-drift/): 修改练习应用的 UI，并修复失败的测试。
 
 ---
 
 # UI 变更后的测试自愈
 Source: https://kotarotsubaki.github.io/ambercast/zh-cn/tutorials/repair-your-first-drift/
 
-import { Steps, LinkCard } from '@astrojs/starlight/components';
-
 您将以影响定位器的方式修改练习应用的 UI，复现失败，然后修复它。
 
-## 前提条件 \{#prerequisites}
+## 前提条件 {#prerequisites}
 
 - 您有一个可以随意修改的一次性练习应用。
 - 该应用已有一个当前能通过的生成测试，例如 [5 分钟内完成第一个测试](/ambercast/zh-cn/tutorials/quick-start/)中的示例。
 - 自愈要求执行计划引用的每个目标都把 `healReplayIsolation` 设为 `idempotent`。内置的 `web-user` 目标以及未设置该键时，默认值是 `stateful`，无法自愈。详见[配置](/ambercast/zh-cn/reference/configuration/)和 [ambercast heal](/ambercast/zh-cn/reference/cli/heal/)。
 
-## 操作步骤 \{#steps}
+## 操作步骤 {#steps}
 
-<Steps>
 
-1. ## 让目标成为 idempotent \{#set-idempotent}
+1. ## 让目标成为 idempotent {#set-idempotent}
 
    打开 `init` 创建的 `ambercast.config.json`，在选中的目标中添加 `"healReplayIsolation": "idempotent"`，并保留文件中原有的 `$schema`。
 
@@ -378,7 +367,7 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 
    目标名称和定义会进入 `inputsDigest`，而 `healReplayIsolation` 在运行时解析，不在其中。因此现有的执行计划仍然是新鲜的，详见[配置](/ambercast/zh-cn/reference/configuration/#targets)。
 
-2. ## 复现失败 \{#reproduce-failure}
+2. ## 复现失败 {#reproduce-failure}
 
    在运行失败的测试之前，先确认 runs 目录的保留策略以及谁可以读取它。完成的 `run` 会尝试在其中写入 `report.json`，还可能保留失败截图。截图在哪些情况下会被省略，见[文件布局](/ambercast/zh-cn/reference/file-layout/#run-artifacts)。
 
@@ -392,7 +381,7 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 
    只有需要实时重新定位时才加 `--resolve`。在默认的本地写回下，它可能保存重新解析出的指纹，运行也可能在不暴露漂移的情况下通过，详见 [ambercast run](/ambercast/zh-cn/reference/cli/run/#resolve)。
 
-3. ## 试运行修复 \{#preview-repair}
+3. ## 试运行修复 {#preview-repair}
 
    ```bash
    npx ambercast heal --dry-run tests/ambercast/<name>.test.md
@@ -402,7 +391,7 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 
    `--dry-run` 仍会写入尝试证据，失败截图也可能保留，它不是零写入的预览，详见 [ambercast heal](/ambercast/zh-cn/reference/cli/heal/#preconditions)。
 
-4. ## 应用修复 \{#apply-repair}
+4. ## 应用修复 {#apply-repair}
 
    先取得人工的明确批准。人工在交互式终端中运行下面的命令，并回答 CLI 的确认提示。
 
@@ -418,7 +407,7 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 
    `--yes` 只是预先授权 CLI 的确认，绝不能代替人工对 agent 写入的批准，详见[设置提示词](/ambercast/zh-cn/agents/setup-prompt/#copy-paste-prompt)。
 
-5. ## 检查新鲜度 \{#check-fresh}
+5. ## 检查新鲜度 {#check-fresh}
 
    ```bash
    npx ambercast check tests/ambercast/<name>.test.md
@@ -426,7 +415,7 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 
    退出码 `0` 表示修复后的用例是新鲜的。否则按[恢复过期的产物](/ambercast/zh-cn/how-to/recover-stale-artifacts/)处理。详见 [ambercast check](/ambercast/zh-cn/reference/cli/check/)。
 
-6. ## 检查并提交改动 \{#review-commit}
+6. ## 检查并提交改动 {#review-commit}
 
    在第 4 步应用修复之后，运行下面的命令。
 
@@ -438,42 +427,38 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 
    只有对话中明确要求时才提交。只有确认目标文件并获得明确批准后才回退。agent 的默认做法是展示差异，这能避免 agent 凭推断丢弃已有改动，详见[审查生成的 diff](/ambercast/zh-cn/how-to/review-generated-diffs/)。
 
-</Steps>
 
 不带参数的 `npx ambercast heal` 会发现所有匹配已配置的测试目录、匹配规则和忽略规则的测试。本教程只修复一个指定的 `.test.md`。不带参数的形式只在另行批准的全量测试修复中使用，详见 [ambercast heal](/ambercast/zh-cn/reference/cli/heal/#flags)。
 
-## 验证 \{#verification}
+## 验证 {#verification}
 
 - 选中的目标是 `idempotent`。
 - 失败的用例已修复，`npx ambercast check` 以退出码 `0` 结束。
 - 您已展示变更集，并在等待提交请求。
 
-## 下一步 \{#next-steps}
+## 下一步 {#next-steps}
 
 接下来为已提交的产物创建一个先运行 `check`、再运行 `run` 的 CI 作业。
 
-<LinkCard title="在 GitHub Actions 中运行 ambercast" href="/ambercast/zh-cn/tutorials/github-actions/" description="构建一个只在 check 通过后才运行的作业。" />
+- [在 GitHub Actions 中运行 ambercast](/ambercast/zh-cn/tutorials/github-actions/): 构建一个只在 check 通过后才运行的作业。
 
 ---
 
 # 在 GitHub Actions 中运行 ambercast
 Source: https://kotarotsubaki.github.io/ambercast/zh-cn/tutorials/github-actions/
 
-import { Steps, LinkCard } from '@astrojs/starlight/components';
-
 先运行 `check`、再运行 `run` 的顺序，在其他 CI 服务上同样适用。
 
-## 前提条件 \{#prerequisites}
+## 前提条件 {#prerequisites}
 
 - prompt、执行计划和定位缓存都已提交，并且全部是新鲜的。
 - `run` 开始时，配置的 `baseUrl` 上的应用已经在运行。
 - 作业已经完成检出代码、安装 Node 和依赖、安装 Chromium，以及所需提供商的认证。
 
-## 操作步骤 \{#steps}
+## 操作步骤 {#steps}
 
-<Steps>
 
-1. ## 添加命令 \{#add-commands}
+1. ## 添加命令 {#add-commands}
 
    在上述准备步骤之后，按此顺序添加下面两行。
 
@@ -484,46 +469,42 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 
    `check` 是只读的独立命令。只有 `check` 以退出码 `0` 结束后，shell 才会启动 `run`。详见 [ambercast check](/ambercast/zh-cn/reference/cli/check/) 和 [ambercast run](/ambercast/zh-cn/reference/cli/run/)。
 
-2. ## 保持写回关闭 \{#keep-write-back-off}
+2. ## 保持写回关闭 {#keep-write-back-off}
 
    不要添加 `--update-cache`。CI 默认 `ci.updateGroundingCache: false`，所以除非您的配置把它设为 `true`，作业不会写回定位缓存。具体条件见[控制定位缓存回写](/ambercast/zh-cn/how-to/control-grounding-writeback/)。
 
-3. ## 提交工作流 \{#commit-workflow}
+3. ## 提交工作流 {#commit-workflow}
 
    由人工提交并推送工作流。agent 会展示工作流的差异，并且只在对话中收到明确请求后才提交或推送，详见[设置提示词](/ambercast/zh-cn/agents/setup-prompt/#copy-paste-prompt)。这条策略与 CLI 的行为无关。
 
-</Steps>
 
-## 验证 \{#verification}
+## 验证 {#verification}
 
 - 作业只在 `check` 以退出码 `0` 结束后才进入 `run`。
 - 产物过期或不可信时，`check` 以退出码 `4` 结束，作业在 `run` 之前停止。见[退出码](/ambercast/zh-cn/reference/exit-codes/)。
 - 作业没有启用定位缓存写回。
 
-## 下一步 \{#next-steps}
+## 下一步 {#next-steps}
 
 接下来在其他 CI 服务上运行同样的顺序。
 
-<LinkCard title="在其他 CI 平台上运行" href="/ambercast/zh-cn/how-to/run-on-other-ci/" description="把先 check、后 run 的顺序迁移到其他 CI 服务。" />
+- [在其他 CI 平台上运行](/ambercast/zh-cn/how-to/run-on-other-ci/): 把先 check、后 run 的顺序迁移到其他 CI 服务。
 
 ---
 
 # 编写高效的 Prompt
 Source: https://kotarotsubaki.github.io/ambercast/zh-cn/how-to/write-effective-prompts/
 
-import { Steps, LinkCard } from '@astrojs/starlight/components';
-
 每个用户结果写一个 Prompt，生成之前先预览结果。
 
-## 前置条件 \{#prerequisites}
+## 前置条件 {#prerequisites}
 
 Prompt 文件名必须严格以 `.test.md` 结尾。ambercast 通过这个后缀，把执行计划和定位缓存的伴生文件对应到 Prompt。
 
-## 操作步骤 \{#steps}
+## 操作步骤 {#steps}
 
-<Steps>
 
-1. ## 写出要确认的结果 \{#write-outcome}
+1. ## 写出要确认的结果 {#write-outcome}
 
    创建 `tests/ambercast/checkout.test.md`，写一个 H1、用例需要的前置准备，每句只写一个可观察的结果。这些是便于聚焦审查的建议，不是解析器的语法。
 
@@ -531,22 +512,22 @@ Prompt 文件名必须严格以 `.test.md` 结尾。ambercast 通过这个后缀
 
    > …我进入仪表盘，并看到标题 “欢迎回来”。
 
-2. ## 引用操作之后才出现的文字 \{#quote-new-text}
+2. ## 引用操作之后才出现的文字 {#quote-new-text}
 
    在操作的成功条件里，引用只在操作之后的页面上出现的文字。操作之前就已可见的文字无法证明页面发生了切换，例如刚点击的链接或按钮名称。
 
    > 反例：我点击页眉中的 “登录” 链接，并看到 “登录”。
    > 正例：我点击页眉中的 “登录” 链接，并看到 “使用邮箱继续” 按钮。
 
-3. ## 按结果拆分文件 \{#split-outcomes}
+3. ## 按结果拆分文件 {#split-outcomes}
 
    把互不相关的用户结果放进各自的 `<name>.test.md`，每个用例就能保持聚焦。
 
-4. ## 不要在 Prompt 里写机密 \{#keep-secrets-out}
+4. ## 不要在 Prompt 里写机密 {#keep-secrets-out}
 
    Prompt 里只写结果，不写机密值、机密引用或旧版授权行。生成发现所需机密名称时，在同意提示中审查它，或预先加入 `secrets.allow`。详见[管理机密](/ambercast/zh-cn/how-to/manage-secrets/)。
 
-5. ## 预览生成 \{#preview-generation}
+5. ## 预览生成 {#preview-generation}
 
    ```bash
    npx ambercast generate tests/ambercast/checkout.test.md --dry-run
@@ -554,9 +535,8 @@ Prompt 文件名必须严格以 `.test.md` 结尾。ambercast 通过这个后缀
 
    对需要生成的 Prompt，结果的状态为 `would-generate`，并带有 `dryRun: true`。不会写入任何产物。要查看 `dryRun` 字段，请加上 `--json`。
 
-</Steps>
 
-## 验证 \{#verification}
+## 验证 {#verification}
 
 审查预览结果，然后去掉 `--dry-run`，运行同一条命令。
 
@@ -566,36 +546,33 @@ npx ambercast generate tests/ambercast/checkout.test.md
 
 成功时退出码为 `0`，结果为 `generated`。
 
-## 相关链接 \{#related}
+## 相关链接 {#related}
 
-<LinkCard title="提示词文件格式" href="/ambercast/zh-cn/reference/prompt-format/" description="了解文件识别规则和用例的读取方式。" />
+- [提示词文件格式](/ambercast/zh-cn/reference/prompt-format/): 了解文件识别规则和用例的读取方式。
 
-<LinkCard title="执行计划中的机密" href="/ambercast/zh-cn/spec/secrets/" description="了解执行计划如何只通过引用处理机密。" />
+- [执行计划中的机密](/ambercast/zh-cn/spec/secrets/): 了解执行计划如何只通过引用处理机密。
 
-<LinkCard title="ambercast generate" href="/ambercast/zh-cn/reference/cli/generate/" description="了解 generate 的全部标志和结果。" />
+- [ambercast generate](/ambercast/zh-cn/reference/cli/generate/): 了解 generate 的全部标志和结果。
 
-<LinkCard title="执行计划文档" href="/ambercast/zh-cn/spec/plan-document/" description="了解生成的执行计划的结构。" />
+- [执行计划文档](/ambercast/zh-cn/spec/plan-document/): 了解生成的执行计划的结构。
 
-<LinkCard title="审查生成的 diff" href="/ambercast/zh-cn/how-to/review-generated-diffs/" description="生成之后，依次审查 Prompt、执行计划和定位缓存的 diff。" />
+- [审查生成的 diff](/ambercast/zh-cn/how-to/review-generated-diffs/): 生成之后，依次审查 Prompt、执行计划和定位缓存的 diff。
 
 ---
 
 # 管理机密
 Source: https://kotarotsubaki.github.io/ambercast/zh-cn/how-to/manage-secrets/
 
-import { Steps, LinkCard } from '@astrojs/starlight/components';
-
 不要在 Prompt 里写机密，批准提出的名称，并通过环境变量传入值。
 
-## 前置条件 \{#prerequisites}
+## 前置条件 {#prerequisites}
 
 不需要已有的 `ambercast.config.json`。已批准的同意需要保存许可列表而文件不存在时，ambercast 会创建该文件。
 
-## 操作步骤 \{#steps}
+## 操作步骤 {#steps}
 
-<Steps>
 
-1. ## 不带机密地编写 Prompt \{#write-prompt}
+1. ## 不带机密地编写 Prompt {#write-prompt}
 
    只写用户结果，不写授权行，也不写机密值。生成的执行计划只包含 `{{secrets.*}}` 引用，机密检测器在其中发现字面机密的生成 JSON 会被拒绝。
 
@@ -605,7 +582,7 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
    Sign in as the configured test user and verify that the dashboard heading is visible.
    ```
 
-2. ## 审查并批准名称 \{#review-names}
+2. ## 审查并批准名称 {#review-names}
 
    ```bash
    npx ambercast generate tests/ambercast/<name>.test.md
@@ -615,7 +592,7 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 
    生成先构建候选执行计划，并列出新提出的机密名称。在交互式终端中，逐个审查名称，只批准适用于该测试的名称。
 
-3. ## 在非交互环境中预先批准名称 \{#preapprove-names}
+3. ## 在非交互环境中预先批准名称 {#preapprove-names}
 
    仅在 CI 或其他非交互环境中，才在步骤 2 运行 `generate` 之前，先加入已审查的名称。
 
@@ -630,15 +607,14 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 
    记录已批准的名称时，ambercast 执行排他更新，并重新读取、验证当前文件。现有名称会去重并保持原有顺序；尚未存在的新名称会去重、排序后追加到末尾。
 
-4. ## 在环境中设置值 \{#set-values}
+4. ## 在环境中设置值 {#set-values}
 
    只在命令环境中设置值。`{{secrets.a.b}}` 从 `AMBERCAST_SECRET_A_B` 解析：点号变为下划线，各段转为大写。
 
    若填充发生在 `baseUrl` 之外，请按[配置目标环境](/ambercast/zh-cn/how-to/configure-targets/)允许额外的源。
 
-</Steps>
 
-## 验证 \{#verification}
+## 验证 {#verification}
 
 - 同意或许可列表条目生效后，生成会写入执行计划，并把新批准的名称记录到 `secrets.allow`。
 - 许可列表的提交与执行计划、定位缓存的写入是相互独立的操作。一次生成中批准的全部名称，会在写入任何候选文件之前一次性提交。如果提交之后生成被中断或失败，`secrets.allow` 可能领先于产物。重新运行 `generate`，即可用已允许的名称恢复。
@@ -652,34 +628,31 @@ npx ambercast run --resolve tests/ambercast/<name>.test.md
 
 只有实时源通过 sink-policy 检查后，`fill-secret` 才会解析其变量。
 
-## 相关链接 \{#related}
+## 相关链接 {#related}
 
-<LinkCard title="执行计划中的机密" href="/ambercast/zh-cn/spec/secrets/" description="了解执行计划如何引用机密，以及为何拒绝字面值。" />
+- [执行计划中的机密](/ambercast/zh-cn/spec/secrets/): 了解执行计划如何引用机密，以及为何拒绝字面值。
 
-<LinkCard title="环境变量" href="/ambercast/zh-cn/reference/environment-variables/" description="了解 AMBERCAST_SECRET_ 变量名的推导方式。" />
+- [环境变量](/ambercast/zh-cn/reference/environment-variables/): 了解 AMBERCAST_SECRET_ 变量名的推导方式。
 
-<LinkCard title="配置" href="/ambercast/zh-cn/reference/configuration/" description="了解包括 secrets.allow 在内的配置键。" />
+- [配置](/ambercast/zh-cn/reference/configuration/): 了解包括 secrets.allow 在内的配置键。
 
-<LinkCard title="错误代码" href="/ambercast/zh-cn/reference/error-codes/" description="了解包括 SECRET_CONSENT_REQUIRED 在内的全部错误代码。" />
+- [错误代码](/ambercast/zh-cn/reference/error-codes/): 了解包括 SECRET_CONSENT_REQUIRED 在内的全部错误代码。
 
 ---
 
 # 配置目标环境
 Source: https://kotarotsubaki.github.io/ambercast/zh-cn/how-to/configure-targets/
 
-import { Steps, LinkCard } from '@astrojs/starlight/components';
-
 写出两个目标和一个默认目标，只在需要时添加可选键，并确认文件能够加载。
 
-## 前置条件 \{#prerequisites}
+## 前置条件 {#prerequisites}
 
 配置文件一旦存在，就必须包含字符串类型的 `$schema`。要看到 `listed` 行，至少要有一个 Prompt 匹配发现规则，`init` 生成的示例即可。
 
-## 操作步骤 \{#steps}
+## 操作步骤 {#steps}
 
-<Steps>
 
-1. ## 写出目标 \{#write-targets}
+1. ## 写出目标 {#write-targets}
 
    写入下面的配置。它的 `$schema` 是已发布的配置 Schema URL，这个结构会被接受。
 
@@ -687,11 +660,11 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
    {"$schema":"https://kotarotsubaki.github.io/ambercast/schemas/config.schema.json","targets":{"staging":{"baseUrl":"https://staging.example.test","executor":{"kind":"playwright","browser":"chromium"}},"admin":{"baseUrl":"https://admin.example.test"}},"defaultTarget":"staging"}
    ```
 
-2. ## 设置修复隔离 \{#set-heal-isolation}
+2. ## 设置修复隔离 {#set-heal-isolation}
 
    只对一次性目标添加 `"healReplayIsolation":"idempotent"`。可用的值为 `idempotent` 和 `stateful`，默认值为 `stateful`。
 
-3. ## 设置元素等待时间 \{#set-resolve-timeout}
+3. ## 设置元素等待时间 {#set-resolve-timeout}
 
    在目标上添加 `"resolveTimeoutMs":<ms>`，可设置单个步骤中解析元素的截止时间，单位为毫秒，从步骤开始时计时。默认值为 `5000`，可接受的范围为 `0` 到 `60000`。
 
@@ -699,13 +672,12 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 
    调大该值，步骤停止前的等待也会变长。取 `0` 时只比对一次。
 
-4. ## 允许机密的发送源 \{#allow-secret-origins}
+4. ## 允许机密的发送源 {#allow-secret-origins}
 
    当机密可能在 `baseUrl` 之外填入时，添加 `"secretSinkOrigins":{"{{secrets.password}}":["https://login.example.test","https://admin.example.test"]}`。它把每个机密引用映射到允许的源。配置的映射会替换默认策略，也就是 `baseUrl` 的源，且每个源都会被规范化。
 
-</Steps>
 
-## 验证 \{#verification}
+## 验证 {#verification}
 
 ```bash
 npx ambercast check --list
@@ -713,19 +685,19 @@ npx ambercast check --list
 
 该命令加载并验证配置，然后以退出码 `0` 结束，并为每个发现的 Prompt 输出一行 `listed`。它不检查任何产物。没有 Prompt 时，命令同样以退出码 `0` 结束，不输出行。文件无效时，命令以 `CONFIG_INVALID` 失败，退出码为 `2`。
 
-## 相关链接 \{#related}
+## 相关链接 {#related}
 
-<LinkCard title="配置" href="/ambercast/zh-cn/reference/configuration/" description="了解全部配置键和配置文件的选择方式。" />
+- [配置](/ambercast/zh-cn/reference/configuration/): 了解全部配置键和配置文件的选择方式。
 
-<LinkCard title="ambercast check" href="/ambercast/zh-cn/reference/cli/check/" description="了解 check 的全部标志和结果。" />
+- [ambercast check](/ambercast/zh-cn/reference/cli/check/): 了解 check 的全部标志和结果。
 
-<LinkCard title="ambercast heal" href="/ambercast/zh-cn/reference/cli/heal/" description="了解使用回放隔离的 heal 命令。" />
+- [ambercast heal](/ambercast/zh-cn/reference/cli/heal/): 了解使用回放隔离的 heal 命令。
 
-<LinkCard title="执行计划中的机密" href="/ambercast/zh-cn/spec/secrets/" description="了解决定机密可在何处填入的规则。" />
+- [执行计划中的机密](/ambercast/zh-cn/spec/secrets/): 了解决定机密可在何处填入的规则。
 
-<LinkCard title="UI 变更后的测试自愈" href="/ambercast/zh-cn/tutorials/repair-your-first-drift/" description="在练习应用中尝试修复发生漂移的执行计划。" />
+- [UI 变更后的测试自愈](/ambercast/zh-cn/tutorials/repair-your-first-drift/): 在练习应用中尝试修复发生漂移的执行计划。
 
-## 保存的浏览器状态 \{#saved-browser-state}
+## 保存的浏览器状态 {#saved-browser-state}
 
 将 `auth/admin.json` 等状态文件加入 `.gitignore`，并将其视为凭据。不要将文件内容粘贴到提示词、报告或聊天中。使用仅具备测试所需权限的测试账号。避免使用真实个人账号或管理员账号；测试管理员角色时，应使用专用测试账号。
 
@@ -754,19 +726,16 @@ npx ambercast check --list
 # 选择 AI 提供商
 Source: https://kotarotsubaki.github.io/ambercast/zh-cn/how-to/choose-ai-provider/
 
-import { Steps, LinkCard } from '@astrojs/starlight/components';
-
 三选一：需要可复现的运行时在配置中固定提供商，更看重可用性时交给 `auto`，只想改一次时用 `--ai` 覆盖。
 
-## 前置条件 \{#prerequisites}
+## 前置条件 {#prerequisites}
 
 `ai.provider` 接受 `claude`、`codex` 或 `auto`。不设置时，默认值为 `auto`。
 
-## 操作步骤 \{#steps}
+## 操作步骤 {#steps}
 
-<Steps>
 
-1. ## 在配置中固定提供商 \{#pin-provider}
+1. ## 在配置中固定提供商 {#pin-provider}
 
    把下面的内容写入 `ambercast.config.json`。它的 `$schema` 是已发布的配置 Schema URL。若可用的是 Codex，把 `claude` 替换为 `codex`。
 
@@ -776,11 +745,11 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 
    优先级从高到低依次为 `--ai`、`AMBERCAST_AI_PROVIDER`、配置文件。只有前两者都未设置时，固定才会生效。
 
-2. ## 交给 auto 以保证可用性 \{#use-auto}
+2. ## 交给 auto 以保证可用性 {#use-auto}
 
    两种覆盖都未设置，且更看重可用性而不是固定某个提供商时，省略 `ai.provider`。`auto` 先探测 Claude，再探测 Codex，使用第一个可用的提供商。
 
-3. ## 用命令只覆盖一次 \{#override-once}
+3. ## 用命令只覆盖一次 {#override-once}
 
    ```bash
    npx ambercast generate --ai codex
@@ -790,38 +759,34 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 
    `--ai` 接受 `claude` 和 `codex`。传入其他值时，命令以退出码 `2` 结束。
 
-</Steps>
 
-## 验证 \{#verification}
+## 验证 {#verification}
 
 `npx ambercast generate --list` 只能确认 Prompt 的选取，因为它在解析提供商之前就已返回。要验证提供商，请运行全新、过期或带 `--force` 的生成，让流程进入 AI 执行。
 
-## 相关链接 \{#related}
+## 相关链接 {#related}
 
-<LinkCard title="配置" href="/ambercast/zh-cn/reference/configuration/" description="了解包括 ai.provider 在内的配置键。" />
+- [配置](/ambercast/zh-cn/reference/configuration/): 了解包括 ai.provider 在内的配置键。
 
-<LinkCard title="环境变量" href="/ambercast/zh-cn/reference/environment-variables/" description="了解 AMBERCAST_AI_PROVIDER 的作用。" />
+- [环境变量](/ambercast/zh-cn/reference/environment-variables/): 了解 AMBERCAST_AI_PROVIDER 的作用。
 
-<LinkCard title="ambercast generate" href="/ambercast/zh-cn/reference/cli/generate/" description="了解 generate 的全部标志，以及何时调用 AI。" />
+- [ambercast generate](/ambercast/zh-cn/reference/cli/generate/): 了解 generate 的全部标志，以及何时调用 AI。
 
 ---
 
 # 选择要运行的测试
 Source: https://kotarotsubaki.github.io/ambercast/zh-cn/how-to/select-tests/
 
-import { Steps, LinkCard } from '@astrojs/starlight/components';
-
 按路径、模式过滤或配置排除，选择要运行的测试 prompt。
 
-## 前提条件 \{#prerequisites}
+## 前提条件 {#prerequisites}
 
 默认发现机制匹配 `**/*.test.md`，并忽略 runs、执行计划以及定位缓存伴生文件。
 
-## 操作步骤 \{#steps}
+## 操作步骤 {#steps}
 
-<Steps>
 
-1. ## 直接指定文件 \{#direct-path}
+1. ## 直接指定文件 {#direct-path}
 
    ```bash
    npx ambercast run tests/ambercast/sign-in.test.md --list
@@ -829,7 +794,7 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 
    位置参数是字面 prompt 路径。`--list` 不执行回放，直接返回结果。
 
-2. ## 用正则表达式过滤 \{#grep-filter}
+2. ## 用正则表达式过滤 {#grep-filter}
 
    ```bash
    npx ambercast run --grep 'sign-in' --list
@@ -837,7 +802,7 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 
    解析器会构建一个用于发现过滤的正则表达式。`--grep` 之外的 [run 的全部标志](/ambercast/zh-cn/reference/cli/run/#flags)也可在此确认。
 
-3. ## 在配置中排除路径 \{#config-ignore}
+3. ## 在配置中排除路径 {#config-ignore}
 
    在有效配置中写入以下键。
 
@@ -850,7 +815,7 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 
    匹配的 `testIgnore` 会排除某个路径，即使它同时匹配 `testMatch`。`testMatch`、`testIgnore` 的匹配规则见[发现模式](/ambercast/zh-cn/reference/discovery-patterns/)，配置文件的完整写法见[配置](/ambercast/zh-cn/reference/configuration/)。
 
-4. ## 传入以连字符开头的路径 \{#literal-dash-path}
+4. ## 传入以连字符开头的路径 {#literal-dash-path}
 
    ```bash
    npx ambercast run --list -- --literal.test.md
@@ -858,34 +823,30 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 
    把字面路径放在 `--` 之后。像 `--list` 这样的标志要放在 `--` 之前：`--` 之后的所有参数都会被当作字面位置路径，因此末尾的 `--list` 会被当作文件名处理。
 
-</Steps>
 
-## 验证 \{#verification}
+## 验证 {#verification}
 
 当 `--list` 报告了选中的路径时，退出码为 `0`。仅在有意为之时，才用 `--allow-empty` 处理零匹配的结果。
 
-## 相关链接 \{#related}
+## 相关链接 {#related}
 
-<LinkCard title="ambercast generate" href="/ambercast/zh-cn/reference/cli/generate/" description="查看使用相同选择规则的 generate 命令。" />
+- [ambercast generate](/ambercast/zh-cn/reference/cli/generate/): 查看使用相同选择规则的 generate 命令。
 
 ---
 
 # 控制定位缓存回写
 Source: https://kotarotsubaki.github.io/ambercast/zh-cn/how-to/control-grounding-writeback/
 
-import { Steps, LinkCard } from '@astrojs/starlight/components';
-
 选择本地如何保存变更后的定位缓存，并在 CI 中保持关闭回写。
 
-## 前置条件 \{#prerequisites}
+## 前置条件 {#prerequisites}
 
 `grounding.localWriteBack` 接受 `auto` 或 `explicit`。`ci.updateGroundingCache` 是布尔值。
 
-## 操作步骤 \{#steps}
+## 操作步骤 {#steps}
 
-<Steps>
 
-1. ## 确认本地默认行为 \{#keep-local-default}
+1. ## 确认本地默认行为 {#keep-local-default}
 
    在本地，变更后的定位缓存会自动回写。这是默认行为，与下面的配置含义相同。它的 `$schema` 是已发布的配置 Schema URL。
 
@@ -893,7 +854,7 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
    {"$schema":"https://kotarotsubaki.github.io/ambercast/schemas/config.schema.json","grounding":{"localWriteBack":"auto"}}
    ```
 
-2. ## 审查后再回写 \{#review-before-writing}
+2. ## 审查后再回写 {#review-before-writing}
 
    想先查看 diff 再保留，就把下面的键添加到有效的配置文件中。
 
@@ -911,13 +872,12 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
    npx ambercast run --update-cache tests/ambercast/<name>.test.md
    ```
 
-3. ## 在 CI 中保持关闭回写 \{#keep-ci-off}
+3. ## 在 CI 中保持关闭回写 {#keep-ci-off}
 
    保持 `ci.updateGroundingCache` 为 false，也不要传入 `--update-cache`。CI 默认不回写。在 CI 中，只有传入 `--update-cache` 或 `ci.updateGroundingCache: true` 时才会回写，且 `localWriteBack` 会被忽略。全部条件见 [run 的回写门禁](/ambercast/zh-cn/reference/cli/run/#grounding-write-back)。
 
-</Steps>
 
-## 验证 \{#verification}
+## 验证 {#verification}
 
 ```bash
 npx ambercast run --json tests/ambercast/<name>.test.md
@@ -925,32 +885,29 @@ npx ambercast run --json tests/ambercast/<name>.test.md
 
 只有整批全部通过时，退出码才为 `0`。提交之前先检查定位缓存的 diff，方法见[审查生成的 diff](/ambercast/zh-cn/how-to/review-generated-diffs/)。
 
-## 相关链接 \{#related}
+## 相关链接 {#related}
 
-<LinkCard title="配置" href="/ambercast/zh-cn/reference/configuration/" description="了解定位缓存和 CI 的配置键。" />
+- [配置](/ambercast/zh-cn/reference/configuration/): 了解定位缓存和 CI 的配置键。
 
-<LinkCard title="ambercast run" href="/ambercast/zh-cn/reference/cli/run/" description="了解包括 --update-cache 在内的 run 全部标志。" />
+- [ambercast run](/ambercast/zh-cn/reference/cli/run/): 了解包括 --update-cache 在内的 run 全部标志。
 
-<LinkCard title="审查生成的 diff" href="/ambercast/zh-cn/how-to/review-generated-diffs/" description="提交之前，先审查回写产生的 diff。" />
+- [审查生成的 diff](/ambercast/zh-cn/how-to/review-generated-diffs/): 提交之前，先审查回写产生的 diff。
 
 ---
 
 # 审查生成的 diff
 Source: https://kotarotsubaki.github.io/ambercast/zh-cn/how-to/review-generated-diffs/
 
-import { Steps, LinkCard } from '@astrojs/starlight/components';
-
 列出所有变更文件，依次审查 Prompt、执行计划和定位缓存，最后运行 `check`。
 
-## 前置条件 \{#prerequisites}
+## 前置条件 {#prerequisites}
 
 解析器通过固定后缀，把 Prompt 对应到它的执行计划和定位缓存伴生文件：`<name>.ambercast.plan.json` 与 `<name>.ambercast.grounding.json`。
 
-## 操作步骤 \{#steps}
+## 操作步骤 {#steps}
 
-<Steps>
 
-1. ## 列出变更的文件 \{#list-changes}
+1. ## 列出变更的文件 {#list-changes}
 
    ```bash
    git status --short
@@ -958,19 +915,19 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 
    对每个未跟踪的 Prompt、执行计划或定位缓存路径，检查其完整内容，或运行 `git diff --no-index /dev/null <path>`。对已跟踪且发生变更的文件，运行 `git diff -- <path>`；文件已暂存时，运行 `git diff HEAD -- <path>`。这样在审查含义之前，就能确定完整的候选文件集。
 
-2. ## 审查 Prompt \{#review-prompt}
+2. ## 审查 Prompt {#review-prompt}
 
    阅读 `tests/ambercast/<name>.test.md`，说明预期的用户结果。Prompt 规范化只会改变开头的一个 BOM 和换行符的表示。
 
-3. ## 审查执行计划 \{#review-plan}
+3. ## 审查执行计划 {#review-plan}
 
    阅读 `tests/ambercast/<name>.ambercast.plan.json`，把生成的步骤与该结果比对。执行计划是单独的派生伴生文件。
 
-4. ## 审查定位缓存 \{#review-grounding}
+4. ## 审查定位缓存 {#review-grounding}
 
    阅读 `tests/ambercast/<name>.ambercast.grounding.json`，区分解析变化与意图变化。定位缓存也是单独的派生伴生文件。当 `grounding.repositoryPolicy` 为 `uncommitted` 时，可能没有定位缓存文件，此时跳过这一步。
 
-5. ## 检查新鲜度 \{#check-freshness}
+5. ## 检查新鲜度 {#check-freshness}
 
    ```bash
    npx ambercast check tests/ambercast/<name>.test.md
@@ -978,46 +935,42 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 
    `check` 不具备写入、浏览器或提供商能力。
 
-</Steps>
 
-## 验证 \{#verification}
+## 验证 {#verification}
 
 只有被接受的这一对文件为 fresh 时，`check` 的退出码才为 `0`。在 `uncommitted` 策略下没有定位缓存文件时，它会报告 `fresh-without-grounding`，退出码同样为 `0`。
 
-## 相关链接 \{#related}
+## 相关链接 {#related}
 
-<LinkCard title="执行计划文档" href="/ambercast/zh-cn/spec/plan-document/" description="了解执行计划的结构。" />
+- [执行计划文档](/ambercast/zh-cn/spec/plan-document/): 了解执行计划的结构。
 
-<LinkCard title="定位缓存文档" href="/ambercast/zh-cn/spec/grounding-document/" description="了解定位缓存文件的结构。" />
+- [定位缓存文档](/ambercast/zh-cn/spec/grounding-document/): 了解定位缓存文件的结构。
 
-<LinkCard title="ambercast check" href="/ambercast/zh-cn/reference/cli/check/" description="了解 check 的全部标志和结果。" />
+- [ambercast check](/ambercast/zh-cn/reference/cli/check/): 了解 check 的全部标志和结果。
 
-<LinkCard title="文件布局" href="/ambercast/zh-cn/reference/file-layout/" description="了解伴生文件的存放位置。" />
+- [文件布局](/ambercast/zh-cn/reference/file-layout/): 了解伴生文件的存放位置。
 
-<LinkCard title="在不同版本间升级" href="/ambercast/zh-cn/how-to/upgrade/" description="了解版本升级之后如何处理执行计划。" />
+- [在不同版本间升级](/ambercast/zh-cn/how-to/upgrade/): 了解版本升级之后如何处理执行计划。
 
 ---
 
 # 在 Git 中管理产物
 Source: https://kotarotsubaki.github.io/ambercast/zh-cn/how-to/manage-artifacts-in-git/
 
-import { Steps, LinkCard } from '@astrojs/starlight/components';
-
 把提示词、执行计划和定位缓存一起暂存，并让 Git 忽略运行记录目录。
 
-## 前置条件 \{#prerequisites}
+## 前置条件 {#prerequisites}
 
 默认的定位缓存策略是 `repositoryPolicy: "committed"`。默认的运行记录目录是 `tests/ambercast/.runs`。
 
-## 操作步骤 \{#steps}
+## 操作步骤 {#steps}
 
-<Steps>
 
-1. ## 暂存三个文件 \{#stage-companions}
+1. ## 暂存三个文件 {#stage-companions}
 
    策略为 `committed` 时，暂存 `<name>.test.md`、`<name>.ambercast.plan.json` 和 `<name>.ambercast.grounding.json`。解析器定义了这两个相邻的伴生文件后缀。详见[文件布局](/ambercast/zh-cn/reference/file-layout/#companions)。
 
-2. ## 忽略运行证据 \{#ignore-runs}
+2. ## 忽略运行证据 {#ignore-runs}
 
    把配置的 `runsDir` 添加到 `.gitignore`。使用默认值时，添加下面这一行。
 
@@ -1027,7 +980,7 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 
    `runsDir` 可以配置。每次运行会在它下面各自的调用目录中写入一份 `report.json`。
 
-3. ## 把定位缓存留在本地 \{#keep-grounding-local}
+3. ## 把定位缓存留在本地 {#keep-grounding-local}
 
    如果把定位缓存当作本地缓存，就把 `repositoryPolicy` 设为 `uncommitted`。只有这种情况才需要做这一步和下一步。`$schema` 的值是已发布的配置 Schema URL。
 
@@ -1035,7 +988,7 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
    {"$schema":"https://kotarotsubaki.github.io/ambercast/schemas/config.schema.json","grounding":{"repositoryPolicy":"uncommitted"}}
    ```
 
-4. ## 忽略本地的定位缓存 \{#ignore-local-grounding}
+4. ## 忽略本地的定位缓存 {#ignore-local-grounding}
 
    设为 `uncommitted` 后，再把下面这一行添加到 `.gitignore`。如果 `testDir` 与默认值不同，就把 `tests/ambercast` 换成它。
 
@@ -1045,9 +998,8 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 
    解析器只在 `testDir` 内部查找定位缓存的伴生文件，并且只认固定后缀 `.ambercast.grounding.json`。因此执行计划仍被追踪，只有本地的定位缓存被忽略。
 
-</Steps>
 
-## 验证 \{#verification}
+## 验证 {#verification}
 
 ```bash
 git status --short
@@ -1057,38 +1009,35 @@ git status --short
 - 策略为 `uncommitted` 时，应看到执行计划，但看不到 `testDir` 内的 `*.ambercast.grounding.json`。
 - 配置的 `runsDir` 已被忽略时，不应看到运行证据。
 
-## 相关链接 \{#related}
+## 相关链接 {#related}
 
-<LinkCard title="文件布局" href="/ambercast/zh-cn/reference/file-layout/" description="了解提示词旁边有哪些文件，以及运行证据存放的位置。" />
+- [文件布局](/ambercast/zh-cn/reference/file-layout/): 了解提示词旁边有哪些文件，以及运行证据存放的位置。
 
-<LinkCard title="配置" href="/ambercast/zh-cn/reference/configuration/" description="了解 repositoryPolicy 和 runsDir 等配置键。" />
+- [配置](/ambercast/zh-cn/reference/configuration/): 了解 repositoryPolicy 和 runsDir 等配置键。
 
-<LinkCard title="执行计划文档" href="/ambercast/zh-cn/spec/plan-document/" description="了解执行计划文件的格式。" />
+- [执行计划文档](/ambercast/zh-cn/spec/plan-document/): 了解执行计划文件的格式。
 
-<LinkCard title="定位缓存文档" href="/ambercast/zh-cn/spec/grounding-document/" description="了解定位缓存文件的格式。" />
+- [定位缓存文档](/ambercast/zh-cn/spec/grounding-document/): 了解定位缓存文件的格式。
 
-<LinkCard title="控制定位缓存回写" href="/ambercast/zh-cn/how-to/control-grounding-writeback/" description="决定变更后的定位缓存是否回写。" />
+- [控制定位缓存回写](/ambercast/zh-cn/how-to/control-grounding-writeback/): 决定变更后的定位缓存是否回写。
 
 ---
 
 # 在其他 CI 平台上运行
 Source: https://kotarotsubaki.github.io/ambercast/zh-cn/how-to/run-on-other-ci/
 
-import { Steps, LinkCard } from '@astrojs/starlight/components';
-
 在已检出代码的作业里，先运行 `check` 再运行 `run`，并关闭修复和回写。
 
-## 前置条件 \{#prerequisites}
+## 前置条件 {#prerequisites}
 
 你使用 GitLab CI 或通用运行器，作业已检出代码。`run` 的标志包括 `--resolve`、`--update-cache`、`--allow-empty` 和 `--list`，没有 `--config` 选项。
 
 定位缓存未命中时的默认行为已经是失败关闭。CI 不需要额外标志来抑制 AI 解析。
 
-## 操作步骤 \{#steps}
+## 操作步骤 {#steps}
 
-<Steps>
 
-1. ## 安装 Chromium \{#install-browser}
+1. ## 安装 Chromium {#install-browser}
 
    安装项目的 Node 依赖，然后安装 Chromium。用平台的缓存机制缓存浏览器安装目录。
 
@@ -1098,7 +1047,7 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 
    回放已完成定位的执行计划时，可以不选择 AI 提供商。
 
-2. ## 先运行 check，再运行 run \{#check-then-run}
+2. ## 先运行 check，再运行 run {#check-then-run}
 
    ```bash
    npx ambercast check && npx ambercast run
@@ -1106,7 +1055,7 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 
    有了 `&&`，只有 `check` 退出码为 `0` 时才会运行 `run`。`run` 会在它的调用目录中写入一份报告。
 
-3. ## 限制上传的内容 \{#limit-uploads}
+3. ## 限制上传的内容 {#limit-uploads}
 
    报告中的步骤结果可能保留 `actual` 文本和无障碍快照。上传 `report.json` 之前，先落实事先审查、受限访问和较短保留期。只有这些控制措施都已落实时才上传。
 
@@ -1114,46 +1063,42 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 
    安全扫描检测不到 Canvas、图像或 CSS 渲染的像素，也检测不到扫描与截图之间发生的变化。
 
-4. ## 保持修复和回写关闭 \{#keep-heal-off}
+4. ## 保持修复和回写关闭 {#keep-heal-off}
 
    不要调用 `heal`，也不要传入 `--update-cache`。CI 的默认值是 `ci.heal: false` 和 `ci.updateGroundingCache: false`。要在 CI 中真正修复，需通过 `ci.heal: true` 明确选择加入。
 
-</Steps>
 
-## 验证 \{#verification}
+## 验证 {#verification}
 
 以进程退出码作为作业的判定依据。不可信的产物对应退出码 `4`，环境故障对应退出码 `3`，二者是不同的类别。取值见[退出码表](/ambercast/zh-cn/reference/exit-codes/#exit-code-table)。
 
-## 相关链接 \{#related}
+## 相关链接 {#related}
 
-<LinkCard title="在 GitHub Actions 中运行 ambercast" href="/ambercast/zh-cn/tutorials/github-actions/" description="在 GitHub Actions 中运行同样的流程。" />
+- [在 GitHub Actions 中运行 ambercast](/ambercast/zh-cn/tutorials/github-actions/): 在 GitHub Actions 中运行同样的流程。
 
-<LinkCard title="ambercast check" href="/ambercast/zh-cn/reference/cli/check/" description="了解 check 的报告内容和退出码。" />
+- [ambercast check](/ambercast/zh-cn/reference/cli/check/): 了解 check 的报告内容和退出码。
 
-<LinkCard title="ambercast run" href="/ambercast/zh-cn/reference/cli/run/" description="了解 run 的全部标志。" />
+- [ambercast run](/ambercast/zh-cn/reference/cli/run/): 了解 run 的全部标志。
 
-<LinkCard title="退出码" href="/ambercast/zh-cn/reference/exit-codes/" description="了解退出码及其优先级。" />
+- [退出码](/ambercast/zh-cn/reference/exit-codes/): 了解退出码及其优先级。
 
-<LinkCard title="配置" href="/ambercast/zh-cn/reference/configuration/" description="了解 ci.heal 和 ci.updateGroundingCache 等配置键。" />
+- [配置](/ambercast/zh-cn/reference/configuration/): 了解 ci.heal 和 ci.updateGroundingCache 等配置键。
 
 ---
 
 # 恢复过期的产物
 Source: https://kotarotsubaki.github.io/ambercast/zh-cn/how-to/recover-stale-artifacts/
 
-import { Steps, LinkCard } from '@astrojs/starlight/components';
-
 读取 `check` 的状态，执行该状态对应的操作，再运行一次 `check`。
 
-## 前置条件 \{#prerequisites}
+## 前置条件 {#prerequisites}
 
 `check` 是只读的。它不使用提供商、浏览器、事件接收器或可变存储。
 
-## 操作步骤 \{#steps}
+## 操作步骤 {#steps}
 
-<Steps>
 
-1. ## 读取 check 的状态 \{#read-status}
+1. ## 读取 check 的状态 {#read-status}
 
    ```bash
    npx ambercast check --json
@@ -1161,17 +1106,16 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 
    在下一节的表中，找到每个已报告的状态。
 
-2. ## 按状态执行对应操作 \{#apply-action}
+2. ## 按状态执行对应操作 {#apply-action}
 
    执行该状态所在行的操作。命令里的 `<name>` 要换成去掉 `.test.md` 后的提示词文件名，例如 `login.test.md` 对应 `login`。
 
-3. ## 检查变更 \{#review-changes}
+3. ## 检查变更 {#review-changes}
 
    提交变更后的执行计划或定位缓存之前，先阅读它的 diff。见[审查生成的 diff](/ambercast/zh-cn/how-to/review-generated-diffs/)。
 
-</Steps>
 
-## 按状态处理 \{#stale}
+## 按状态处理 {#stale}
 
 | 状态 | 操作 | 预期结果 |
 | --- | --- | --- |
@@ -1192,46 +1136,43 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 
 在本机运行 `npx ambercast run --resolve --update-cache tests/ambercast/<name>.test.md` 重新绑定元素，做法与[生成器变更后重新定位](/ambercast/zh-cn/how-to/upgrade/#reground-after-producer-change)的第 3 步相同。
 
-## 验证 \{#verification}
+## 验证 {#verification}
 
 再次运行 `npx ambercast check --json`。只有没有更高优先级的候选状态时，才会退出 `0`。优先级见[聚合优先级](/ambercast/zh-cn/reference/exit-codes/#aggregation-priority)。
 
-## 相关链接 \{#related}
+## 相关链接 {#related}
 
-<LinkCard title="ambercast check" href="/ambercast/zh-cn/reference/cli/check/" description="了解 check 的状态和只读约定。" />
+- [ambercast check](/ambercast/zh-cn/reference/cli/check/): 了解 check 的状态和只读约定。
 
-<LinkCard title="ambercast generate" href="/ambercast/zh-cn/reference/cli/generate/" description="了解 generate 的结果和退出码。" />
+- [ambercast generate](/ambercast/zh-cn/reference/cli/generate/): 了解 generate 的结果和退出码。
 
-<LinkCard title="错误代码" href="/ambercast/zh-cn/reference/error-codes/" description="了解全部错误代码。" />
+- [错误代码](/ambercast/zh-cn/reference/error-codes/): 了解全部错误代码。
 
-<LinkCard title="退出码" href="/ambercast/zh-cn/reference/exit-codes/" description="了解退出码及其优先级。" />
+- [退出码](/ambercast/zh-cn/reference/exit-codes/): 了解退出码及其优先级。
 
-<LinkCard title="ambercast heal" href="/ambercast/zh-cn/reference/cli/heal/" description="了解 heal 如何修复发生漂移的执行计划。" />
+- [ambercast heal](/ambercast/zh-cn/reference/cli/heal/): 了解 heal 如何修复发生漂移的执行计划。
 
-<LinkCard title="审查生成的 diff" href="/ambercast/zh-cn/how-to/review-generated-diffs/" description="提交之前，先阅读变更后的执行计划和定位缓存。" />
+- [审查生成的 diff](/ambercast/zh-cn/how-to/review-generated-diffs/): 提交之前，先阅读变更后的执行计划和定位缓存。
 
 ---
 
 # 在不同版本间升级
 Source: https://kotarotsubaki.github.io/ambercast/zh-cn/how-to/upgrade/
 
-import { Steps, LinkCard } from '@astrojs/starlight/components';
-
 升级前先阅读 BREAKING 条目，升级后按 `check` 的结果重新生成执行计划。
 
-## 前置条件 \{#prerequisites}
+## 前置条件 {#prerequisites}
 
 某个版本的 BREAKING 条目如果改变了 producer 指纹，现有的执行计划就会过期，需要重新生成。0.2.0 的条目就是一个例子，它写明了对 `inputsDigest` 的影响。见[变更日志](/ambercast/zh-cn/reference/changelog/#release-020)。
 
-## 操作步骤 \{#steps}
+## 操作步骤 {#steps}
 
-<Steps>
 
-1. ## 阅读破坏性变更 \{#read-breaking}
+1. ## 阅读破坏性变更 {#read-breaking}
 
    更改依赖之前，先阅读目标版本的 BREAKING 部分。
 
-2. ## 升级并运行 check \{#upgrade-and-check}
+2. ## 升级并运行 check {#upgrade-and-check}
 
    用项目的包管理器升级 ambercast，然后运行 `check`。它会返回报告，发现不可信的结果时选择退出码 `4`。
 
@@ -1239,7 +1180,7 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
    npx ambercast check --json
    ```
 
-3. ## 重新生成过期的执行计划 \{#regenerate-stale}
+3. ## 重新生成过期的执行计划 {#regenerate-stale}
 
    如果 `check` 退出码为 `4`，就运行 `generate`，并阅读执行计划和定位缓存的 diff。做法见[审查生成的 diff](/ambercast/zh-cn/how-to/review-generated-diffs/)。
 
@@ -1247,13 +1188,12 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
    npx ambercast generate
    ```
 
-4. ## 一起提交 \{#commit-together}
+4. ## 一起提交 {#commit-together}
 
    把依赖和已接受的伴生文件变更一起提交。然后再运行一次 `check`，让最终状态可以观察。
 
-</Steps>
 
-## 迁移机密授权 \{#migrate-secret-grants}
+## 迁移机密授权 {#migrate-secret-grants}
 
 为 Plan v2 创建的提示词可能包含旧版机密授权行。请从提示词中删除每一行授权。旧语法会被拒绝，不能原地迁移。
 
@@ -1263,7 +1203,7 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 
 然后运行 `npx ambercast generate --force <file>`，并回答新的同意提示。对于 CI 或其他非交互环境，请先把已审查的名称添加到 `secrets.allow`。重新生成的执行计划使用 v3 的同意和许可列表模型。
 
-## 生成器变更后重新定位 \{#reground-after-producer-change}
+## 生成器变更后重新定位 {#reground-after-producer-change}
 
 生成器指令或响应契约发生变化后，producer 指纹随之改变，早期版本生成的执行计划会过期。重新生成执行计划会把其定位缓存替换为空缓存，下面的步骤会让每个元素步骤重新绑定。Plan 5 和 Grounding 4 保持不变。
 
@@ -1290,54 +1230,50 @@ CLI 的 `--strict` 选项和 MCP 的 `strict` 参数已移除。请从调用中�
 
 `generate` 和 `heal` 的 Stage 2 也会拒绝 `navigate` URL 中出现在 `{{run.…}}` 引用之外的 `{{`。如果提示词要求使用包含双花括号的字面地址，请将左右双花括号分别写成 `%7B%7B` 和 `%7D%7D`。查询字符串或片段编码后的字节不同，因此不解码的客户端路由器可能将其视为另一个地址。
 
-## 验证 \{#verification}
+## 验证 {#verification}
 
 接受重新生成的结果后，`npx ambercast check` 退出码为 `0`。
 
-## 相关链接 \{#related}
+## 相关链接 {#related}
 
-<LinkCard title="变更日志" href="/ambercast/zh-cn/reference/changelog/" description="阅读每个版本的 BREAKING 条目。" />
+- [变更日志](/ambercast/zh-cn/reference/changelog/): 阅读每个版本的 BREAKING 条目。
 
-<LinkCard title="新鲜度与摘要" href="/ambercast/zh-cn/spec/freshness/" description="了解执行计划在什么条件下过期。" />
+- [新鲜度与摘要](/ambercast/zh-cn/spec/freshness/): 了解执行计划在什么条件下过期。
 
-<LinkCard title="ambercast check" href="/ambercast/zh-cn/reference/cli/check/" description="了解 check 的状态和退出码。" />
+- [ambercast check](/ambercast/zh-cn/reference/cli/check/): 了解 check 的状态和退出码。
 
-<LinkCard title="ambercast generate" href="/ambercast/zh-cn/reference/cli/generate/" description="了解 generate 的结果和退出码。" />
+- [ambercast generate](/ambercast/zh-cn/reference/cli/generate/): 了解 generate 的结果和退出码。
 
-<LinkCard title="审查生成的 diff" href="/ambercast/zh-cn/how-to/review-generated-diffs/" description="提交之前，先阅读重新生成的执行计划和定位缓存。" />
+- [审查生成的 diff](/ambercast/zh-cn/how-to/review-generated-diffs/): 提交之前，先阅读重新生成的执行计划和定位缓存。
 
 ---
 
 # 常见故障排查
 Source: https://kotarotsubaki.github.io/ambercast/zh-cn/how-to/troubleshoot/
 
-import { Steps, LinkCard } from '@astrojs/starlight/components';
-
 保留失败命令的输出，执行与症状对应的操作，再重新运行受影响的最小命令。
 
-## 前置条件 \{#prerequisites}
+## 前置条件 {#prerequisites}
 
 命令的调用本身必须有效。传入无效标志、格式错误的命令参数或缺失选项值时，命令会把用法说明写入 stderr，并以退出码 `2` 结束，不生成报告封装体。
 
-## 操作步骤 \{#steps}
+## 操作步骤 {#steps}
 
-<Steps>
 
-1. ## 找到匹配的症状 \{#match-symptom}
+1. ## 找到匹配的症状 {#match-symptom}
 
    保留失败命令的输出。需要报告时，加上 `--json` 重新运行。在下一节的表中，找到与它匹配的症状。
 
-2. ## 执行对应操作 \{#apply-action}
+2. ## 执行对应操作 {#apply-action}
 
    执行该行的操作。准确的错误词汇见[错误代码](/ambercast/zh-cn/reference/error-codes/)，进程状态码的取值和优先级见[退出码](/ambercast/zh-cn/reference/exit-codes/#priority)。
 
-3. ## 重新运行最小的命令 \{#rerun-smallest}
+3. ## 重新运行最小的命令 {#rerun-smallest}
 
    重新运行受影响的最小命令。
 
-</Steps>
 
-## 症状与处理 \{#symptom-table}
+## 症状与处理 {#symptom-table}
 
 | 症状 | 原因 | 下一步操作 |
 | --- | --- | --- |
@@ -1352,56 +1288,53 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 | 断言失败 | 回放的用例存在失败的证据。 | 阅读报告，修复应用或提示词，然后重新运行。 |
 | 选区为空 | 没有提示词与所请求的选区匹配。 | 修正选区。只有确实要选空时才使用 `--allow-empty`。 |
 
-## 验证 \{#verification}
+## 验证 {#verification}
 
 重新运行受影响的最小命令。只有不再存在更高优先级的条件时，退出码才为 `0`。
 
-## 相关链接 \{#related}
+## 相关链接 {#related}
 
-<LinkCard title="错误代码" href="/ambercast/zh-cn/reference/error-codes/" description="了解准确的错误词汇。" />
+- [错误代码](/ambercast/zh-cn/reference/error-codes/): 了解准确的错误词汇。
 
-<LinkCard title="退出码" href="/ambercast/zh-cn/reference/exit-codes/" description="了解退出码及其优先级。" />
+- [退出码](/ambercast/zh-cn/reference/exit-codes/): 了解退出码及其优先级。
 
-<LinkCard title="ambercast check" href="/ambercast/zh-cn/reference/cli/check/" description="了解 check 的状态。" />
+- [ambercast check](/ambercast/zh-cn/reference/cli/check/): 了解 check 的状态。
 
-<LinkCard title="ambercast generate" href="/ambercast/zh-cn/reference/cli/generate/" description="了解 generate 的结果。" />
+- [ambercast generate](/ambercast/zh-cn/reference/cli/generate/): 了解 generate 的结果。
 
-<LinkCard title="ambercast run" href="/ambercast/zh-cn/reference/cli/run/" description="了解 run 的标志和结果。" />
+- [ambercast run](/ambercast/zh-cn/reference/cli/run/): 了解 run 的标志和结果。
 
-<LinkCard title="ambercast heal" href="/ambercast/zh-cn/reference/cli/heal/" description="了解 heal 的行为和它报告的内容。" />
+- [ambercast heal](/ambercast/zh-cn/reference/cli/heal/): 了解 heal 的行为和它报告的内容。
 
-<LinkCard title="恢复过期的产物" href="/ambercast/zh-cn/how-to/recover-stale-artifacts/" description="了解每个 check 状态对应的操作。" />
+- [恢复过期的产物](/ambercast/zh-cn/how-to/recover-stale-artifacts/): 了解每个 check 状态对应的操作。
 
-<LinkCard title="管理机密" href="/ambercast/zh-cn/how-to/manage-secrets/" description="批准机密名称并传入它们的值。" />
+- [管理机密](/ambercast/zh-cn/how-to/manage-secrets/): 批准机密名称并传入它们的值。
 
-<LinkCard title="配置目标环境" href="/ambercast/zh-cn/how-to/configure-targets/" description="设置目标环境和相关配置。" />
+- [配置目标环境](/ambercast/zh-cn/how-to/configure-targets/): 设置目标环境和相关配置。
 
 ---
 
 # 参与贡献
 Source: https://kotarotsubaki.github.io/ambercast/zh-cn/how-to/contribute/
 
-import { Steps, LinkCard } from '@astrojs/starlight/components';
-
 外部贡献者先提交 issue，再 fork 并创建分支，运行三项检查，最后提交 Pull Request。
 
-## 前置条件 \{#prerequisites}
+## 前置条件 {#prerequisites}
 
 项目的 package 声明了 `npm test`、`npm run typecheck` 和 `npm run lint` 脚本。
 
-## 操作步骤 \{#steps}
+## 操作步骤 {#steps}
 
-<Steps>
 
-1. ## 提交 issue \{#open-issue}
+1. ## 提交 issue {#open-issue}
 
    提交一个 issue，描述问题或提议。
 
-2. ## fork 并创建分支 \{#fork-and-branch}
+2. ## fork 并创建分支 {#fork-and-branch}
 
    fork 代码仓库，并为你的变更创建分支。
 
-3. ## 运行三项检查 \{#run-checks}
+3. ## 运行三项检查 {#run-checks}
 
    ```bash
    npm test
@@ -1409,31 +1342,30 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
    npm run lint
    ```
 
-4. ## 提交 Pull Request \{#open-pull-request}
+4. ## 提交 Pull Request {#open-pull-request}
 
    提交标题符合 Conventional Commit 规范的 Pull Request，并处理完它的评审讨论。
 
-</Steps>
 
-## 报告安全漏洞 \{#report-vulnerability}
+## 报告安全漏洞 {#report-vulnerability}
 
 请通过 GitHub Security Advisories 报告漏洞，不要创建公开 issue。提交一份包含版本、复现步骤和影响的私密报告。方针见[安全策略](/ambercast/zh-cn/reference/security-policy/)。
 
-## 维护者与 Agent 的工作流程 \{#maintainer-workflow}
+## 维护者与 Agent 的工作流程 {#maintainer-workflow}
 
 `AGENTS.md` 与 `.claude/` 描述了维护者的 AI Agent 自动化流程，并非外部贡献者的前置条件。外部 Pull Request 的检查在 CI 中运行。
 
 维护者或仓库 Agent 遵循 `AGENTS.md` 中的开发工作流程，包括其针对行为变更的测试顺序。
 
-## 验证 \{#verification}
+## 验证 {#verification}
 
 三个 package 命令退出码为 `0`，或者在移交前记录其失败信息。同时确认你的 Pull Request 已经打开。
 
-## 相关链接 \{#related}
+## 相关链接 {#related}
 
-<LinkCard title="安全策略" href="/ambercast/zh-cn/reference/security-policy/" description="了解如何报告漏洞，以及报告之后的处理方式。" />
+- [安全策略](/ambercast/zh-cn/reference/security-policy/): 了解如何报告漏洞，以及报告之后的处理方式。
 
-<LinkCard title="变更日志" href="/ambercast/zh-cn/reference/changelog/" description="了解每个版本的变更。" />
+- [变更日志](/ambercast/zh-cn/reference/changelog/): 了解每个版本的变更。
 
 ---
 

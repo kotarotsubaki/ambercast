@@ -6,9 +6,10 @@
  * here rather than in `lib/llms.mjs`, keeping the renderers pure and independently testable.
  *
  * Locale records follow `orderedPages`, which keeps the published indexes aligned with reader
- * navigation. How-it-works figures are inflated from their locale data before full-corpus
- * rendering so machine-readable output retains their information. Missing sources and invalid
- * publication states fail the build rather than silently omitting a published page.
+ * navigation. Full-corpus bodies are assembled through `buildLlmsBody` so the renderer receives
+ * Markdown and retains the information from each locale's how-it-works figure. Records are
+ * assembled before any artifacts are written so a source or conversion failure happens before
+ * any llms artifact of this run is written.
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -16,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { orderedPages } from '../src/sidebar.mjs';
 import { siteDescriptions } from '../src/data/site-descriptions.mjs';
 import { parseFrontmatter } from './lib/frontmatter.mjs';
-import { LLMS_OUTPUT_PATHS, buildPageUrl, inflateHowItWorks, renderLlmsFullTxt, renderLlmsPlannedTxt, renderLlmsTxt } from './lib/llms.mjs';
+import { LLMS_OUTPUT_PATHS, buildLlmsBody, buildPageUrl, renderLlmsFullTxt, renderLlmsPlannedTxt, renderLlmsTxt } from './lib/llms.mjs';
 
 const websiteRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const locales = ['en', 'ja', 'zh-cn'];
@@ -35,12 +36,21 @@ function sourcePath(locale, slug) {
 }
 
 function recordsFor(locale) {
+  // Reuse the locale's figure data across page records to avoid repeated reads.
+  // Pass it for every page so body assembly owns the decision to expand the figure.
+  const howItWorksJson = JSON.parse(
+    readFileSync(join(websiteRoot, 'src', 'data', 'how-it-works', `${locale}.json`), 'utf8')
+  );
   return orderedPages.map((page) => {
-    const source = readFileSync(sourcePath(locale, page.slug), 'utf8');
+    const sourceName = sourcePath(locale, page.slug);
+    const source = readFileSync(sourceName, 'utf8');
     const parsed = parseFrontmatter(source);
-    const body = page.slug === 'how-it-works'
-      ? inflateHowItWorks(parsed.body, JSON.parse(readFileSync(join(websiteRoot, 'src', 'data', 'how-it-works', `${locale}.json`), 'utf8')))
-      : parsed.body;
+    const body = buildLlmsBody({
+      slug: page.slug,
+      sourceName,
+      body: parsed.body,
+      figureJson: howItWorksJson,
+    });
     return { ...page, ...parsed, body, url: buildPageUrl(locale, page.slug) };
   });
 }

@@ -2,7 +2,7 @@
 name: ambercast
 description: Write and run ambercast prompt-only E2E tests for a web app. Author <name>.test.md prompts, drive generate / run / check / heal through the ambercast CLI, read the --json report and process exit code, and choose the next safe action. Use when the user asks for an E2E or browser test, mentions ambercast or a .test.md file, or wants an end-to-end check of a web app change.
 license: MIT
-compatibility: Requires the ambercast CLI (npx ambercast), Node.js 22.14 or newer, a Chromium binary installed with playwright-core, and an authenticated claude or codex CLI for the AI calls.
+compatibility: Requires the ambercast CLI (npx --no-install ambercast), Node.js 22.14 or newer, a Chromium binary installed with playwright-core, and an authenticated claude or codex CLI for the AI calls.
 ---
 
 # ambercast
@@ -18,13 +18,13 @@ Use this skill when the task is to verify a web app end to end through a real br
 Confirm the prerequisites before running anything:
 
 - Node.js 22.14 or newer.
-- A Chromium binary. Install it once with `npx playwright-core install chromium`.
+- A Chromium binary. Install it once with `npx --no-install playwright-core install chromium`, so the browser matches the installed `playwright-core`. If that command cannot find `playwright-core` (common with pnpm or Yarn Plug'n'Play), ask the user to install the Chromium build for the `playwright-core` version that `ambercast` depends on; do not drop `--no-install`.
 - An authenticated AI provider CLI: either `claude` (Claude Code) or `codex` (Codex CLI). By default the CLI probes both and uses the one that responds; `--ai` pins one for a single invocation.
 - The app under test is running and reachable. The default base URL is `http://localhost:3000`.
 - `ambercast.config.json` in the project root is optional. Without it, the defaults listed in the next section apply.
-- `npx ambercast init --yes` scaffolds that config, a sample prompt, a `.gitignore` line, and an AGENTS.md section; it writes four files, so treat it like any other change: get the user's approval before running it, because `--yes` only skips the CLI prompt and is not that approval.
+- `npx --no-install ambercast init --yes` scaffolds that config, a sample prompt, a `.gitignore` line, and an AGENTS.md section; it writes four files, so treat it like any other change: get the user's approval before running it, because `--yes` only skips the CLI prompt and is not that approval.
 
-Install `ambercast` as a dev dependency so that `npx ambercast <command>` resolves to the project's pinned version; do not rely on `npx` downloading it ad hoc.
+Install `ambercast` as a dev dependency. Before the first command, check that the project's `package.json` lists it and that `node_modules/.bin/ambercast` exists in the project or its workspace root. Run it from inside that project as `npx --no-install ambercast <command>`; `--no-install` makes npx stop instead of downloading a missing package, but it can still run a global or cached copy, so do not skip the check. If the check fails or npx stops, ask the user to install it; never retry without `--no-install`. With pnpm, use `pnpm exec ambercast`; with Yarn, use `yarn ambercast` (Yarn Plug'n'Play has no `node_modules`, so check `package.json` only).
 
 ## Project facts come from the project
 
@@ -38,7 +38,7 @@ Never assume paths or names from memory or from this skill. Read them from the p
 | Targets and their `baseUrl` | `targets.<name>.baseUrl` in `ambercast.config.json` (an object keyed by target name) | one target named `web-user` at `http://localhost:3000` |
 | Default target | `defaultTarget` in `ambercast.config.json` | `web-user` |
 | Saved browser state | Optional `targets.<name>.storageState`, for example `auth/admin.json` | none |
-| Which prompts exist | `npx ambercast generate --list --json` | |
+| Which prompts exist | `npx --no-install ambercast generate --list --json` | |
 
 Rules:
 
@@ -93,28 +93,28 @@ The bad example puts a real password in the prompt (describe filling in "the sav
 The everyday cycle is: implement the change, write or update the prompt, generate, run, read the report, fix, run again. Pass the prompt files you created or changed as positional arguments. Run the whole suite only when the user asks for a regression check or in CI.
 
 ```bash
-npx ambercast generate tests/ambercast/sign-in.test.md
-npx ambercast run --json tests/ambercast/sign-in.test.md
+npx --no-install ambercast generate tests/ambercast/sign-in.test.md
+npx --no-install ambercast run --json tests/ambercast/sign-in.test.md
 ```
 
 - `generate` calls the AI provider once per prompt that has no fresh plan and writes the plan and grounding files next to the prompt. It skips prompts whose plan is already fresh. Use `--force` only when the user explicitly asks for a regeneration.
 - `run` replays the plan in Chromium with no AI calls as long as the cached grounding still matches the page. On a grounding miss it fails by default. Add `--resolve` to allow AI fallback for that step:
 
 ```bash
-npx ambercast run --resolve --json tests/ambercast/sign-in.test.md
+npx --no-install ambercast run --resolve --json tests/ambercast/sign-in.test.md
 ```
 
 - Grounding changes found during a local run are persisted when `grounding.localWriteBack` is `auto` (the default). When it is `explicit`, pass `--update-cache`. In CI they are persisted only with `--update-cache` or with `ci.updateGroundingCache` set to true.
 - `check` is a read-only freshness inspection. It calls no AI provider and no browser, and writes nothing. Use it as the first CI gate:
 
 ```bash
-npx ambercast check --json
+npx --no-install ambercast check --json
 ```
 
 - `heal` repairs a plan whose grounding no longer matches the live UI. It rewrites plan and grounding files, so treat it as a destructive operation. Preview first:
 
 ```bash
-npx ambercast heal --dry-run --json tests/ambercast/sign-in.test.md
+npx --no-install ambercast heal --dry-run --json tests/ambercast/sign-in.test.md
 ```
 
 A dry run changes nothing and needs no approval. Before running `heal` without `--dry-run`, show the user the dry-run result and get explicit approval for exactly that repair. If the prompt, the config, or the plan changes after the dry run, run the dry run again and ask again. `--yes` only skips the CLI confirmation prompt; it is never a substitute for the user's approval.
@@ -143,7 +143,7 @@ Take the exit code from the process exit status. It is not inside the JSON envel
 | 1 | The command's own outcome is negative: a replayed expectation did not hold (run), or a repair stayed unresolved, was only partially healed, or was declined (heal) | Apply the triage rules below. |
 | 2 | Usage or configuration error: bad flags, invalid config, an unresolved secret or target; also an ambiguous prompt reported as `PROMPT_AMBIGUOUS` (generate, heal) | If stdout has no JSON, the flags were rejected before parsing; read the usage text on stderr and fix the command. If there is JSON, follow `errors[].code` and fix the config or the environment variables. |
 | 3 | Environment error: browser launch failed, AI provider unavailable, file I/O failure, interrupted; with exactly one target, a provider response with non-empty `ambiguities` yields `AI_RESPONSE_INVALID` (generate retries it) | Start the app, install Chromium, or authenticate the provider CLI, then retry. |
-| 4 | The plan or grounding cannot be trusted: missing, stale, or no longer matching the prompt | Inspect `errors[].code`: for `MISSING_PLAN`, `STALE_PLAN`, or `INTEGRITY_VIOLATION`, run `npx ambercast generate <name>.test.md` for that prompt. For `GROUNDING_UNRESOLVED`, run `ambercast run --resolve <name>.test.md` to allow AI resolution for grounding misses. Running the test again does not help. |
+| 4 | The plan or grounding cannot be trusted: missing, stale, or no longer matching the prompt | Inspect `errors[].code`: for `MISSING_PLAN`, `STALE_PLAN`, or `INTEGRITY_VIOLATION`, run `npx --no-install ambercast generate <name>.test.md` for that prompt. For `GROUNDING_UNRESOLVED`, run `npx --no-install ambercast run --resolve <name>.test.md` to allow AI resolution for grounding misses. Running the test again does not help. |
 | 5 | The selection matched zero prompts | Check the path, `testDir`, `testMatch`, and `testIgnore`. Exclusions win over inclusions. |
 
 When a batch mixes outcomes, the process exit code is the highest-priority one in this fixed order: `2 > 3 > 4 > 1 > 5 > 0`. Individual outcomes are always preserved in `results[]` and `errors[]`.

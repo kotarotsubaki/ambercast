@@ -22,7 +22,7 @@ function hasExactlyOneMarkdownSource(basePath: string): boolean {
 }
 
 const DESCRIPTION = 'Write and run ambercast prompt-only E2E tests for a web app. Author <name>.test.md prompts, drive generate / run / check / heal through the ambercast CLI, read the --json report and process exit code, and choose the next safe action. Use when the user asks for an E2E or browser test, mentions ambercast or a .test.md file, or wants an end-to-end check of a web app change.';
-const COMPATIBILITY = 'Requires the ambercast CLI (npx ambercast), Node.js 22.14 or newer, a Chromium binary installed with playwright-core, and an authenticated claude or codex CLI for the AI calls.';
+const COMPATIBILITY = 'Requires the ambercast CLI (npx --no-install ambercast), Node.js 22.14 or newer, a Chromium binary installed with playwright-core, and an authenticated claude or codex CLI for the AI calls.';
 const HEADINGS = [
   '## When to use this skill',
   '## Project facts come from the project',
@@ -44,10 +44,10 @@ const URLS = [
   'https://kotarotsubaki.github.io/ambercast/reference/configuration/',
 ];
 const REQUIRED_SECTION_TEXT = [
-  ['Node.js', '22.14', 'npx playwright-core install chromium', 'claude', 'codex', 'http://localhost:3000', 'ambercast.config.json'],
-  ['ambercast.config.json', 'testDir', 'tests/ambercast', 'runsDir', 'baseUrl', 'defaultTarget', '--target', 'npx ambercast generate --list --json', 'AMBERCAST_SECRET_'],
+  ['Node.js', '22.14', 'npx --no-install playwright-core install chromium', 'claude', 'codex', 'http://localhost:3000', 'ambercast.config.json'],
+  ['ambercast.config.json', 'testDir', 'tests/ambercast', 'runsDir', 'baseUrl', 'defaultTarget', '--target', 'npx --no-install ambercast generate --list --json', 'AMBERCAST_SECRET_'],
   ['.test.md', '{{secrets.', 'secrets.allow', 'SECRET_CONSENT_REQUIRED', 'AMBERCAST_SECRET_', 'action-unconfirmed', 'straight double quotes', '### Good example', '### Bad example'],
-  ['npx ambercast generate', 'npx ambercast run --json', 'npx ambercast check', 'npx ambercast heal --dry-run', '--resolve', '--update-cache', 'grounding.localWriteBack', '--yes'],
+  ['npx --no-install ambercast generate', 'npx --no-install ambercast run --json', 'npx --no-install ambercast check', 'npx --no-install ambercast heal --dry-run', '--resolve', '--update-cache', 'grounding.localWriteBack', '--yes'],
   ['2 > 3 > 4 > 1 > 5 > 0', 'summary', 'results[]', 'errors[].code', 'testIgnore', 'stderr'],
   ['.ambercast.plan.json', '.ambercast.grounding.json', 'grounding.repositoryPolicy', 'runsDir', 'tests/ambercast/.runs'],
   ['ci.heal', '--resolve', '--force', '--yes', 'secret'],
@@ -108,6 +108,40 @@ function splitSections(body: string): Array<{ heading: string; lines: string[] }
  */
 function extractFlagTokens(text: string): string[] {
   return text.match(/(?<![\w-])--[a-z][a-z-]*(?![\w-])/g) ?? [];
+}
+
+function extractCode(body: string): string[] {
+  const code: string[] = [];
+  let inFence = false;
+  for (const line of body.split('\n')) {
+    if (line.startsWith('```')) inFence = !inFence;
+    else if (inFence) code.push(line);
+    else for (const span of line.matchAll(/`([^`]+)`/g)) code.push(span[1]!);
+  }
+  return code;
+}
+
+function inspectNpxInvocations(file: string) {
+  const { pairs, body } = parseFrontmatter(file);
+  const compatibility = pairs.find(([key]) => key === 'compatibility')?.[1] ?? '';
+  const invocations = [compatibility, ...extractCode(body)].flatMap((text) =>
+    [...text.matchAll(/(?<![\w-])npx(?![\w-])/g)].map(({ index }) => ({ text, index })),
+  );
+  return {
+    count: invocations.length,
+    violations: invocations.filter(({ text, index }) => !text.startsWith(' --no-install ', index + 'npx'.length))
+      .map(({ text }) => text),
+  };
+}
+
+function unguardedAmbercastInvocations(file: string): string[] {
+  const { body } = parseFrontmatter(file);
+  // Check the prefix at each invocation because a line can contain several commands.
+  return extractCode(body).flatMap((text) =>
+    [...text.matchAll(/(?<![\w./-])ambercast (?:init|generate|run|check|heal)(?![\w-])/g)]
+      .filter(({ index }) => !/(?<![\w./-])(?:npx --no-install|pnpm exec|yarn) $/.test(text.slice(0, index)))
+      .map(([command]) => command),
+  );
 }
 
 interface PackageJson {
@@ -378,8 +412,45 @@ describe('official ambercast skill', () => {
     expect(sections.map(({ heading }) => heading)).toStrictEqual(['## First', '## Second']);
   });
 
-  it('SPEC-8 preserves the approved draft byte-for-byte', () => {
-    expect(createHash('sha256').update(readFileSync(skillPath)).digest('hex')).toBe('ebc4041357e11af40428c9caf870501e1822b0ac4a547ff840c50582bccf30e2');
+  it('issue #373 requires npx --no-install in skill command examples', () => {
+    const { count, violations } = inspectNpxInvocations(skillText);
+    expect(count).toBeGreaterThanOrEqual(5);
+    expect(violations).toStrictEqual([]);
+  });
+
+  it('issue #373 detects unguarded npx in each command location and ignores prose', () => {
+    const probe = [
+      '---', 'compatibility: npx ambercast', '---',
+      'Prose mentions npx without invoking it.',
+      '```bash', 'npx playwright-core install chromium', '```',
+      'Run `npx ambercast check`.',
+    ].join('\n');
+
+    expect(inspectNpxInvocations(probe)).toStrictEqual({
+      count: 3,
+      violations: ['npx ambercast', 'npx playwright-core install chromium', 'npx ambercast check'],
+    });
+  });
+
+  it('issue #373 requires a launcher for concrete ambercast commands', () => {
+    expect(unguardedAmbercastInvocations(skillText)).toStrictEqual([]);
+  });
+
+  it.each([
+    ['a fence', '```bash\nambercast run\n```', ['ambercast run']],
+    ['inline code', 'Run `ambercast run`.', ['ambercast run']],
+    ['an npx invocation', '`npx --no-install ambercast check && ambercast run`', ['ambercast run']],
+    ['a pnpm invocation', '`pnpm exec ambercast check && ambercast run`', ['ambercast run']],
+    ['a Yarn invocation', '`yarn ambercast check && ambercast run`', ['ambercast run']],
+    ['legacy npx', '`npx ambercast run`', ['ambercast run']],
+    ['prose', 'Run ambercast run.', []],
+  ])('issue #373 checks for bare invocations in or after %s', (_label, body, expected) => {
+    const probe = `---\ncompatibility: ambercast run\n---\n${body}`;
+    expect(unguardedAmbercastInvocations(probe)).toStrictEqual(expected);
+  });
+
+  it('SPEC-8 preserves the issue #373 skill byte-for-byte', () => {
+    expect(createHash('sha256').update(readFileSync(skillPath)).digest('hex')).toBe('4ec3e731415f7cf98aa3a4f2192da0a177fc533dc3993797e949d1d1cb743b04');
   });
 
   it('SPEC-9 and SPEC-10 keep skill flags aligned with the CLI usage contract', () => {
@@ -395,8 +466,14 @@ describe('official ambercast skill', () => {
     ]);
 
     const allAllowed = new Set([...sections.values()].flatMap((flags) => [...flags]));
-    for (const match of skillText.matchAll(/npx ambercast (init|generate|run|check|heal)[^\n`]*/g)) {
-      for (const flag of extractFlagTokens(match[0]!)) expect(sections.get(match[1]!)!).toContain(flag);
+    // --no-install is npx's own flag, so only the document-wide allowlist includes it.
+    allAllowed.add('--no-install');
+    const invocations = [...skillText.matchAll(/npx --no-install ambercast (init|generate|run|check|heal)[^\n`]*/g)];
+    expect(invocations.length).toBeGreaterThanOrEqual(9);
+    for (const [invocation, command] of invocations) {
+      for (const flag of extractFlagTokens(invocation.replace('npx --no-install ', 'npx '))) {
+        expect(sections.get(command!)!).toContain(flag);
+      }
     }
     for (const flag of extractFlagTokens(skillText)) expect(allAllowed).toContain(flag);
     for (const flag of skillText.match(/(?<![\w-])-[a-zA-Z](?![\w-])/g) ?? []) expect(flag).toBe('-y');

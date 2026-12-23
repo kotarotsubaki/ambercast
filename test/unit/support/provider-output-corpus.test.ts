@@ -57,8 +57,7 @@ const stage2ReasonsAreExhaustive: [Exclude<StageTwoRejectionReason, (typeof STAG
 void stage2ReasonsAreExhaustive;
 
 /**
- * `hint` is pinned to null because `AI_RESPONSE_INVALID` carries no hint
- * today; the change that adds one updates this schema and the rows together.
+ * The fixed hint is required for every AI_RESPONSE_INVALID report.
  * Issues are matched by containment plus the set of codes rather than as a
  * full list because AJV runs with `allErrors` and a discriminated union can
  * report issues per branch, so pinning the whole list would fail on
@@ -74,7 +73,7 @@ const ErrorExpectation = z.strictObject({
   })).min(1),
   issueCodes: z.array(z.string()).min(1).refine(a => new Set(a).size === a.length),
   attempts: z.array(z.strictObject({ attempt: z.int().min(1), code: ReportErrorCode })).min(1),
-  hint: z.null(),
+  hint: z.literal("The AI provider returned a response that ambercast could not use. Run the command again. If it keeps failing, check the error details if present, and try another AI provider if you have one."),
 });
 
 const GenerateExpectation = z.strictObject({
@@ -150,7 +149,7 @@ function expectClassifiedError(report: Report, error: ErrorExpected, mode: 'only
   for (const issue of actual.details.issues) expect(error.issueCodes).toContain(issue.code);
   for (const code of error.issueCodes) expect(actual.details.issues.map(i => i.code)).toContain(code);
   expect(actual.details.attempts).toStrictEqual(error.attempts);
-  expect(actual).not.toHaveProperty('hint');
+  expect(actual.hint).toBe(error.hint);
 }
 
 function expectNoCrash(report: Report): void {
@@ -322,7 +321,7 @@ describe('provider-output corpus replay', () => {
     const value = { provider: 'claude-code-cli', provenance: { ambercast: '37a0e71', input: 'x', origin: 'synthetic' }, run: { exitCode: 0 } };
     const error = {
       code: 'AI_RESPONSE_INVALID', message: 'm', issuesContain: [{ code: 'invalid-json', path: [] }], issueCodes: ['invalid-json'],
-      attempts: [{ attempt: 1, code: 'AI_RESPONSE_INVALID' }, { attempt: 2, code: 'AI_RESPONSE_INVALID' }], hint: null,
+      attempts: [{ attempt: 1, code: 'AI_RESPONSE_INVALID' }, { attempt: 2, code: 'AI_RESPONSE_INVALID' }], hint: "The AI provider returned a response that ambercast could not use. Run the command again. If it keeps failing, check the error details if present, and try another AI provider if you have one.",
     };
     const generate = { seed: 'empty-stdout-exit-zero', maxAttempts: 2, calls: 2, exitCode: 3, status: 'failed', error };
 
@@ -371,7 +370,8 @@ describe('provider-output corpus replay', () => {
       ['failed with a null error', { ...generate, error: null }],
       ['attempts length different from calls', { ...generate, error: { ...error, attempts: [error.attempts[0]] } }],
       ['an unknown error code', { ...generate, error: { ...error, code: 'NOT_A_CODE' } }],
-      ['a non-null hint', { ...generate, error: { ...error, hint: 'try again' } }],
+      ['a wrong hint', { ...generate, error: { ...error, hint: 'try again' } }],
+      ['a null hint', { ...generate, error: { ...error, hint: null } }],
     ];
     it.each(generateCases)('TEST-1 rejects a generate expectation with %s', (_name, expected) => {
       expect(() => load('generate', expected)).toThrow(/- line 1: expected schema threw: /);

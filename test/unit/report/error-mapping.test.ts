@@ -102,6 +102,8 @@ describe('grounding diagnostics mapping', () => {
   );
 });
 
+const INVALID_RESPONSE_HINT = "The AI provider returned a response that ambercast could not use. Run the command again. If it keeps failing, check the error details if present, and try another AI provider if you have one.";
+
 const EXPECTED_REPORT_ERROR_DETAILS = {
   'storage-state-invalid': { kind: 'usage', code: 'STORAGE_STATE_INVALID' },
   'config-invalid': { kind: 'usage', code: 'CONFIG_INVALID' },
@@ -120,7 +122,7 @@ const EXPECTED_REPORT_ERROR_DETAILS = {
   'executor-unsupported': { kind: 'usage', code: 'EXECUTOR_UNSUPPORTED' },
   'ai-executor-unavailable': { kind: 'environment', code: 'AI_EXECUTOR_UNAVAILABLE' },
   'agentic-step-failed': { kind: 'environment', code: 'AGENTIC_STEP_FAILED' },
-  'ai-response-invalid': { kind: 'environment', code: 'AI_RESPONSE_INVALID' },
+  'ai-response-invalid': { kind: 'environment', code: 'AI_RESPONSE_INVALID', hint: INVALID_RESPONSE_HINT },
   'fs-io-error': { kind: 'environment', code: 'FS_IO_ERROR' },
   'unexpected-crash': { kind: 'environment', code: 'UNEXPECTED_CRASH' },
   'interrupted': { kind: 'environment', code: 'INTERRUPTED' },
@@ -145,6 +147,37 @@ class ClassifiedError extends AmbercastError {
 }
 
 describe('REPORT_ERROR_DETAILS', () => {
+  const issues = [{ code: 'invalid-json', path: [] }];
+  const attempts = [{ attempt: 1, code: 'AI_RESPONSE_INVALID' }];
+  const shapes = [
+    { label: 'missing issues', source: {}, projected: undefined },
+    { label: 'empty issues', source: { issues: [] }, projected: { issues: [] } },
+    { label: 'valid issues', source: { issues }, projected: { issues } },
+    { label: 'valid issues and attempts', source: { issues, attempts }, projected: { issues, attempts } },
+    { label: 'invalid issues', source: { issues: null }, projected: undefined },
+    { label: 'invalid attempts', source: { issues, attempts: 'invalid' }, projected: undefined },
+  ];
+
+  describe.each([{ scope: 'run' }, { scope: 'case', caseId: 'case-a' }] as const)('$scope scope', (location) => {
+    describe.each([false, true])('competing hint: %s', (competingHint) => {
+      it.each(shapes)('uses the fixed invalid-response hint with $label', ({ source, projected }) => {
+        const error = new ClassifiedError('ai-response-invalid', 'invalid response', {
+          ...source,
+          ...(competingHint ? { hint: 'instance hint' } : {}),
+        });
+        const report = location.scope === 'run'
+          ? errorMapping.reportError(error, location)
+          : errorMapping.reportError(error, location);
+        const { hint, ...diagnostic } = report;
+        expect(diagnostic).toStrictEqual({
+          ...location, kind: 'environment', code: 'AI_RESPONSE_INVALID', message: 'invalid response',
+          ...(projected === undefined ? {} : { details: projected }),
+        });
+        expect(hint).toBe(INVALID_RESPONSE_HINT);
+      });
+    });
+  });
+
   it('exports the complete stable ErrorKind-to-report-kind-and-code mapping', () => {
     expect(errorMapping.REPORT_ERROR_DETAILS).toEqual(EXPECTED_REPORT_ERROR_DETAILS);
   });
@@ -412,7 +445,8 @@ describe('reportError', () => {
     expect(errorMapping.reportError(error, location as never)).toMatchObject({
       hint: kind === 'grounding-unresolved'
         ? 'Run `ambercast run --resolve` to allow AI resolution for grounding misses.'
-        : kind === 'browser-launch-failed' ? BROWSER_LAUNCH_FAILED_HINT : 'Use the documented remediation.',
+        : kind === 'browser-launch-failed' ? BROWSER_LAUNCH_FAILED_HINT
+        : kind === 'ai-response-invalid' ? INVALID_RESPONSE_HINT : 'Use the documented remediation.',
     });
   });
 

@@ -1,8 +1,9 @@
 name: pr-label
 
-# pull_request_target grants fork PRs write access safely: checkout uses the base branch without a ref override.
+# Use pull_request because GitHub restricts pull_request_target by default on public repositories.
+# Fork PRs are excluded because their GITHUB_TOKEN is read-only and cannot update labels or assignees.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, reopened, synchronize]
 
 # PR assignment uses the Issues API, so label-write permission alone is insufficient.
@@ -12,8 +13,9 @@ permissions:
 
 jobs:
   label:
-    # Skip Dependabot before execution because its pull_request token cannot write.
-    if: github.event.pull_request.user.login != 'dependabot[bot]'
+    # Only same-repository PRs are eligible for write access, and Dependabot's token
+    # is read-only even when its branch is in this repository.
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -22,4 +24,5 @@ jobs:
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          PR_AUTHOR_TYPE: ${{ github.event.pull_request.user.type }}
         run: node scripts/lib/pr-labels.mjs

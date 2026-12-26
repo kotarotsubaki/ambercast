@@ -21,9 +21,9 @@
   },
   "dependencies": {
     "@astrojs/markdown-remark": "7.4.0",
-    "@astrojs/mdx": "8.2.0",
-    "@astrojs/starlight": "0.43.3",
-    "astro": "7.5.2",
+    "@astrojs/mdx": "8.2.1",
+    "@astrojs/starlight": "0.43.4",
+    "astro": "7.5.3",
     "github-slugger": "2.0.0",
     "js-yaml": "^4.3.3"
   },
@@ -31,7 +31,7 @@
     "@expressive-code/plugin-collapsible-sections": "0.44.4",
     "@expressive-code/plugin-line-numbers": "0.44.4",
     "@textlint-ja/textlint-rule-preset-ai-writing": "1.7.2",
-    "textlint": "16.1.4",
+    "textlint": "16.2.0",
     "textlint-plugin-mdx": "1.1.0",
     "textlint-rule-preset-ja-technical-writing": "12.1.0",
     "zhlint": "0.8.2"

@@ -137,10 +137,15 @@ async function expectFailure(f: Awaited<ReturnType<typeof fixture>>, details: Re
   expect(built.exitCode).toBe(4);
   expect(outcome.results[0]?.error?.message).toBe(message);
   const error = built.envelope.errors.find(e => e.code === 'GROUNDING_UNRESOLVED');
+  const rejectedForRole = details.reason === 'proposal-rejected'
+    && details.rejection === 'not-unique'
+    && typeof details.proposalMatchCount === 'number'
+    && details.proposalMatchCount >= 2
+    && details.suggestedFix === 'check-page-state';
   const expectedHint = details.suggestedFix === 'make-target-unique' ? groundingHints.unique
     : details.suggestedFix === 'specify-element-kind' ? groundingHints.kind
       : details.reason === 'candidate-changed' ? changedHint(details.verification as GroundingMissReason)
-        : details.rejection === 'role-mismatch' ? groundingHints.role
+        : details.rejection === 'role-mismatch' || rejectedForRole ? groundingHints.role
           : details.proposalMatchCount === 0 ? groundingHints.zero
             : details.reason === 'proposal-rejected' ? groundingHints.fallback : hint;
   expect.soft(error).toMatchObject({ code: 'GROUNDING_UNRESOLVED', message, hint: expectedHint });
@@ -158,9 +163,17 @@ describe('TEST-DIAG-1 binding stop evidence', () => {
     expect(f.resolve).not.toHaveBeenCalled();
   });
 
-  it.each([0, 2, 3])('reports exactly %i proposal matches', async count => {
-    const f = await fixture({ nodes: Array.from({ length: count }, () => node()) });
-    await expectFailure(f, { reason: 'proposal-rejected', ...triple, rejection: 'not-unique', proposalMatchCount: count, suggestedFix: count === 0 ? 'check-page-state' : 'make-target-unique' }, 'The proposed element was not uniquely present in the selected snapshot.', 1);
+  it.each([
+    { count: 0, roleHint: 'button', suggestedFix: 'check-page-state' },
+    { count: 2, roleHint: 'button', suggestedFix: 'make-target-unique' },
+    { count: 3, roleHint: 'button', suggestedFix: 'make-target-unique' },
+    { count: 0, roleHint: 'textbox', suggestedFix: 'check-page-state' },
+    { count: 2, roleHint: 'textbox', suggestedFix: 'check-page-state' },
+    { count: 3, roleHint: 'textbox', suggestedFix: 'check-page-state' },
+    { count: 2, roleHint: null, suggestedFix: 'make-target-unique' },
+  ] as const)('reports $count proposal matches with role hint $roleHint', async ({ count, roleHint, suggestedFix }) => {
+    const f = await fixture({ roleHint, nodes: Array.from({ length: count }, () => node()) });
+    await expectFailure(f, { reason: 'proposal-rejected', ...triple, rejection: 'not-unique', proposalMatchCount: count, suggestedFix }, 'The proposed element was not uniquely present in the selected snapshot.', 1);
     expect(f.snapshot).toHaveBeenCalledTimes(3);
     expect(f.resolve).not.toHaveBeenCalled();
   });

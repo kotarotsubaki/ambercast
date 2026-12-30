@@ -1904,6 +1904,8 @@ ambercast 根据停止原因和现有详情为每个用例选择提示。AI 回�
 
 至少两个匹配项且 role 相同，则给出 `make-target-unique`。匹配项的 role 不同时，给出 `specify-element-kind`。
 
+但是，如果 AI 提议的 role 与意图指定的 role 不同，即使匹配项至少有两个，也给出 `check-page-state`。此时的提示与 role 不符时相同。
+
 AI 回复 `none` 或 `ambiguous` 且匹配数少于两个时，给出 `check-page-state`。AI 提议的匹配数为零时也会给出该值。
 
 `missing`、`recoverable-miss` 和 `candidate-changed` 不带此字段。

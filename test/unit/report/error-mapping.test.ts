@@ -145,7 +145,10 @@ describe('TEST-621-1 / TEST-637-1 grounding hint precedence', () => {
     [{ reason: 'proposal-rejected', rejection: 'not-unique', proposalMatchCount: 1, suggestedFix: 'specify-element-kind' }, groundingHints.fallback],
     [{ reason: 'proposal-rejected', rejection: 'not-unique', proposalMatchCount: 2, suggestedFix: 'make-target-unique' }, groundingHints.unique],
     [{ reason: 'proposal-rejected', rejection: 'not-unique', proposalMatchCount: 2, suggestedFix: 'specify-element-kind' }, groundingHints.kind],
-    [{ reason: 'proposal-rejected', rejection: 'not-unique', proposalMatchCount: 2, suggestedFix: 'check-page-state' }, groundingHints.fallback],
+    [{ reason: 'proposal-rejected', rejection: 'not-unique', proposalMatchCount: 0, suggestedFix: 'check-page-state' }, groundingHints.zero],
+    [{ reason: 'proposal-rejected', rejection: 'not-unique', proposalMatchCount: 1, suggestedFix: 'check-page-state' }, groundingHints.fallback],
+    [{ reason: 'proposal-rejected', rejection: 'not-unique', proposalMatchCount: 2, suggestedFix: 'check-page-state' }, groundingHints.role],
+    [{ reason: 'proposal-rejected', rejection: 'not-unique', proposalMatchCount: 3, suggestedFix: 'check-page-state' }, groundingHints.role],
   ] as const)('applies suggestedFix precedence for %j', (evidence, hint) => {
     const error = new ClassifiedError('grounding-unresolved', 'Binding stopped.', { stepId: 'submit', ...evidence });
     expect(errorMapping.reportError(error, { scope: 'case', caseId: 'login' })).toMatchObject({ hint });

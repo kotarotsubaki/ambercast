@@ -3256,11 +3256,16 @@ async function groundedTarget(
     const matches = matchQuotedCandidates(lastValidCapture.tree as AccessibilityNode, { text: proposal.name, roleHint: proposal.role });
     // Reuse the proposal re-match as evidence so the advice describes the
     // observation that rejected it.
+    // Elements of a kind the prompt did not ask for should never prompt advice to make them distinct.
     if (!Array.isArray(matches) || matches.length !== 1) throw new GroundingUnresolvedError('The proposed element was not uniquely present in the selected snapshot.', {
       stepId: step.id,
       reason: 'proposal-rejected',
       ...buildProposalDiagnostics(proposal, matches),
-      ...(Array.isArray(matches) ? { suggestedFix: suggestedFixForMatches(matches) } : {}),
+      ...(Array.isArray(matches) ? {
+        suggestedFix: matches.length >= 2 && intent.roleHint !== undefined && proposal.role !== intent.roleHint
+          ? 'check-page-state'
+          : suggestedFixForMatches(matches),
+      } : {}),
     });
     candidate = matches[0];
     provenance = 'ai-proposed';

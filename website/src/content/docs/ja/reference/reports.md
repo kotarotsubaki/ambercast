@@ -246,6 +246,8 @@ ambercast はケースごとに、理由と得られた詳細からヒントを�
 
 同じ role の要素だけに2件以上一致した場合は `make-target-unique` になる。複数の role にまたがる場合は `specify-element-kind` になる。
 
+ただし、AI の提案の role が意図の指定と違う場合は、2件以上一致しても `check-page-state` になる。このときのヒントは、role が合わない場合と同じ文である。
+
 AI の応答が `none` または `ambiguous` の場合、一致件数2件未満で `check-page-state` になる。AI の提案に一致する要素が0件の場合も同じである。
 
 `missing`、`recoverable-miss`、`candidate-changed` にはこの項目が付かない。

@@ -168,7 +168,10 @@ export function groundingUnresolvedHint(
   if (unidentified) {
     return 'ambercast could not identify the element. First check that the page is what this test expects. If it is, amend the prompt: add the step that opens the dialog or menu that holds the element, or quote its text and say what kind of element it is. Then run `ambercast generate <file>` and `ambercast run --resolve <file>`.';
   }
-  if (reason === 'proposal-rejected' && rejection === 'role-mismatch') {
+  if (
+    (reason === 'proposal-rejected' && rejection === 'role-mismatch') ||
+    (nonUniqueProposal && (proposalMatchCount ?? 0) >= 2 && suggestedFix === 'check-page-state')
+  ) {
     return 'The element ambercast found is a different kind than the prompt says. First check that the page is what this test expects. Correct the kind in the prompt only if the page is right, then run `ambercast generate <file>` and `ambercast run --resolve <file>`.';
   }
   return 'ambercast could not verify the selected element. Check the details of this error. If it repeats, quote the text as the page shows it.';

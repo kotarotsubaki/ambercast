@@ -242,6 +242,8 @@ For `not-unique`, ambercast uses the matches for the proposed name and role.
 
 Two or more matches with the same role give `make-target-unique`. Matches across roles give `specify-element-kind`.
 
+When the role of an AI proposal differs from the role the intent asks for, two or more matches give `check-page-state` instead. The hint is then the one for a role mismatch.
+
 An AI answer of `none` or `ambiguous` with fewer than two matches gives `check-page-state`. An AI proposal with zero matches also gives `check-page-state`.
 
 The field is absent for `missing`, `recoverable-miss`, and `candidate-changed`.

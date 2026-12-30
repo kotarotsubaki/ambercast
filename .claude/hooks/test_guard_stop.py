@@ -478,6 +478,7 @@ class EndToEndTest(unittest.TestCase):
 
     def _run_hook(self, stdin: str, env_extra: dict) -> subprocess.CompletedProcess:
         env = {k: v for k, v in os.environ.items() if k != "CLAUDE_PROJECT_DIR"}
+        env.pop("AMBERCAST_GUARD_STOP", None)
         env.update(env_extra)
         return subprocess.run(
             [sys.executable, self.HOOK],
@@ -670,6 +671,7 @@ class EndToEndTest(unittest.TestCase):
                 with patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(main_path)}), patch(
                     "guard_stop.sys.stdin", new=io.StringIO(stdin)
                 ), patch("guard_stop.sys.stdout", new=io.StringIO()) as stdout:
+                    os.environ.pop("AMBERCAST_GUARD_STOP", None)
                     self.assertEqual(guard_stop.main(), 0)
                     payload = json.loads(stdout.getvalue())
                 self.assertEqual(payload["decision"], "block")
@@ -704,6 +706,7 @@ class EndToEndTest(unittest.TestCase):
                 with patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(main_path)}), patch(
                     "guard_stop.sys.stdin", new=io.StringIO(stdin)
                 ), patch("guard_stop.sys.stdout", new=io.StringIO()) as stdout:
+                    os.environ.pop("AMBERCAST_GUARD_STOP", None)
                     self.assertEqual(guard_stop.main(), 0)
                     payload = json.loads(stdout.getvalue())
                 self.assertEqual(payload["decision"], "block")

@@ -2772,6 +2772,312 @@ async function assertIssue298MachineReadableResourceLinks(browser) {
   }
 }
 
+async function assertSearchDialog(browser) {
+  const titleSelector = '.pagefind-ui__result-inner > .pagefind-ui__result-title';
+  const nestedSelector = '.pagefind-ui__result-nested';
+  const excerptSelector = '.pagefind-ui__result-excerpt';
+  const linkSelector = '.pagefind-ui__result-link[href]';
+  const loadedTitleSelector = `${titleSelector}:has(> ${linkSelector})`;
+  const titleWithExcerptSelector = `${loadedTitleSelector}:has(+ ${excerptSelector})`;
+  const loadedExcerptSelector = `${loadedTitleSelector} + ${excerptSelector}, ${nestedSelector}:has(${linkSelector}) ${excerptSelector}`;
+  const contains = (outer, inner) =>
+    inner.left >= outer.left && inner.right <= outer.right && inner.top >= outer.top && inner.bottom <= outer.bottom;
+  const overlaps = (a, b) =>
+    a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+  await mkdir(SCREENSHOT_DIRECTORY, { recursive: true });
+
+  for (const [width, height, theme] of [
+    [1440, 900, 'dark'], [1440, 900, 'light'], [390, 844, 'dark'], [799, 844, 'dark'], [800, 844, 'dark'],
+  ]) {
+    const label = `search ${width}px ${theme}`;
+    const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme });
+    try {
+      const page = await context.newPage();
+      page.setDefaultTimeout(INTERACTION_TIMEOUT_MS);
+      await page.goto(pageUrl('/tutorials/quick-start/'), { waitUntil: 'networkidle' });
+      await waitForFonts(page);
+      const opener = page.locator('[data-open-modal]:visible');
+      const dialog = page.locator('site-search > dialog');
+      const form = dialog.locator('.pagefind-ui__form');
+      const input = form.locator('.pagefind-ui__search-input');
+      const clear = form.locator('.pagefind-ui__search-clear');
+      const close = dialog.locator('[data-close-modal]');
+      const links = dialog.locator(linkSelector);
+      const titles = dialog.locator(titleSelector);
+      const nested = dialog.locator(nestedSelector);
+      const nestedWithExcerpt = nested.filter({ has: page.locator(excerptSelector) });
+      const titlesWithExcerpt = dialog.locator(titleWithExcerptSelector);
+      const pendingTitle = dialog.locator(`${titleSelector}:not(:has(> ${linkSelector}))`).first();
+      const marks = dialog.locator('mark');
+      const excerpts = dialog.locator(loadedExcerptSelector);
+      const style = (locator, property, pseudo = null) => locator.evaluate(
+        (element, { property, pseudo }) => getComputedStyle(element, pseudo).getPropertyValue(property),
+        { property, pseudo },
+      );
+      const search = async (query) => {
+        await input.fill(query);
+        for (const result of [links, nested, marks]) await result.first().waitFor({ state: 'visible' });
+        await pendingTitle.waitFor({ state: 'detached' });
+        await clear.waitFor({ state: 'visible' });
+      };
+      const moveAway = () => page.mouse.move(0, 0);
+      const geometry = () => form.evaluate((element) => {
+        const formBox = element.getBoundingClientRect();
+        const icon = getComputedStyle(element, '::before');
+        const hint = getComputedStyle(element, '::after');
+        let iconVisible = !/^(none|normal)$/.test(icon.content) &&
+          icon.opacity === '1' && icon.visibility === 'visible' && icon.display !== 'none';
+        for (let ancestor = element; ancestor; ancestor = ancestor.parentElement) {
+          const { opacity, visibility, display } = getComputedStyle(ancestor);
+          iconVisible &&= opacity === '1' && visibility === 'visible' && display !== 'none';
+          if (ancestor.matches('dialog')) break;
+        }
+        const pixels = (value) => Number.parseFloat(value);
+        const size = (style, axis, start, end) => pixels(style[axis]) + (style.boxSizing === 'border-box' ? 0 :
+          pixels(style[`padding${start}`]) + pixels(style[`padding${end}`]) +
+          pixels(style[`border${start}Width`]) + pixels(style[`border${end}Width`]));
+        const pseudoTop = (style) => formBox.top + element.clientTop + pixels(style.top) +
+          (style.transform === 'none' ? 0 : new DOMMatrixReadOnly(style.transform).m42);
+        const hintWidth = size(hint, 'width', 'Left', 'Right');
+        const hintHeight = size(hint, 'height', 'Top', 'Bottom');
+        const hintRight = formBox.left + element.clientLeft + element.clientWidth - pixels(hint.right);
+        const hintLeft = hintRight - hintWidth;
+        const hintTop = formBox.top + element.clientTop + pixels(hint.top);
+        const [originX, originY, originZ = 0] = hint.transformOrigin.split(' ').map(pixels);
+        const matrix = new DOMMatrixReadOnly(hint.transform === 'none' ? undefined : hint.transform);
+        const corners = [[0, 0], [hintWidth, 0], [0, hintHeight], [hintWidth, hintHeight]].map(([x, y]) => {
+          const point = matrix.transformPoint(new DOMPoint(x - originX, y - originY, -originZ));
+          return { x: hintLeft + originX + point.x / point.w, y: hintTop + originY + point.y / point.w };
+        });
+        const rect = (selector) => document.querySelector(selector).getBoundingClientRect().toJSON();
+        return {
+          input: rect('.pagefind-ui__search-input'),
+          clear: rect('.pagefind-ui__search-clear'),
+          close: rect('[data-close-modal]'),
+          iconVisible,
+          iconCenter: pseudoTop(icon) + size(icon, 'height', 'Top', 'Bottom') / 2,
+          hintContent: hint.content,
+          hintTransforms: { translate: hint.translate, rotate: hint.rotate, scale: hint.scale },
+          hintRendered: Number(hint.opacity) > 0 && hint.visibility === 'visible' && hint.display !== 'none' && hint.display !== 'contents',
+          hint: {
+            left: Math.min(...corners.map(({ x }) => x)),
+            right: Math.max(...corners.map(({ x }) => x)),
+            top: Math.min(...corners.map(({ y }) => y)),
+            bottom: Math.max(...corners.map(({ y }) => y)),
+          },
+        };
+      });
+
+      await opener.click();
+      await dialog.waitFor({ state: 'visible' });
+      await search('plan');
+      await page.screenshot({ path: resolve(SCREENSHOT_DIRECTORY, `search-${width}-${theme}.png`) });
+      const boxes = await geometry();
+      assert.ok(boxes.iconVisible, `${label} search icon must be visible at full opacity.`);
+
+      if (width !== 1440) {
+        assert.ok(contains(boxes.input, boxes.clear), `${label} clear button must fit inside the input.`);
+        if (width === 390) {
+          assert.equal(await style(dialog, 'border-radius'), '0px', `${label} dialog radius`);
+          assert.equal((await dialog.boundingBox()).width, 390, `${label} dialog width`);
+          const frame = await dialog.locator('.dialog-frame').evaluate(({ scrollWidth, clientWidth }) => ({ scrollWidth, clientWidth }));
+          assert.ok(frame.scrollWidth <= frame.clientWidth, `${label} dialog frame must not overflow horizontally.`);
+          assert.match(boxes.hintContent, /^(none|normal)$/, `${label} ESC hint must be absent.`);
+          assert.ok(await close.isVisible(), `${label} close button must be visible.`);
+        } else if (width === 799) {
+          assert.match(boxes.hintContent, /^(none|normal)$/, `${label} ESC hint must be absent.`);
+          assert.ok(await close.isVisible(), `${label} close button must be visible.`);
+          assert.ok(!overlaps(boxes.input, boxes.close), `${label} input must not overlap the close button.`);
+        } else {
+          assert.match(boxes.hintContent, /ESC/, `${label} ESC hint must be present.`);
+          assert.ok(boxes.hintRendered, `${label} ESC hint must be rendered.`);
+          assert.deepEqual(boxes.hintTransforms, { translate: 'none', rotate: 'none', scale: 'none' },
+            `${label} ESC hint must have no independent transforms for its measured bounds.`);
+          assert.ok(Object.values(boxes.hint).every(Number.isFinite), `${label} ESC hint must have measurable bounds.`);
+          assert.ok(!overlaps(boxes.input, boxes.hint), `${label} input must not overlap the ESC hint.`);
+          assert.equal(await close.isVisible(), false, `${label} close button must be hidden.`);
+        }
+        continue;
+      }
+
+      const tokens = await dialog.locator('#starlight__search').evaluate((element) => {
+        const probe = document.createElement('span');
+        element.append(probe);
+        const values = {};
+        for (const name of ['--ac-scrim', '--sl-color-black', '--sl-color-white', '--sl-color-gray-2',
+          '--sl-color-gray-3', '--sl-color-gray-4', '--sl-color-gray-6', '--sl-color-accent-low', '--sl-font-mono']) {
+          if (!getComputedStyle(probe).getPropertyValue(name).trim()) throw new Error(`Missing search token ${name}`);
+          const property = name === '--sl-font-mono' ? 'font-family' : 'color';
+          probe.style.setProperty(property, `var(${name})`);
+          values[name] = getComputedStyle(probe).getPropertyValue(property);
+        }
+        probe.style.fontSize = 'var(--sl-text-xs)';
+        probe.style.lineHeight = '1.2';
+        probe.style.letterSpacing = '.12em';
+        const messageStyle = getComputedStyle(probe);
+        if (!messageStyle.getPropertyValue('--sl-text-xs').trim()) throw new Error('Missing search token --sl-text-xs');
+        values['--sl-text-xs'] = messageStyle.fontSize;
+        values.lineHeight = messageStyle.lineHeight;
+        values.letterSpacing = messageStyle.letterSpacing;
+        probe.style.removeProperty('font-size');
+        for (const [property, name] of [
+          ['padding-block-start', '--sl-search-result-nested-pad-block'],
+          ['padding-inline-start', '--sl-search-result-pad-inline-start'],
+          ['padding-inline-end', '--sl-search-result-pad-inline-end'],
+        ]) {
+          if (!getComputedStyle(probe).getPropertyValue(name).trim()) throw new Error(`Missing search token ${name}`);
+          probe.style.setProperty(property, `var(${name})`);
+          values[name] = getComputedStyle(probe).getPropertyValue(property);
+        }
+        probe.remove();
+        return values;
+      });
+      const { '--sl-color-black': black, '--sl-color-gray-2': gray2, '--sl-color-gray-3': gray3,
+        '--sl-color-gray-6': gray6, '--sl-color-accent-low': accentLow } = tokens;
+      assert.equal(await style(dialog, 'background-color', '::backdrop'), tokens['--ac-scrim'], `${label} backdrop`);
+      assert.equal(await style(dialog, 'border-radius'), '14px', `${label} dialog radius`);
+      assert.equal(await style(dialog, 'max-width'), '640px', `${label} dialog max width`);
+      assert.equal(await style(dialog, 'background-color'), black, `${label} dialog background`);
+      assert.equal(boxes.input.height, 56, `${label} input height`);
+      assert.equal(await style(input, 'font-size'), '18px', `${label} input font size`);
+      assert.ok(Math.abs(boxes.iconCenter - (boxes.input.top + boxes.input.bottom) / 2) <= 0.5, `${label} search icon must be vertically centered.`);
+      assert.equal(boxes.clear.height, 50, `${label} clear button height`);
+      assert.ok(contains(boxes.input, boxes.clear), `${label} clear button must fit inside the input.`);
+      assert.equal(await style(input, 'color', '::placeholder'), gray3, `${label} placeholder color`);
+      const message = dialog.locator('.pagefind-ui__message');
+      assert.equal(await style(message, 'font-family'), tokens['--sl-font-mono'], `${label} message font`);
+      assert.equal(await style(message, 'font-size'), tokens['--sl-text-xs'], `${label} message font size`);
+      assert.equal(await style(message, 'font-weight'), '500', `${label} message font weight`);
+      assert.equal(await style(message, 'line-height'), tokens.lineHeight, `${label} message line height`);
+      assert.equal(await style(message, 'letter-spacing'), tokens.letterSpacing, `${label} message letter spacing`);
+      assert.equal(await style(message, 'text-transform'), 'uppercase', `${label} message capitalization`);
+      assert.equal(await style(message, 'color'), gray3, `${label} message color`);
+      assert.match(boxes.hintContent, /ESC/, `${label} ESC hint must be present.`);
+
+      const readExcerpts = () => excerpts.evaluateAll((elements) => elements.map((element) => {
+        const { color, fontSize } = getComputedStyle(element);
+        let background = 'rgba(0, 0, 0, 0)';
+        let visible = true;
+        for (let ancestor = element; ancestor; ancestor = ancestor.parentElement) {
+          const { opacity, visibility, display } = getComputedStyle(ancestor);
+          visible &&= opacity === '1' && visibility === 'visible' && display !== 'none';
+          if (ancestor.matches('dialog')) break;
+        }
+        for (let ancestor = element; ancestor && background === 'rgba(0, 0, 0, 0)'; ancestor = ancestor.parentElement) {
+          background = getComputedStyle(ancestor).backgroundColor;
+        }
+        return { color, fontSize, background, visible };
+      }));
+      const assertExcerpts = async (state, active = null) => {
+        const activeIndex = active ? await active.evaluate((element, selector) =>
+          [...element.closest('dialog').querySelectorAll(selector)].indexOf(element), loadedExcerptSelector) : -1;
+        const samples = await readExcerpts();
+        assert.ok(samples.length > 0, `${label} must render excerpts.`);
+        if (active) assert.ok(activeIndex >= 0, `${label} active excerpt must be sampled.`);
+        for (const [index, sample] of samples.entries()) {
+          assert.ok(sample.visible, `${label} ${state} excerpt ${index} must be visible at full opacity.`);
+          assert.equal(sample.fontSize, '13px', `${label} ${state} excerpt ${index} font size`);
+          assert.equal(sample.color, index === activeIndex ? gray2 : gray3, `${label} ${state} excerpt ${index} color`);
+          assert.ok(contrastRatio(sample.color, sample.background) >= 4.5, `${label} ${state} excerpt ${index} contrast`);
+        }
+      };
+      const ensureExcerpt = async (required) => {
+        if (await required.count()) return;
+        for (const query of ['test', 'run', 'generate', 'ambercast']) {
+          await page.keyboard.press('Escape');
+          await dialog.waitFor({ state: 'hidden' });
+          await opener.click();
+          await search(query);
+          if (await required.count()) return;
+        }
+        assert.fail(`${label} no result contains the required excerpt.`);
+      };
+
+      await ensureExcerpt(titlesWithExcerpt);
+      await moveAway();
+      await assertExcerpts('rest');
+      for (const mark of await marks.all()) {
+        assert.equal(await style(mark, 'color'), tokens['--sl-color-white'], `${label} mark color`);
+        assert.match(await style(mark, 'text-decoration-line'), /\bunderline\b/, `${label} mark underline`);
+        assert.equal(await style(mark, 'text-decoration-color'), tokens['--sl-color-gray-4'], `${label} mark underline color`);
+        assert.equal(await style(mark, 'text-underline-offset'), '3px', `${label} mark underline offset`);
+      }
+      const title = titlesWithExcerpt.first();
+      const topExcerpt = title.locator(`xpath=following-sibling::*[1]`);
+      const titleLink = title.locator(`:scope > ${linkSelector}`);
+      for (const side of ['block-start', 'block-end', 'inline-start', 'inline-end']) {
+        const token = side.startsWith('block') ? '--sl-search-result-nested-pad-block' : `--sl-search-result-pad-${side}`;
+        assert.equal(await style(topExcerpt, `margin-${side}`), '0px', `${label} top-level excerpt margin ${side}`);
+        assert.equal(await style(topExcerpt, `padding-${side}`), tokens[token], `${label} top-level excerpt padding ${side}`);
+      }
+      const topBackground = await style(topExcerpt, 'background-color');
+      assert.equal(topBackground, black, `${label} top-level excerpt own background`);
+      assert.equal(await style(title, 'background-color'), black, `${label} title row at rest`);
+      await title.hover();
+      assert.equal(await style(title, 'background-color'), gray6, `${label} title row on hover`);
+      await assertExcerpts('title hover');
+      assert.equal(await style(topExcerpt, 'background-color'), topBackground, `${label} top-level excerpt background on title hover`);
+      await moveAway();
+      await titleLink.focus();
+      await assertExcerpts('title focus');
+      assert.equal(await style(topExcerpt, 'background-color'), topBackground, `${label} top-level excerpt background on title focus`);
+      await input.focus();
+
+      await ensureExcerpt(nestedWithExcerpt);
+      const nestedRow = nestedWithExcerpt.first();
+      const nestedExcerpt = nestedRow.locator(excerptSelector);
+      await moveAway();
+      await assertExcerpts('nested rest');
+      assert.equal(await style(nestedRow, 'background-color'), black, `${label} nested row at rest`);
+      await nestedRow.hover();
+      assert.equal(await style(nestedRow, 'background-color'), gray6, `${label} nested row on hover`);
+      await assertExcerpts('nested hover', nestedExcerpt);
+      await moveAway();
+      await assertExcerpts('after nested hover');
+      await nestedRow.locator(linkSelector).focus();
+      assert.equal(await style(nestedRow, 'background-color'), accentLow, `${label} nested row on focus`);
+      await assertExcerpts('nested focus', nestedExcerpt);
+      await input.focus();
+      await assertExcerpts('after nested blur');
+
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({ state: 'hidden' });
+      assert.ok(await opener.evaluate((element) => element === document.activeElement), `${label} Escape must return focus to search.`);
+      await page.keyboard.press('Control+k');
+      await dialog.waitFor({ state: 'visible' });
+      assert.equal(await input.inputValue(), '', `${label} Escape must clear the query.`);
+      await search('plan');
+      const row = titles.first();
+      const link = row.locator(`:scope > ${linkSelector}`);
+      await link.waitFor({ state: 'visible' });
+      await row.hover();
+      await page.keyboard.press('Tab');
+      assert.ok(await clear.evaluate((element) => element === document.activeElement), `${label} clear button must receive focus first.`);
+      await page.keyboard.press('Tab');
+      assert.ok(await link.evaluate((element) => element === document.activeElement), `${label} first result link must receive focus next.`);
+      assert.ok(await row.evaluate((element) => element.matches(':hover')), `${label} pointer must remain over the focused row.`);
+      assert.equal(await style(row, 'background-color'), accentLow, `${label} focused row under pointer`);
+      const hasVisibleOutline = () => row.evaluate((element) => {
+        const { outlineStyle, outlineWidth, outlineColor } = getComputedStyle(element);
+        return outlineStyle !== 'none' && parseFloat(outlineWidth) > 0 && outlineColor !== 'rgba(0, 0, 0, 0)';
+      });
+      assert.ok(await hasVisibleOutline(), `${label} focused row under pointer must have a visible outline.`);
+      await moveAway();
+      assert.ok(await row.evaluate((element) => !element.matches(':hover')), `${label} pointer must leave the focused row.`);
+      assert.ok(await link.evaluate((element) => element === document.activeElement), `${label} first result link must retain focus.`);
+      assert.ok(await hasVisibleOutline(), `${label} focused row must have a visible outline.`);
+      const href = await link.evaluate((element) => element.href);
+      await Promise.all([
+        page.waitForEvent('framenavigated', (frame) => frame === page.mainFrame() && frame.url() === href),
+        page.keyboard.press('Enter'),
+      ]);
+      assert.equal(page.url(), href, `${label} Enter must navigate to the first result URL.`);
+    } finally {
+      await context.close();
+    }
+  }
+}
+
 async function captureScreenshots(browser) {
   await mkdir(SCREENSHOT_DIRECTORY, { recursive: true });
 
@@ -2823,6 +3129,7 @@ async function main() {
     await assertGenerationFrameTiming(browser);
     await assertReducedMotion(browser);
     await assertHeaderV13(browser);
+    await assertSearchDialog(browser);
     await assertComputedStyleTable(browser);
     await assertGutterClearance(browser);
     await assertLightThemeFlat(browser);

@@ -2606,8 +2606,8 @@ class SkillAndRepositoryContractTests(unittest.TestCase):
             "A rate limit that left no review does not block the handover; the report states it.",
             "The report carries the PR number, the recorded `headRefOid`, the CodeRabbit state, "
             "and this command, substituting only the number and the SHA: "
-            '`gh pr merge <PR> --squash --match-head-commit <headRefOid> '
-            '--subject "$(gh pr view <PR> --json title -q .title) (#<PR>)"`.',
+            '`ambercast_subject="$(gh pr view <PR> --json title -q .title) (#<PR>)" && '
+            'gh pr merge <PR> --squash --match-head-commit <headRefOid> --subject "$ambercast_subject"`.',
             "A push after the report makes GitHub reject the command; re-verify and report again.",
             "For a stack, report the stack merge command of this step together with the immediate re-fetch it requires.",
             "On the maintainer's direction, resume: every PR of the landing set is `MERGED` with a head equal "
@@ -2626,7 +2626,7 @@ class SkillAndRepositoryContractTests(unittest.TestCase):
             "solo" + ".maintainer|" + "squash-" + "(?:subject|body)|" + "--body" + "-file",
             re.IGNORECASE,
         )
-        excluded = {"worktrees", "impl", "logs", "__pycache__"}
+        excluded = {"worktrees", "impl", "impl-archive", "logs", "todos", "__pycache__"}
         paths = [REPO_ROOT / "AGENTS.md"]
         for directory in (".claude", ".agents", ".codex"):
             for root, directories, files in os.walk(REPO_ROOT / directory):

@@ -54,7 +54,7 @@ description: "本章定义定位缓存为元素步骤保存的元素指纹、指
 
 非 v2 标签无法通过严格的定位缓存模式校验 (`src/core/ir/schema.ts:319-322`)。
 
-在 `run` 中，声明了 `trace.verificationCoverage` 的当前出处原始定位缓存文档，会把随后的严格校验或规范校验失败变成完整性失败。没有该声明时，不可用的伴随文件按缓存未命中处理 (`src/usecases/run.ts:773-851`)。
+在 `run` 中，声明了 `trace.verificationCoverage` 的当前出处原始定位缓存文档，会把随后的严格校验或规范校验失败变成完整性失败。没有该声明时，不可用的伴随文件按缓存未命中处理 (`src/usecases/run.ts:890-967`)。
 
 在 `check` 中，定位缓存检查会在比较出处之前，把模式无效的伴随文件归为 `invalid`。公开报告的状态遵循[新鲜度与摘要](/ambercast/zh-cn/spec/freshness/#freshness-consequences)中定义的仓库策略映射 (`src/usecases/check-grounding.ts:50`)。
 
@@ -90,4 +90,4 @@ description: "本章定义定位缓存为元素步骤保存的元素指纹、指
 
 被否决的备选方案之一是整树哈希，因为无关的变更会造成过多未命中。另一个是由选择器派生的标识，因为选择器属于实现细节，不是需要保留的意图证据。
 
-v1 解析器无法对无障碍证据做故障关闭式扫描。版本 2 更改了算法标签，所以 v1 指纹不会被解释为 v2 证据。其运行结果遵循[元素指纹](/ambercast/zh-cn/spec/fingerprint/#digest)中关于当前出处和覆盖声明的规则，而不是无条件回退到重新解析 (`CHANGELOG.md:257`) (`src/usecases/run.ts:773-851`)。
+v1 解析器无法对无障碍证据做故障关闭式扫描。版本 2 更改了算法标签，所以 v1 指纹不会被解释为 v2 证据。其运行结果遵循[元素指纹](/ambercast/zh-cn/spec/fingerprint/#digest)中关于当前出处和覆盖声明的规则，而不是无条件回退到重新解析 (`CHANGELOG.md:257`) (`src/usecases/run.ts:890-967`)。

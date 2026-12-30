@@ -2476,6 +2476,99 @@ describe('heal state-machine contract', () => {
     expect(result.outcome.results[0]?.repairTrace).toEqual(expect.arrayContaining([{ stage: 'stage1', stepId: 'recorded-ai', outcome: 'not-eligible', reason: 'trace-current' }]));
   });
 
+  describe('TEST-12 navigation with unreplaced braces', () => {
+    const verification = [{ type: 'assert', check: 'text-visible', text: 'Dashboard' }] as const;
+    const verificationCoverage = { 'dashboard-reached': 0 };
+    function grounding(covered: boolean): GroundingDocument['entries'] {
+      return { [AI_STEP.id]: { kind: 'ai', trace: {
+        events: [{ type: 'navigate', url: '/{{address}}' }],
+        verification: [...verification],
+        ...(covered ? { verificationCoverage } : {}),
+      } } };
+    }
+
+    it('re-records during the first resolving replay without passing the old trace or editing the plan', async () => {
+      const executor = createFakeAiExecutor({
+        async executeAgentic(request) {
+          await request.controller.perform({ type: 'navigate', url: '/dashboard' });
+          await request.controller.evaluateAssert(verification[0], 'dashboard-reached');
+          return { outcome: 'success' };
+        },
+      });
+      const scenario = await createScenario({ steps: [AI_STEP], grounding: grounding(true), aiExecutor: executor });
+      const planBytes = await scenario.storage.readText(PLAN);
+      const result = await heal(scenario.deps, OPTIONS);
+
+      expect(result.outcome.results[0]).toMatchObject({ repairOutcome: 'healed', finalFirstFailureIndex: 1, repairTrace: [] });
+      expect(executor.agenticRequests).toHaveLength(1);
+      expect(Object.hasOwn(executor.agenticRequests[0]!, 'priorTrace')).toBe(false);
+      expect(executor.structuredRequests).toEqual([]);
+      await expect(result.commits.get(OPTIONS.files[0]!)?.commit()).resolves.toEqual({ outcome: 'committed' });
+      expect(await scenario.storage.readText(PLAN)).toBe(planBytes);
+      expect(JSON.parse(await scenario.storage.readText(GROUNDING)).entries[AI_STEP.id]).toEqual({
+        kind: 'ai', trace: { events: [{ type: 'navigate', url: '/dashboard' }], verification, verificationCoverage },
+      });
+    });
+
+    it('skips Stage 1 as trace-current and calls Stage 2 after resolution fails for a covered trace', async () => {
+      const executor = createFakeAiExecutor({
+        executeAgentic: async () => ({ outcome: 'failure' }),
+        execute: async () => ({ data: { steps: [], ambiguities: [] }, raw: '{"steps":[],"ambiguities":[]}' }),
+      });
+      const scenario = await createScenario({ steps: [AI_STEP], grounding: grounding(true), aiExecutor: executor });
+      const result = await heal(scenario.deps, OPTIONS);
+
+      expect(executor.agenticRequests).toHaveLength(1);
+      expect(result.outcome.results[0]?.repairTrace[0]).toEqual({
+        stage: 'stage1', stepId: AI_STEP.id, outcome: 'not-eligible', reason: 'trace-current',
+      });
+      expect(executor.structuredRequests.map(stage2Frontier).filter(frontier => frontier !== undefined))
+        .toEqual([expect.objectContaining({ index: 0, stepId: AI_STEP.id })]);
+    });
+
+    it('retries a legacy trace in Stage 1 after the first resolving replay fails', async () => {
+      let attempts = 0;
+      const executor = createFakeAiExecutor({
+        async executeAgentic(request) {
+          attempts += 1;
+          if (attempts === 1) return { outcome: 'failure' };
+          await request.controller.evaluateAssert(verification[0], 'dashboard-reached');
+          return { outcome: 'success' };
+        },
+      });
+      const scenario = await createScenario({ steps: [AI_STEP], grounding: grounding(false), aiExecutor: executor });
+      const result = await heal(scenario.deps, OPTIONS);
+
+      expect(executor.agenticRequests).toHaveLength(2);
+      expect(Object.hasOwn(executor.agenticRequests[0]!, 'priorTrace')).toBe(false);
+      expect(result.outcome.results[0]).toMatchObject({
+        repairOutcome: 'healed',
+        repairTrace: [{ stage: 'stage1', stepId: AI_STEP.id, outcome: 'accepted' }],
+      });
+      expect(executor.structuredRequests).toEqual([]);
+    });
+
+    it('records no Stage 1 and calls no Stage 2 when failed resolution crosses the deadline', async () => {
+      let elapsed = 0;
+      const executor = createFakeAiExecutor({
+        async executeAgentic() {
+          elapsed = 2;
+          return { outcome: 'failure' };
+        },
+      });
+      const scenario = await createScenario({ steps: [AI_STEP], grounding: grounding(true), aiExecutor: executor });
+      const result = await heal({
+        ...scenario.deps,
+        clock: { now: () => new Date(), monotonicMs: () => elapsed, sleep: async () => undefined },
+        config: { ...scenario.deps.config, heal: { caseTimeoutMs: 1 } },
+      }, OPTIONS);
+
+      expect(executor.agenticRequests).toHaveLength(1);
+      expect(result.outcome.results[0]).toMatchObject({ stopReason: 'deadline', repairTrace: [] });
+      expect(executor.structuredRequests).toEqual([]);
+    });
+  });
+
   it('keeps none-classified navigate failures out of Stage 1 even with an element entry', async () => {
     const scenario = await createScenario({
       steps: [Step.parse({ id: 'navigate-dashboard', kind: 'action', target: 'web', action: 'navigate', url: '/dashboard' })],

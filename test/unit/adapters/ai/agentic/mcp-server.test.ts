@@ -1,23 +1,30 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { PassThrough } from 'node:stream';
 import { createMcpServer } from '#adapters/mcp/server.js';
 import { createSystemClock } from '#adapters/system/system-clock.js';
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { executeAgentic } from '#adapters/ai/agentic/agentic-executor.js';
 import { startAgenticMcpServer } from '#adapters/ai/agentic/mcp-server.js';
 import type { CommandRunner } from '#adapters/ai/shared/command-runner.js';
 import { computePlanProducerBundleFingerprint, liveProducerBundleInputs } from '#core/ai/plan-producer-bundle.js';
 import { AiResponseInvalidError } from '#core/errors/ai-response-invalid-error.js';
+import { AgenticReferenceInvalidError, AgenticReferenceRejection } from '#core/errors/agentic-reference-rejection.js';
 import { AGENTIC_TARGET_REJECTION_LIMIT, AgenticTargetRejection } from '#core/errors/agentic-target-rejection.js';
 import { IntegrityViolationError } from '#core/errors/integrity-violation-error.js';
 import { SecretUnresolvedError } from '#core/errors/secret-unresolved-error.js';
+import { TraceAction, TraceAssert } from '#core/ir/schema.js';
 import type { InstructionCoverageAiActionController } from '#ports/ai.js';
 import { reportError } from '#report/error-mapping.js';
 import { AiResponseIssue } from '#report/schema.js';
 import { ERROR_DETAILS_KEY_ORDER } from '../../../../../src/cli/main.js';
 import { connectClient } from '../../../../support/mcp-client.js';
+import {
+  referenceCall, referenceCases, referenceHints, referenceText, toolText, withReferenceServer,
+} from '../../../../support/agentic-reference-mcp.js';
+import { createDeferred } from '../../../../support/shared-fake-fs.js';
 
 function createController(overrides: Partial<InstructionCoverageAiActionController> = {}) {
   const calls = { perform: 0, evaluateAssert: 0, snapshotForResolution: 0 };
@@ -50,17 +57,12 @@ type ToolName = 'ambercast_perform' | 'ambercast_evaluate_assert' | 'ambercast_s
 type SchemaMismatchIssue = { readonly code: string; readonly path: readonly (string | number)[]; readonly expected?: string; readonly values?: readonly unknown[]; readonly keyCount?: number };
 
 const descriptions = {
-  ambercast_perform: 'Perform one browser action on the current page. The action object is discriminated by its type field: click {target}, press {target, key: Enter|Tab|Escape|ArrowDown|ArrowUp}, fill {target, value}, fill-secret {target, secretRef}, navigate {url}. Every target is {strategy: "accessibility", role, name} using the exact role and accessible name shown by ambercast_snapshot. Never place a secret value in fill; use fill-secret with the secretRef declared for this step, written as {{secrets.NAME}}.',
-  ambercast_evaluate_assert: 'Evaluate one assertion against the current page and return whether it passed. The check object always has type: "assert" and is discriminated by its check field: text-visible {text}, element-visible {target}, text-equals {target, text}, url-matches {pattern}, element-count {target, count}. Every target is {strategy: "accessibility", role, name} from ambercast_snapshot. Pass criterionId (the id of a trusted success criterion for this step) only on the terminal assertion that proves that criterion; omit it for intermediate checks.',
+  ambercast_perform: 'Perform one browser action on the current page. The action object is discriminated by its type field: click {target}, press {target, key: Enter|Tab|Escape|ArrowDown|ArrowUp}, fill {target, value}, fill-secret {target, secretRef}, navigate {url}. Every target is {strategy: "accessibility", role, name} using the exact role and accessible name shown by ambercast_snapshot. Never place a secret value in fill; use fill-secret with the secretRef declared for this step, written as {{secrets.NAME}}. To use a captured value in url or value, write {{run.NAME}} with a NAME from allowedRunRefs; {{NAME}} is never replaced. In navigate, write literal double braces as %7B%7B and %7D%7D.',
+  ambercast_evaluate_assert: 'Evaluate one assertion against the current page and return whether it passed. The check object always has type: "assert" and is discriminated by its check field: text-visible {text}, element-visible {target}, text-equals {target, text}, url-matches {pattern}, element-count {target, count}. Every target is {strategy: "accessibility", role, name} from ambercast_snapshot. Pass criterionId (the id of a trusted success criterion for this step) only on the terminal assertion that proves that criterion; omit it for intermediate checks. To use a captured value in text or pattern, write {{run.NAME}} with a NAME from allowedRunRefs; {{NAME}} is never replaced.',
   ambercast_snapshot: 'Return the current page\'s accessibility snapshot (role and name tree). Call it before choosing a target so role and name match exactly. It takes no arguments.',
 } as const;
 const TARGET_REJECTION_HINT = 'Call ambercast_snapshot to observe the current page, then retry with a target taken from that snapshot.';
 
-function toolText(result: Awaited<ReturnType<Client['callTool']>>): string {
-  const content = (result.content as readonly unknown[])[0];
-  expect(content).toMatchObject({ type: 'text' });
-  return (content as { readonly text: string }).text;
-}
 
 function mismatchBody(tool: ToolName, issues: readonly SchemaMismatchIssue[], rejectionsRemaining: number) {
   return { error: 'schema-mismatch', tool, issues, rejectionsRemaining, hint: descriptions[tool] };
@@ -69,6 +71,224 @@ function mismatchBody(tool: ToolName, issues: readonly SchemaMismatchIssue[], re
 function genericToolError(result: Awaited<ReturnType<Client['callTool']>>) {
   expect(result).toMatchObject({ isError: true, content: [{ type: 'text', text: 'Agentic MCP request failed.' }] });
 }
+
+
+const invalidPerform = { name: 'ambercast_perform', arguments: { action: 'wrong' } } as const;
+const invalidAssert = { name: 'ambercast_evaluate_assert', arguments: { check: 'wrong' } } as const;
+const invalidSnapshot = { name: 'ambercast_snapshot', arguments: { extra: true } } as const;
+const snapshot = { name: 'ambercast_snapshot', arguments: {} } as const;
+const invalidUrl = referenceCall(['action', 'url'], referenceText['url-unreplaced']);
+const invalidPattern = referenceCall(['check', 'pattern'], referenceText.malformed);
+const urlRejection = () => new AgenticReferenceRejection('ambercast_perform', 'url-unreplaced', ['action', 'url']);
+const patternRejection = () => new AgenticReferenceRejection('ambercast_evaluate_assert', 'malformed', ['check', 'pattern']);
+
+describe('reference correction through MCP', () => {
+  it.each(referenceCases)('TEST-4 returns the exact correction for $path and $reason', async ({ path, reason }) => {
+    const submitted = referenceText[reason];
+    const request = referenceCall(path, submitted);
+    const actionInput = 'action' in request.arguments ? TraceAction.parse(request.arguments.action) : undefined;
+    const checkInput = 'check' in request.arguments ? TraceAssert.parse(request.arguments.check) : undefined;
+    const tool = path[0] === 'action' ? 'ambercast_perform' : 'ambercast_evaluate_assert';
+    const reject = vi.fn(async () => { throw new AgenticReferenceRejection(tool, reason, path); });
+    const { controller } = createController(path[0] === 'action' ? { perform: reject } : { evaluateAssert: reject });
+    await withReferenceServer(controller, async (client, server) => {
+      const result = await client.callTool(request);
+      expect(reject).toHaveBeenCalledExactlyOnceWith(
+        ...(actionInput === undefined ? [checkInput, undefined] : [actionInput]),
+      );
+      expect(result.isError).toBe(true);
+      expect(JSON.parse(toolText(result))).toStrictEqual({
+        error: 'run-reference-invalid', tool, reason, path, rejectionsRemaining: 2,
+        hint: referenceHints[reason] + ' The step fails unless a later call of the same kind runs.',
+      });
+      expect(toolText(result)).not.toContain(submitted);
+      expect(server.peekLatchedError()).toBeUndefined();
+    });
+  });
+
+  it.each(['schema', 'reference'] as const)('shares the budget and latches the fourth %s rejection after a success', async (terminal) => {
+    const { controller, calls } = createController({
+      perform: async () => { throw urlRejection(); },
+      evaluateAssert: async () => { throw patternRejection(); },
+    });
+    await withReferenceServer(controller, async (client, server) => {
+      const first = terminal === 'schema' ? [invalidUrl, invalidPerform, invalidAssert]
+        : [invalidSnapshot, invalidAssert, invalidUrl];
+      for (const [index, request] of first.entries()) {
+        const result = await client.callTool(request);
+        expect(result.isError).toBe(true);
+        expect(JSON.parse(toolText(result))).toMatchObject({
+          error: request === invalidUrl ? 'run-reference-invalid' : 'schema-mismatch',
+          rejectionsRemaining: 2 - index,
+        });
+        expect(server.peekLatchedError()).toBeUndefined();
+        if (index === 0) {
+          const result = await client.callTool(snapshot);
+          expect(result.isError).not.toBe(true);
+          expect(JSON.parse(toolText(result))).toStrictEqual({ accessibilityTree: { role: 'document' } });
+        }
+      }
+      genericToolError(await client.callTool(terminal === 'schema' ? invalidSnapshot : invalidPattern));
+      const latched = server.peekLatchedError();
+      if (terminal === 'schema') {
+        expect(latched?.constructor).toBe(AiResponseInvalidError);
+        expect(latched).toMatchObject({
+          message: 'The ambercast_snapshot input does not match the required schema after 3 rejected calls.',
+          details: { issues: [{ code: 'schema-mismatch', path: [] }] },
+        });
+      } else {
+        expect(latched).toBeInstanceOf(AgenticReferenceInvalidError);
+        expect(latched).toMatchObject({ tool: 'ambercast_evaluate_assert', path: ['check', 'pattern'] });
+      }
+      const callsAtLatch = { ...calls };
+      for (const request of [invalidUrl, invalidPattern, invalidAssert, snapshot]) {
+        genericToolError(await client.callTool(request));
+        expect(server.peekLatchedError()).toBe(latched);
+      }
+      expect(calls).toStrictEqual(callsAtLatch);
+    });
+  });
+
+  it('keeps the reference and target budgets independent in both directions', async () => {
+    const { controller } = createController({
+      perform: async (input) => {
+        if (input.type === 'navigate') throw urlRejection();
+        throw new AgenticTargetRejection('ambercast_perform', 'element-not-found');
+      },
+    });
+    await withReferenceServer(controller, async (client, server) => {
+      const targetCall = { name: 'ambercast_perform', arguments: { action } };
+      for (const remaining of [2, 1, 0]) {
+        const target = await client.callTool(targetCall);
+        expect(target.isError).toBe(true);
+        expect(JSON.parse(toolText(target))).toStrictEqual(targetBody('ambercast_perform', 'element-not-found', remaining));
+        const reference = await client.callTool(invalidUrl);
+        expect(reference.isError).toBe(true);
+        expect(JSON.parse(toolText(reference))).toMatchObject({ error: 'run-reference-invalid', rejectionsRemaining: remaining });
+        expect(server.peekLatchedError()).toBeUndefined();
+      }
+    });
+  });
+
+  it('latches a reference rejection for a different tool immediately', async () => {
+    const mismatch = patternRejection();
+    const { controller } = createController({ perform: async () => { throw mismatch; } });
+    await withReferenceServer(controller, async (client, server) => {
+      genericToolError(await client.callTool(invalidUrl));
+      expect(server.peekLatchedError()).toBe(mismatch);
+      genericToolError(await client.callTool(snapshot));
+    });
+  });
+
+  it('returns exactly three corrections for four concurrent reference rejections', async () => {
+    const admitted = createDeferred<void>();
+    const release = createDeferred<void>();
+    let entered = 0;
+    const { controller } = createController({
+      perform: async () => {
+        if (++entered === 4) admitted.resolve();
+        await release.promise;
+        throw urlRejection();
+      },
+    });
+    await withReferenceServer(controller, async (client, server) => {
+      const pending = Array.from({ length: 4 }, () => client.callTool(invalidUrl));
+      try {
+        await Promise.race([admitted.promise, ...pending]);
+      } finally {
+        release.resolve();
+      }
+      const results = await Promise.all(pending);
+      expect(entered).toBe(4);
+      expect(results.every((result) => result.isError === true)).toBe(true);
+      const terminal = results.filter((result) => toolText(result) === 'Agentic MCP request failed.');
+      expect(terminal).toHaveLength(1);
+      genericToolError(terminal[0]!);
+      const corrections = results.filter((result) => !terminal.includes(result)).map((result) => JSON.parse(toolText(result)));
+      expect(corrections.map((body) => body.rejectionsRemaining).sort()).toStrictEqual([0, 1, 2]);
+      for (const body of corrections) expect(body).toMatchObject({ error: 'run-reference-invalid' });
+      expect(server.peekLatchedError()).toBeInstanceOf(AgenticReferenceInvalidError);
+    });
+  });
+
+  it.each(['schema', 'reference'] as const)('preserves the first %s latch when admitted calls settle later', async (terminal) => {
+    const referenceAdmitted = createDeferred<void>();
+    const snapshotAdmitted = createDeferred<void>();
+    const release = createDeferred<void>();
+    const snapshotResult = { accessibilityTree: { role: 'document', name: 'Still available' } };
+    const { controller } = createController({
+      perform: async () => {
+        referenceAdmitted.resolve();
+        await release.promise;
+        throw urlRejection();
+      },
+      evaluateAssert: async () => { throw patternRejection(); },
+      snapshotForResolution: async () => {
+        snapshotAdmitted.resolve();
+        await release.promise;
+        return snapshotResult;
+      },
+    });
+    await withReferenceServer(controller, async (client, server) => {
+      for (const [index, request] of [invalidPerform, invalidAssert, invalidSnapshot].entries()) {
+        const correction = await client.callTool(request);
+        expect(correction.isError).toBe(true);
+        expect(JSON.parse(toolText(correction))).toMatchObject({ error: 'schema-mismatch', rejectionsRemaining: 2 - index });
+      }
+      const lateReference = client.callTool(invalidUrl);
+      const admittedSuccess = client.callTool(snapshot);
+      const schemaQueued = createDeferred<void>();
+      const sendSchema = createDeferred<void>();
+      const lateClient = new Client({ name: 'late-schema-test', version: '1.0.0' });
+      const lateTransport = new StreamableHTTPClientTransport(new URL(server.url), {
+        requestInit: { headers: { authorization: `Bearer ${server.token}` } },
+        fetch: async (input, init) => {
+          // Hold the malformed request before server admission, where schema rejection is synchronous.
+          if (typeof init?.body === 'string' && init.body.includes('"lateInvalidArgument"')) {
+            schemaQueued.resolve();
+            await sendSchema.promise;
+          }
+          return fetch(input, init);
+        },
+      });
+      let lateSchema: ReturnType<Client['callTool']> | undefined;
+      try {
+        expect(await Promise.race([
+          Promise.all([referenceAdmitted.promise, snapshotAdmitted.promise]).then(() => 'admitted'),
+          lateReference, admittedSuccess,
+        ])).toBe('admitted');
+        if (terminal === 'reference') {
+          await lateClient.connect(lateTransport as never);
+          lateSchema = lateClient.callTool({ name: 'ambercast_snapshot', arguments: { lateInvalidArgument: true } });
+          expect(await Promise.race([schemaQueued.promise.then(() => 'queued'), lateSchema])).toBe('queued');
+        }
+        genericToolError(await client.callTool(terminal === 'schema' ? invalidSnapshot : invalidPattern));
+        const latched = server.peekLatchedError();
+        sendSchema.resolve();
+        if (lateSchema !== undefined) genericToolError(await lateSchema);
+        genericToolError(await client.callTool(invalidPerform));
+        release.resolve();
+        genericToolError(await lateReference);
+        const success = await admittedSuccess;
+        expect(success.isError).not.toBe(true);
+        expect(JSON.parse(toolText(success))).toStrictEqual(snapshotResult);
+        expect(server.peekLatchedError()).toBe(latched);
+        if (terminal === 'schema') {
+          expect(latched?.constructor).toBe(AiResponseInvalidError);
+          expect(latched).toMatchObject({ details: { issues: [{ code: 'schema-mismatch', path: [] }] } });
+        } else {
+          expect(latched).toBeInstanceOf(AgenticReferenceInvalidError);
+          expect(latched).toMatchObject({ tool: 'ambercast_evaluate_assert', path: ['check', 'pattern'] });
+        }
+      } finally {
+        sendSchema.resolve();
+        release.resolve();
+        await Promise.allSettled([lateReference, admittedSuccess, lateSchema]);
+        await lateClient.close();
+      }
+    });
+  });
+});
 
 function targetBody(
   tool: Exclude<ToolName, 'ambercast_snapshot'>,
@@ -466,7 +686,7 @@ describe('startAgenticMcpServer', () => {
     await server.close();
   });
 
-  it('lists the three SPEC-4 tool descriptions byte-for-byte', async () => {
+  it('TEST-13 lists the three SPEC-4 tool descriptions byte-for-byte', async () => {
     const { controller } = createController();
     const server = await startAgenticMcpServer(controller);
     const client = await connectClient(server.url, server.token);

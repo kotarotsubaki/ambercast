@@ -231,6 +231,95 @@ class ExtractPathsTests(PhaseRepositoryCase):
 
 
 class PhasePolicyIntegrationTests(PhaseRepositoryCase):
+    def test_support_path_classification_after_plan_review(self) -> None:
+        self.checkout("issues/123")
+        self.write_state("step05_plan_revised")
+        for path, allowed in (
+            ("test/support/a.ts", True),
+            ("test/support/a.tsx", True),
+            ("test/support/a.cts", True),
+            ("test/support-extra/a.ts", False),
+            ("a.test.ts\n", False),
+            ("test/unit/support/a.ts", True),
+            ("tests/x/support/a.mjs", True),
+            ("tests/x/support/a.json", False),
+            ("test/support/a.test.md", False),
+            ("test/support/a.test.json", False),
+            ("test/support/a.test.ts", False),
+            ("test/support/a.spec.mjs", False),
+            ("test/unit/a.ts", False),
+            ("test/fixtures/a.json", False),
+            ("test/support.ts", False),
+            ("test/helpers/a.ts", False),
+            ("test/support/a.ts\n", False),
+        ):
+            with self.subTest(path=path):
+                result = self.run_payload(self.payload({"file_path": path}))
+                self.assertEqual(result.returncode, 0 if allowed else 2, result.stderr)
+                if not allowed:
+                    self.assertIn("step08_docs_review", result.stderr)
+
+    def test_support_requires_issue_state_and_completed_plan_review(self) -> None:
+        patch = "*** Update File: test/support/a.ts"
+        result = self.patch_result(patch)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("(current: main)", result.stderr)
+        self.checkout("issues/123")
+        result = self.patch_result(patch)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("missing state file", result.stderr)
+        self.write_state()
+        result = self.patch_result(patch)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("step05_plan_revised", result.stderr)
+
+    def test_plan_review_annotations_and_mixed_records(self) -> None:
+        self.checkout("issues/123")
+        for values, allowed in (
+            (("done (reviewed)",), True),
+            (("done", "pending"), False),
+            (("pending", "done"), False),
+        ):
+            with self.subTest(values=values):
+                state = "".join(f"step05_plan_revised={value}\n" for value in values)
+                (self.root / ".claude/impl/issue-123.state").write_text(state, encoding="utf-8")
+                result = self.patch_result("*** Update File: test/support/a.ts")
+                self.assertEqual(result.returncode, 0 if allowed else 2, result.stderr)
+                if not allowed:
+                    self.assertIn("step05_plan_revised", result.stderr)
+
+    def test_docs_review_annotations_and_mixed_records(self) -> None:
+        self.checkout("issues/123")
+        for values, allowed in (
+            (("done (reviewed)",), True),
+            (("done (reviewed)", "pending"), False),
+            (("pending", "done (reviewed)"), False),
+            (("done", "pending"), False),
+            (("pending", "done"), False),
+        ):
+            with self.subTest(values=values):
+                (self.root / ".claude/impl/issue-123.state").write_text(
+                    "step05_plan_revised=done\n"
+                    + "".join(f"step08_docs_review={value}\n" for value in values),
+                    encoding="utf-8",
+                )
+                result = self.patch_result("*** Update File: test/support/a.test.ts")
+                self.assertEqual(result.returncode, 0 if allowed else 2, result.stderr)
+                if not allowed:
+                    self.assertIn("step08_docs_review", result.stderr)
+
+    def test_only_literal_parent_component_is_outside(self) -> None:
+        self.checkout("issues/123")
+        self.write_state("step05_plan_revised")
+        for path in ("..escape.test.ts", "sub/..escape.test.ts"):
+            with self.subTest(path=path):
+                result = self.patch_result(f"*** Update File: {path}")
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("step08_docs_review", result.stderr)
+        result = self.patch_result("*** Update File: ../x.test.ts")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("outside the verified worktree", result.stderr)
+
     def test_main_blocks_source_and_test_but_allows_repository_docs(self) -> None:
         source = self.patch_result("*** Update File: src/index.ts")
         test = self.patch_result("*** Update File: tests/index.test.ts")

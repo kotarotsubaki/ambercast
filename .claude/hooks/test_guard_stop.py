@@ -17,6 +17,7 @@ from unittest.mock import patch
 HOOKS_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(HOOKS_DIR))
 
+import guard_phase  # noqa: E402
 import guard_stop  # noqa: E402
 
 ALL_DONE = "".join(f"{key}=done\n" for key, _ in guard_stop.STEPS)
@@ -61,6 +62,43 @@ class IssueFromBranchTest(unittest.TestCase):
 
 
 class StepQueriesTest(unittest.TestCase):
+    def test_completion_grammar_in_both_guards(self):
+        key = "step11_code"
+        cases = [
+            (f"{key}={value}", True)
+            for value in (
+                "done", "done \t", "done\r\n", "done_2026-09-28_all_five_layers",
+                "done (PR #78)", "done (layer=docs, a=b)", "done (pending)",
+                "done\t(note)",
+                f"done (layer=docs)\n{key}=done (layer=code)",
+            )
+        ] + [
+            (f"{key}={value}", False)
+            for value in (
+                "DONE", "done pending", "donefoo", "done-foo", "done_", "done ()",
+                "done (  )", "done (x", "done (x) y", "pending", "skipped (reason)",
+                "", f"done\n{key}=pending", f"pending\n{key}=done",
+                "done_a b", f"done\u2028{key}=pending",
+            )
+        ] + [("", False), (f"{key}_x=done", False), (f" {key}=done", False)]
+        for guard in (guard_stop, guard_phase):
+            for state, expected in cases:
+                with self.subTest(guard=guard.__name__, state=state):
+                    self.assertIs(guard.is_done(state, key), expected)
+
+    def test_mixed_record_is_the_first_incomplete_step(self):
+        for completed in ("done", "done (reviewed)"):
+            for values in ((completed, "pending"), ("pending", completed)):
+                with self.subTest(values=values):
+                    state = ALL_DONE.replace(
+                        "step08_docs_review=done\n",
+                        "".join(f"step08_docs_review={value}\n" for value in values),
+                    )
+                    self.assertEqual(
+                        (guard_stop.first_incomplete(state), guard_stop.last_completed(state)),
+                        (guard_stop.STEPS[7], guard_stop.STEPS[6][0]),
+                    )
+
     def test_empty_state_starts_at_step01(self):
         key, _ = guard_stop.first_incomplete("issue=13\n")
         self.assertEqual(key, "step01_issue")
@@ -103,9 +141,22 @@ class StepQueriesTest(unittest.TestCase):
         self.assertIsNone(guard_stop.last_completed("issue=13\n"))
 
     def test_paused_detection(self):
-        self.assertTrue(guard_stop.is_paused("issue=13\npaused=true\n"))
-        self.assertFalse(guard_stop.is_paused("issue=13\npaused=false\n"))
-        self.assertFalse(guard_stop.is_paused("issue=13\n"))
+        for records, expected in (
+            ("paused=true", True),
+            ("paused=true (why)", True),
+            ("paused=false\npaused=true", True),
+            ("paused=true\npaused=false", True),
+            ("paused=truely", False),
+            ("paused=true x", False),
+            ("paused=true_x", False),
+            ("paused=true ()", False),
+            ("# paused=true", False),
+            ("note=paused_true", False),
+            ("paused=false", False),
+            ("", False),
+        ):
+            with self.subTest(records=records):
+                self.assertIs(guard_stop.is_paused(f"issue=13\n{records}\n"), expected)
 
 
 class CurrentBranchProbeTest(unittest.TestCase):
@@ -221,19 +272,23 @@ class EvaluateTest(unittest.TestCase):
     def test_pause_resets_an_exhausted_stall_counter(self):
         # Pausing must clear the sidecar; otherwise resuming an issue whose
         # counter was already exhausted would leave the guard disabled.
-        write_state(self.proj, "13", ISSUE13_PARTIAL)
-        for _ in range(3):
-            self.assertIsNotNone(guard_stop.evaluate(str(self.proj), "issues/13"))
-        self.assertIsNone(guard_stop.evaluate(str(self.proj), "issues/13"))
-        write_state(self.proj, "13", ISSUE13_PARTIAL + "paused=true\n")
-        self.assertIsNone(guard_stop.evaluate(str(self.proj), "issues/13"))
-        self.assertFalse(self.side().exists())
-        write_state(self.proj, "13", ISSUE13_PARTIAL)
-        payload = guard_stop.evaluate(str(self.proj), "issues/13")
-        self.assertIsNotNone(payload)
-        self.assertEqual(
-            json.loads(self.side().read_text())["consecutive_blocks"], 1
-        )
+        for pause in ("paused=true\n", "paused=true (why)\n"):
+            with self.subTest(pause=pause):
+                self.side().unlink(missing_ok=True)
+                write_state(self.proj, "13", ISSUE13_PARTIAL)
+                for _ in range(3):
+                    self.assertIsNotNone(guard_stop.evaluate(str(self.proj), "issues/13"))
+                self.assertIsNone(guard_stop.evaluate(str(self.proj), "issues/13"))
+                self.assertTrue(self.side().exists())
+                write_state(self.proj, "13", ISSUE13_PARTIAL + pause)
+                self.assertIsNone(guard_stop.evaluate(str(self.proj), "issues/13"))
+                self.assertFalse(self.side().exists())
+                write_state(self.proj, "13", ISSUE13_PARTIAL)
+                payload = guard_stop.evaluate(str(self.proj), "issues/13")
+                self.assertIsNotNone(payload)
+                self.assertEqual(
+                    json.loads(self.side().read_text())["consecutive_blocks"], 1
+                )
 
     def test_all_done_allows_stop_and_removes_sidecar(self):
         write_state(self.proj, "13", ALL_DONE)
@@ -241,6 +296,28 @@ class EvaluateTest(unittest.TestCase):
         self.side().write_text("{}", encoding="utf-8")
         self.assertIsNone(guard_stop.evaluate(str(self.proj), "issues/13"))
         self.assertFalse(self.side().exists())
+
+    def test_all_annotated_steps_allow_stop(self):
+        state = "".join(f"{key}=done (reviewed)\n" for key, _ in guard_stop.STEPS)
+        write_state(self.proj, "13", state)
+        self.side().parent.mkdir(parents=True, exist_ok=True)
+        self.side().write_text("{}", encoding="utf-8")
+        self.assertIsNone(guard_stop.evaluate(str(self.proj), "issues/13"))
+        self.assertFalse(self.side().exists())
+
+    def test_pause_remains_until_every_true_record_is_removed(self):
+        for records, paused in (
+            ("paused=false\npaused=true\npaused=true (why)\n", True),
+            ("paused=false\npaused=true (why)\n", True),
+            ("paused=false\n", False),
+        ):
+            with self.subTest(records=records):
+                write_state(self.proj, "13", ISSUE13_PARTIAL + records)
+                result = guard_stop.evaluate(str(self.proj), "issues/13")
+                if paused:
+                    self.assertIsNone(result)
+                else:
+                    self.assertIsNotNone(result)
 
     def test_incomplete_state_blocks_with_next_step(self):
         write_state(self.proj, "13", ISSUE13_PARTIAL)

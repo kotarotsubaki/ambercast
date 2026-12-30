@@ -112,11 +112,21 @@ function extractFlagTokens(text: string): string[] {
 
 function extractCode(body: string): string[] {
   const code: string[] = [];
-  let inFence = false;
+  let openingFence: string | undefined;
   for (const line of body.split('\n')) {
-    if (line.startsWith('```')) inFence = !inFence;
-    else if (inFence) code.push(line);
-    else for (const span of line.matchAll(/`([^`]+)`/g)) code.push(span[1]!);
+    const match = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    const marker = match?.[1];
+    const suffix = match ? line.slice(match[0].length) : '';
+
+    if (openingFence) {
+      // Fence-like lines inside an example are code until a valid closer appears.
+      if (marker?.startsWith(openingFence) && /^[ \t]*\r?$/.test(suffix)) openingFence = undefined;
+      else code.push(line);
+    } else if (marker && (marker[0] === '~' || !suffix.includes('`'))) {
+      openingFence = marker;
+    } else {
+      for (const span of line.matchAll(/`([^`]+)`/g)) code.push(span[1]!);
+    }
   }
   return code;
 }
@@ -430,6 +440,21 @@ describe('official ambercast skill', () => {
       count: 3,
       violations: ['npx ambercast', 'npx playwright-core install chromium', 'npx ambercast check'],
     });
+  });
+
+  it.each([
+    ['a tilde fence', '~~~bash\nnpx ambercast run\n~~~'],
+    ['an indented fence', '   ```bash\nnpx ambercast run\n  ```'],
+    ['a shorter fence line', '````bash\n```\nnpx ambercast run\n````'],
+    ['a different fence character', '```bash\n~~~\nnpx ambercast run\n```'],
+    ['prose after a tilde fence', '~~~bash\nnpx ambercast run\n  ~~~~ \t\nProse mentions npx ambercast check.'],
+  ])('issue #373 checks fenced commands with %s', (_label, body) => {
+    const probe = `---\n---\n${body}`;
+    expect.soft(inspectNpxInvocations(probe)).toStrictEqual({
+      count: 1,
+      violations: ['npx ambercast run'],
+    });
+    expect.soft(unguardedAmbercastInvocations(probe)).toStrictEqual(['ambercast run']);
   });
 
   it('issue #373 requires a launcher for concrete ambercast commands', () => {

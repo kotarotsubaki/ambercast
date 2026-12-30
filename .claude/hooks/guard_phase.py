@@ -1,21 +1,20 @@
 #!/usr/bin/env python3
 """PreToolUse hook (Write/Edit): gate source and test edits on /implement progress.
 
-Rules (exit 2 blocks the edit):
-- src/, bin/, or test files may only be edited on an `issues/<N>` branch or
+- Source and test edits require an `issues/<N>` branch or
   a stack layer `issues/<N>-<slug>` (same grammar as guard_git.py; all
   layers of an issue share the issue's state file). During a rebase
   (detached HEAD) the original branch is resolved from .git/rebase-*/head-name
 - the branch's state file `.claude/impl/issue-<N>.state` must exist
-- src/ and test edits require `step05_plan_revised=done` (plan reviewed & revised)
-- test edits additionally require `step08_docs_review=done` (docs-first reviewed)
+- Both require completion of `step05_plan_revised` (plan reviewed and revised)
+- Test edits also require completion of `step08_docs_review` (docs-first reviewed)
 
 Branch evidence deliberately distinguishes a detached worktree from unavailable
 policy evidence. The shared Claude boundary remains fail-open, while the Codex
 adapter observes policy probes and blocks when evidence is ambiguous. Evidence
 required to establish repository ownership or recovery state cannot be empty.
 
-Files outside src/ and tests are never blocked.
+Unclassified paths are outside this edit gate.
 """
 from __future__ import annotations
 
@@ -48,24 +47,54 @@ def resolve_owning_worktree(path: str, anchor_proj: str) -> str:
     return root if result.returncode == 0 and root else anchor_proj
 
 
+def is_done(state, key):
+    """Return whether all recorded entries for a step are complete.
+
+    Stacked layers share the issue state, so a completed entry cannot hide
+    unfinished work on another line. Keep this check identical in both guards
+    because the pinned bundles cannot import a shared third module.
+    """
+    values = [
+        value
+        for name, separator, value in (line.partition("=") for line in state.splitlines())
+        if separator and name == key
+    ]
+    return bool(values) and all(
+        re.fullmatch(r"done(?:_\S+|[ \t]+\([ \t]*[^ \t].*\))?[ \t]*", value)
+        for value in values
+    )
+
+
 def evaluate(path: str, data: dict) -> tuple[int, str] | None:
     """Return an edit-gate block after resolving the path's owning worktree."""
     anchor_proj = os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
     proj = resolve_owning_worktree(path, anchor_proj)
     try:
         # Git reports its physical worktree root, including when the edit came
-        # through a symlink alias. Compare the path in that same spelling so
-        # the existing outside-project bailout remains an ownership check.
+        # through a symlink alias. Compare the physical paths so the first
+        # relative component can be checked for a literal parent directory
+        # marker. A name such as `..escape.test.ts` is still inside the tree.
         rel = os.path.relpath(os.path.realpath(path), os.path.realpath(proj))
     except ValueError:
         return None
-    if rel.startswith(".."):
+    components = rel.split(os.sep)
+    root = components[0]
+    if root == os.pardir:
         return None
 
-    in_src = rel.startswith("src" + os.sep) or rel.startswith("bin" + os.sep)
-    in_tests = rel.startswith(("test" + os.sep, "tests" + os.sep)) or bool(
-        re.search(r"\.(test|spec)\.[cm]?[jt]sx?$", rel)
+    # Shared test helpers can be documented during the docs-first phase.
+    # Test cases take priority. Their pattern tolerates a trailing newline,
+    # so a name with one is gated as a test even though support names require an exact end.
+    is_test_case = bool(re.search(r"\.(test|spec)\.[cm]?[jt]sx?$", rel))
+    in_test_tree = root in ("test", "tests")
+    is_test_support = (
+        not is_test_case
+        and in_test_tree
+        and "support" in components[1:-1]
+        and bool(re.search(r"\.[cm]?[jt]sx?\Z", components[-1]))
     )
+    in_src = root in ("src", "bin") or is_test_support
+    in_tests = is_test_case or (in_test_tree and not is_test_support)
     if not (in_src or in_tests):
         return None
 
@@ -143,7 +172,7 @@ def evaluate(path: str, data: dict) -> tuple[int, str] | None:
 
     def done(key: str) -> bool:
         """Return whether the issue state records the gate as complete."""
-        return bool(re.search(rf"^{key}=done\s*$", state, re.M))
+        return is_done(state, key)
 
     if not done("step05_plan_revised"):
         return (

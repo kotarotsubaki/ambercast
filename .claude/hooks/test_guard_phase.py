@@ -130,6 +130,27 @@ class LinkedWorktreeTest(unittest.TestCase):
             self.assertIsNone(guard_phase.evaluate(str(path), {}))
 
 
+SUPPORT_PATH_CASES = (
+    ("test/support/a.ts", True),
+    ("test/support/a.tsx", True),
+    ("test/support/a.cts", True),
+    ("test/support-extra/a.ts", False),
+    ("a.test.ts\n", False),
+    ("test/unit/support/a.ts", True),
+    ("tests/x/support/a.mjs", True),
+    ("tests/x/support/a.json", False),
+    ("test/support/a.test.md", False),
+    ("test/support/a.test.json", False),
+    ("test/support/a.test.ts", False),
+    ("test/support/a.spec.mjs", False),
+    ("test/unit/a.ts", False),
+    ("test/fixtures/a.json", False),
+    ("test/support.ts", False),
+    ("test/helpers/a.ts", False),
+    ("test/support/a.ts\n", False),
+)
+
+
 class ExistingGateBehaviorTest(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -161,6 +182,86 @@ class ExistingGateBehaviorTest(unittest.TestCase):
         result = self.evaluate("tests/example.test.ts")
         self.assertIsNotNone(result)
         self.assertIn("step08_docs_review", result[1])
+
+    def test_support_path_classification_after_plan_review(self):
+        write_state(self.proj, "73", "step05_plan_revised=done\n")
+        for path, allowed in SUPPORT_PATH_CASES:
+            with self.subTest(path=path):
+                result = self.evaluate(path)
+                if allowed:
+                    self.assertIsNone(result)
+                else:
+                    self.assertIsNotNone(result)
+                    self.assertEqual(result[0], 2)
+                    self.assertIn("step08_docs_review", result[1])
+
+    def test_support_requires_issue_state_and_completed_plan_review(self):
+        path = "test/support/a.ts"
+        result = self.evaluate(path)
+        self.assertIsNotNone(result)
+        self.assertIn("missing state file", result[1])
+        write_state(self.proj, "73", "step05_plan_revised=pending\n")
+        result = self.evaluate(path)
+        self.assertIsNotNone(result)
+        self.assertIn("step05_plan_revised", result[1])
+        real_run = subprocess.run
+
+        def main_branch(args, **kwargs):
+            if args[3] == "symbolic-ref":
+                return subprocess.CompletedProcess(args, 0, "main\n", "")
+            return real_run(args, **kwargs)
+
+        with patch.object(guard_phase.subprocess, "run", side_effect=main_branch):
+            result = self.evaluate(path)
+        self.assertIsNotNone(result)
+        self.assertIn("(current: main)", result[1])
+
+    def test_plan_review_annotations_and_mixed_records(self):
+        for values, allowed in (
+            (("done (reviewed)",), True),
+            (("done", "pending"), False),
+            (("pending", "done"), False),
+        ):
+            with self.subTest(values=values):
+                state = "".join(f"step05_plan_revised={value}\n" for value in values)
+                write_state(self.proj, "73", state)
+                result = self.evaluate("test/support/a.ts")
+                if allowed:
+                    self.assertIsNone(result)
+                else:
+                    self.assertIsNotNone(result)
+                    self.assertEqual(result[0], 2)
+                    self.assertIn("step05_plan_revised", result[1])
+
+    def test_docs_review_annotations_and_mixed_records(self):
+        path = "test/support/a.test.ts"
+        for values, allowed in (
+            (("done (reviewed)",), True),
+            (("done (reviewed)", "pending"), False),
+            (("pending", "done (reviewed)"), False),
+            (("done", "pending"), False),
+            (("pending", "done"), False),
+        ):
+            with self.subTest(values=values):
+                write_state(
+                    self.proj, "73", "step05_plan_revised=done\n"
+                    + "".join(f"step08_docs_review={value}\n" for value in values),
+                )
+                result = self.evaluate(path)
+                if allowed:
+                    self.assertIsNone(result)
+                else:
+                    self.assertIsNotNone(result)
+                    self.assertIn("step08_docs_review", result[1])
+
+    def test_only_literal_parent_component_is_outside(self):
+        write_state(self.proj, "73", "step05_plan_revised=done\n")
+        for path in ("..escape.test.ts", "sub/..escape.test.ts"):
+            with self.subTest(path=path):
+                result = self.evaluate(path)
+                self.assertIsNotNone(result)
+                self.assertIn("step08_docs_review", result[1])
+        self.assertIsNone(self.evaluate("../x.test.ts"))
 
     def test_singular_test_helpers_and_fixtures_follow_step08_gate(self):
         paths = ("test/helpers/browser.ts", "test/fixtures/session.json")

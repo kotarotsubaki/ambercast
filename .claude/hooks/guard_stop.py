@@ -18,8 +18,8 @@ Scope and escape hatches:
   independent watchdog backstop that eventually re-wakes an idle lead. This
   still keeps orchestrator sessions that share the branch with an implementing
   teammate from being blocked into implementing that teammate's job itself.
-- `paused=true` in the state file -> allow the stop and reset the stall
-  counter (intentional pause; remove the line to resume with a fresh budget)
+- an explicit pause allows the stop and resets the stall counter. Remove
+  every active pause record to resume with a fresh budget.
 - stall protection: .claude/impl/.guard-stop-issue-<N>.json records a
   progress digest; after MAX_STALLED_BLOCKS consecutive blocks with no
   progress the stop is allowed until progress resumes. The digest covers
@@ -159,13 +159,30 @@ def issue_from_branch(branch):
 
 
 def is_done(state, key):
-    """Return whether a state file marks the named implementation step done."""
-    return bool(re.search(rf"^{key}=done\s*$", state, re.M))
+    """Return whether all recorded entries for a step are complete.
+
+    Stacked layers share the issue state, so a completed entry cannot hide
+    unfinished work on another line. Keep this check identical in both guards
+    because the pinned bundles cannot import a shared third module.
+    """
+    values = [
+        value
+        for name, separator, value in (line.partition("=") for line in state.splitlines())
+        if separator and name == key
+    ]
+    return bool(values) and all(
+        re.fullmatch(r"done(?:_\S+|[ \t]+\([ \t]*[^ \t].*\))?[ \t]*", value)
+        for value in values
+    )
 
 
 def is_paused(state):
-    """Return whether a state file explicitly permits the flow to pause."""
-    return bool(re.search(r"^paused=true\s*$", state, re.M))
+    """Keep the flow paused until every valid pause request is removed."""
+    return any(
+        re.fullmatch(r"true(?:[ \t]+\([ \t]*[^ \t].*\))?[ \t]*", value)
+        for name, separator, value in (line.partition("=") for line in state.splitlines())
+        if separator and name == "paused"
+    )
 
 
 def first_incomplete(state):

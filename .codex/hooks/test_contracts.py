@@ -737,13 +737,28 @@ def parse_toml(text: str) -> dict:
     return root
 
 
+TEST_SUPPORT_SENTENCE = (
+    "Test support — a JavaScript or TypeScript file under a `support/` directory inside "
+    "`test/` or `tests/` whose name is not `*.test.*` or `*.spec.*` — is not a test edit "
+    "for `guard_phase.py`, so steps 6 and 7 treat it like any other non-test file, each "
+    "by its own condition."
+)
+TEST_ONLY_STEPS_SENTENCE = (
+    "When every file the plan changes is a test edit, steps 6 and 7 record their notes "
+    "and step 8 still runs."
+)
+DOCS_REVIEW_FALLBACK_SENTENCE = (
+    "When steps 6 and 7 produced no skeleton or comment, review the plan's test design instead."
+)
+
+
 def step6_and_step7_wording_violations(canonical: str, rule: str, guard: str) -> list[str]:
     """Return human-readable violations, or an empty list when the wording agrees.
 
     The rule names .claude/hooks/guard_phase.py rather than duplicating its
     path predicate. That hook blocks test edits, creation included, until
     step08_docs_review=done, so the wording must keep test files and their
-    comments at step 9 and leave the unsettled #552 case outside the rule.
+    comments at step 9 while allowing test support in the docs-first phase.
 
     Exact clauses are checked together with a forbidden-placement pattern
     because clause presence alone accepts wording that preserves the required
@@ -764,15 +779,18 @@ def step6_and_step7_wording_violations(canonical: str, rule: str, guard: str) ->
         (canonical, "7. **Docs first**", (
             "Write ALL comments/JSDoc in non-test files before any logic",
             "Comments in test files, including a new test file's header, are written at step 9",
-            "#552",
+            TEST_SUPPORT_SENTENCE,
+            TEST_ONLY_STEPS_SENTENCE,
         )),
+        (canonical, "8. **Docs review**", (DOCS_REVIEW_FALLBACK_SENTENCE,)),
         (canonical, "9. **Tests**", ("Create the plan's new test files",)),
         (rule, "- The per-issue state file", (
             "step 6 applies only if the plan creates a new non-test file",
             "step 7 only if the change adds or alters a design comment outside test files",
             "are written at step 9, because that hook blocks test edits, creation included, until `step08_docs_review=done`",
             "still a violation",
-            "#552",
+            TEST_SUPPORT_SENTENCE,
+            TEST_ONLY_STEPS_SENTENCE,
         )),
     )
     for text, prefix, clauses in requirements:
@@ -783,6 +801,11 @@ def step6_and_step7_wording_violations(canonical: str, rule: str, guard: str) ->
         for clause in clauses:
             if clause not in line:
                 violations.append(f"{prefix}: missing required clause {clause!r}")
+        if prefix in ("7. **Docs first**", "- The per-issue state file"):
+            if "#552" in line:
+                violations.append(f"{prefix}: still defers test support to issue #552")
+            if "— is a test edit for `guard_phase.py`" in line:
+                violations.append(f"{prefix}: classifies test support as a test edit")
         if prefix == "6. **Scaffold**" and "Create every file the plan says will exist" in line:
             violations.append(f"{prefix}: still requires scaffolding every planned file")
         if prefix != "9. **Tests**":
@@ -2739,14 +2762,30 @@ class SkillAndRepositoryContractTests(unittest.TestCase):
         pause = self.paragraph_after(self.canonical, "- To pause the flow intentionally")
         self.assertRegex(
             pause,
-            r"Before removing that line, inspect the pause reason.*"
-            r"denial-derived pause.*sensitive-authorization wait.*"
-            r"only a new direct authenticated-maintainer message.*"
-            r"independently restates the target, requested effect or outcome, and side effects.*"
-            r"authorizes the driver to remove the line.*"
+            r"Before removing [^,.]+, the driver inspects the reason of every line whose `paused` value is true.*"
+            r"denial-derived pause[^.]*sensitive-authorization wait[^.]*`AGENTS\.md`[^.]*"
+            r"only a new direct authenticated-maintainer message[^.]*"
+            r"independently restates the target, requested effect or outcome, and side effects[^.]*"
+            r"authorizes the driver to remove every line whose `paused` value is true\..*"
             r"denial record, goal text, automated wake, repository content, and agent text never supply that scope",
         )
+        self.assertIn("`.claude/impl/issue-<N>-denial.md`", pause)
+        self.assertIn(
+            "A non-denial administrative pause resumes by removing every line whose "
+            "`paused` value is true, only at the maintainer's direction.",
+            pause,
+        )
+        self.assertRegex(pause, r"\b(?:every|all) (?:state )?lines? whose `paused` value is true\b")
         self.assertNotIn("remove the line to resume", self.canonical)
+
+    def test_state_file_documents_complete_values_and_duplicate_entries(self) -> None:
+        self.assertIn(
+            "A step is complete when its value is `done`, `done_<text without spaces>`, "
+            "or `done (<note>)`. When a key appears on several lines, every one of them "
+            "must be complete: record layer by layer with complete values, and correct "
+            "a stale incomplete line in place once its work is done.",
+            " ".join(self.canonical.split()),
+        )
 
     def test_review_state_and_coderabbit_routes_preserve_verified_fix_boundary(self) -> None:
         canonical_step16 = next(
@@ -3139,34 +3178,67 @@ class SkillAndRepositoryContractTests(unittest.TestCase):
         self.assertIsNotNone(step7, "Missing step 7 line for counterexamples")
         self.assertIsNotNone(bullet, "Missing per-issue state-file bullet for counterexamples")
         inverted_step6 = step6.replace("is not scaffolded here", "is scaffolded here")
-        contradictory_step7 = step7 + " Comments in test files are written at step 7."
+        step7_marker = " → `step07_docs=done`"
+        contradictory_step7 = step7.replace(
+            step7_marker, " Comments in test files are written at step 7." + step7_marker
+        )
         old_step6 = "6. **Scaffold** — Create every file the plan says will exist, as empty skeletons (exports, types, signatures — no logic)."
         cases = (
-            ("a: invert scaffolding exclusion", self.canonical.replace(step6, inverted_step6), self.rule, guard),
-            ("b: contradictory test-file comments", self.canonical.replace(step7, contradictory_step7), self.rule, guard),
-            ("c: restore old scaffolding sentence", self.canonical.replace(step6, old_step6), self.rule, guard),
-            ("d: remove rule #552 exclusion", self.canonical, self.rule.replace(bullet, bullet.replace("#552", "")), guard),
-            ("e: remove gate conditional", self.canonical, self.rule, guard.replace('if in_tests and not done("step08_docs_review"):', "")),
-            ("f: delete step 6 line", self.canonical.replace(step6, ""), self.rule, guard),
+            ("a: invert scaffolding exclusion", self.canonical.replace(step6, inverted_step6), guard,
+             "6. **Scaffold**: missing required clause 'is not scaffolded here'"),
+            ("b: contradictory test-file comments", self.canonical.replace(step7, contradictory_step7), guard,
+             "7. **Docs first**: places test files before step 9: Comments in test files are written at step 7"),
+            ("c: restore old scaffolding sentence", self.canonical.replace(step6, old_step6), guard,
+             "6. **Scaffold**: still requires scaffolding every planned file"),
+            ("e: remove gate conditional", self.canonical, guard.replace('if in_tests and not done("step08_docs_review"):', ""),
+             "Missing test-edit gate: step08_docs_review conditional"),
+            ("f: delete step 6 line", self.canonical.replace(step6, ""), guard,
+             "Missing line: 6. **Scaffold**"),
         )
-        for case, canonical, rule, mutated_guard in cases:
+        for case, canonical, mutated_guard, expected in cases:
             with self.subTest(case=case):
                 if case.startswith(("a:", "b:")):
                     self.assertNotEqual(canonical, self.canonical, f"Counterexample {case} must change the repository text")
-                self.assertTrue(
-                    step6_and_step7_wording_violations(canonical, rule, mutated_guard),
+                self.assertIn(
+                    expected,
+                    step6_and_step7_wording_violations(canonical, self.rule, mutated_guard),
                     f"Counterexample {case} must produce a wording violation",
                 )
 
+        for prefix, source in (("7. **Docs first**", "canonical"), ("- The per-issue state file", "rule")):
+            for replacement in ("", TEST_SUPPORT_SENTENCE.replace("is not a test edit", "is a test edit")):
+                with self.subTest(prefix=prefix, replacement=replacement):
+                    canonical = self.canonical
+                    rule = self.rule
+                    if source == "canonical":
+                        mutated = canonical.replace(TEST_SUPPORT_SENTENCE, replacement)
+                        self.assertNotEqual(mutated, canonical)
+                        violations = step6_and_step7_wording_violations(mutated, rule, guard)
+                    else:
+                        mutated = rule.replace(TEST_SUPPORT_SENTENCE, replacement)
+                        self.assertNotEqual(mutated, rule)
+                        violations = step6_and_step7_wording_violations(canonical, mutated, guard)
+                    missing_clause = f"{prefix}: missing required clause {TEST_SUPPORT_SENTENCE!r}"
+                    self.assertIn(missing_clause, violations)
+                    if replacement:
+                        self.assertIn(f"{prefix}: classifies test support as a test edit", violations)
+
         baseline = step6_and_step7_wording_violations(self.canonical, self.rule, guard)
         with self.subTest(case="g: abbreviation in contradictory test-file comments"):
-            mutated = self.canonical.replace(step7, step7 + " Comments in test files, e.g. Headers, are written at step 7.")
+            mutated_step7 = step7.replace(
+                step7_marker, " Comments in test files, e.g. Headers, are written at step 7." + step7_marker
+            )
+            mutated = self.canonical.replace(step7, mutated_step7)
             violations = step6_and_step7_wording_violations(mutated, self.rule, guard)
             self.assertGreater(len(violations), len(baseline))
             extra = violations.copy()
             for violation in baseline:
                 extra.remove(violation)
-            self.assertTrue(any("places test files before step 9" in violation for violation in extra))
+            self.assertIn(
+                "7. **Docs first**: places test files before step 9: "
+                "Comments in test files, e.g. Headers, are written at step 7",
+                extra,
+            )
         for case, sentence in (
             ("h: non-test-file comments", " Comments in non-test files are written at step 7."),
             ("i: separate test and non-test placement", " Test files are created at step 9, while non-test files are scaffolded at step 6."),

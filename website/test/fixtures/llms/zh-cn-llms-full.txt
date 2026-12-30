@@ -3403,7 +3403,7 @@ CLI 面向人的输出随后会打印 `hint: ` 和下面的提示，其中的 `<
 
 ## 确认 {#confirmation}
 
-在交互模式下，ambercast 先显示修复摘要与变更，再请求批准。每条变更原样显示 `changeFacets` 中的标识符，顺序与 JSON 一致。例如，`entry-value-changed, target-mapping-changed`。
+在交互模式下，ambercast 先显示修复摘要与变更，再请求批准。如果 ambercast 无法生成变更摘要，则不显示变更行，直接请求批准。每条变更原样显示 `changeFacets` 中的标识符，顺序与 JSON 一致。例如，`entry-value-changed, target-mapping-changed`。
 
 `--dry-run` 的提案仅适用于当次运行。下次执行 `heal` 时，提案可能不同。
 

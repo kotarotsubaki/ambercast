@@ -56,7 +56,7 @@ import {
   DEFAULT_OPTIONS as GENERATE_OPTIONS,
 } from '../../support/generate-scenario.js';
 import {
-  createScenario as createHealScenario, OPTIONS as HEAL_OPTIONS, SUBMIT as HEAL_SUBMIT,
+  createScenario as createHealScenario, stage2Frontier, OPTIONS as HEAL_OPTIONS, SUBMIT as HEAL_SUBMIT,
 } from '../../support/heal-scenario.js';
 
 const CASE_ID = 'case-a';
@@ -335,7 +335,7 @@ function healStage2OrStage3(request: { readonly context?: unknown }, stage3: unk
   if (request.context !== null && typeof request.context === 'object' && 'accessibilityTree' in request.context) {
     return { data: { proposal: { outcome: 'ambiguous' } }, raw: '{"proposal":{"outcome":"ambiguous"}}' };
   }
-  const frontier = (request.context as { trustedInputs?: { frontier?: unknown } } | undefined)?.trustedInputs?.frontier;
+  const frontier = stage2Frontier(request);
   return { data: frontier === undefined ? stage3 : { steps: [{ id: 'wrong-id', kind: 'action', target: 'web', action: 'navigate', url: '/ignored' }], ambiguities: [] }, raw: '{}' };
 }
 

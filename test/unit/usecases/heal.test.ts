@@ -57,7 +57,7 @@ import { createFakeAiExecutor } from '../../doubles/fake-ai-executor.js';
 import { createFakeUiExecutor } from '../../doubles/fake-ui-executor.js';
 import { createFakeBrowserSession, elementRefKey, type FakeBrowserSessionEntry } from '../../doubles/fake-browser-session.js';
 import { assertDiagnosable, assertNoSecretDisclosure, collectStorageArtifacts } from '../../support/report-assertions.js';
-import { createScenario, healAccessibilityTree, healSnapshot, groundingEntry, committedIntent, TEST_DIR, RUNS_DIR, PROMPT, TARGETS, RESOLVED_TARGETS, FINGERPRINT, SUBMIT, PASSWORD, REPAIRED_PASSWORD, REPAIRED_SUBMIT, AFTER_SUBMIT, REPAIRED_AFTER_SUBMIT, FIXTURE_SPAN, OPTIONS, type HealScenario } from '../../support/heal-scenario.js';
+import { createScenario, stage2Frontier, type Stage2RequestContext as FrontierContext, healAccessibilityTree, healSnapshot, groundingEntry, committedIntent, TEST_DIR, RUNS_DIR, PROMPT, TARGETS, RESOLVED_TARGETS, FINGERPRINT, SUBMIT, PASSWORD, REPAIRED_PASSWORD, REPAIRED_SUBMIT, AFTER_SUBMIT, REPAIRED_AFTER_SUBMIT, FIXTURE_SPAN, OPTIONS, type HealScenario } from '../../support/heal-scenario.js';
 
 const aiExecutorUnavailableObserver = vi.hoisted(() => ({ messages: [] as string[] }));
 
@@ -912,17 +912,12 @@ const CONFIRMED_SUBMIT_STEPS = [
   Step.parse({ id: 'click-submit', kind: 'action', target: 'web', action: 'click', intent: committedIntent(SUBMIT) }),
   Step.parse({ id: 'confirm-submit', kind: 'assert', target: 'web', check: 'text-visible', text: 'Dashboard', confirms: ['click-submit'] }),
 ];
-type Stage2RequestContext = {
+type Stage2RequestContext = FrontierContext & {
   readonly trustedInputs?: {
-    readonly frontier?: { readonly index: number; readonly stepId: string };
     readonly repairHistory?: unknown;
     readonly allowedSecretNames?: readonly string[];
   };
 };
-
-function stage2Frontier(request: { readonly context?: unknown }): { readonly index: number; readonly stepId: string } | undefined {
-  return (request.context as Stage2RequestContext | undefined)?.trustedInputs?.frontier;
-}
 
 function isElementBindingProposalRequest(request: { readonly prompt: string }): boolean {
   return request.prompt.includes('Return one ElementBindingProposal outcome.');

@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // @ts-expect-error The production ESM script is deliberately untyped JavaScript.
 import { deriveLabels } from '../../../scripts/lib/pr-labels.mjs';
 
@@ -33,6 +33,10 @@ function setPr(title: string, assignees: string[]) {
       ? { status: 0, stdout: JSON.stringify({ assignees }), stderr: '' } as ReturnType<typeof spawnSync>
       : success());
 }
+
+beforeEach(() => {
+  delete process.env.PR_AUTHOR_TYPE;
+});
 
 afterEach(() => {
   process.argv = originalArgv;
@@ -119,8 +123,9 @@ describe('deriveLabels', () => {
 });
 
 describe('main', () => {
-  it('adds all acceptance labels in one call and assigns the author separately', async () => {
+  it.each([undefined, 'User', 'bot'])('adds all acceptance labels and assigns the author with author type %s', async (authorType) => {
     setPr('fix(mcp)!: improve MCP support', []);
+    if (authorType !== undefined) process.env.PR_AUTHOR_TYPE = authorType;
     await runMain();
     expect(spawnSync).toHaveBeenCalledTimes(3);
     expect(vi.mocked(spawnSync).mock.calls[0]?.slice(0, 2)).toEqual([
@@ -130,6 +135,42 @@ describe('main', () => {
     expect(vi.mocked(spawnSync).mock.calls[2]?.slice(0, 2)).toEqual([
       'gh', ['pr', 'edit', '505', '--add-assignee', 'author'],
     ]);
+  });
+
+  it.each([
+    { scenario: 'labels added', title: 'fix(ci): change', hasLabels: true, labelFails: false },
+    { scenario: 'no labels', title: 'FIX: malformed', hasLabels: false, labelFails: false },
+    { scenario: 'label failure', title: 'fix(ci): change', hasLabels: true, labelFails: true },
+  ])('skips bot assignment after $scenario', async ({ title, hasLabels, labelFails }) => {
+    setPr(title, []);
+    process.env.PR_AUTHOR_TYPE = 'Bot';
+    const exitCodeBefore = process.exitCode;
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    if (labelFails) {
+      vi.mocked(spawnSync).mockReturnValueOnce({
+        status: 1, stdout: '', stderr: 'label failed',
+      } as ReturnType<typeof spawnSync>);
+    }
+
+    await runMain();
+
+    const labelError = '::error::gh pr edit label failed: label failed';
+    if (labelFails) expect(log).toHaveBeenCalledWith(labelError);
+    expect(process.exitCode).toBe(labelFails ? 1 : exitCodeBefore);
+    expect.soft(vi.mocked(spawnSync).mock.calls.map((call) => call.slice(0, 2))).toEqual(hasLabels ? [
+      ['gh', ['pr', 'edit', '505', '--add-label', 'type: bug', '--add-label', 'area: infra']],
+    ] : []);
+    const skipMessage = 'Skipping assignee for bot author: author';
+    expect(log.mock.calls.filter(([message]) => message === skipMessage)).toHaveLength(1);
+    const skipIndex = log.mock.calls.findIndex(([message]) => message === skipMessage);
+    const skipCallOrder = vi.mocked(log).mock.invocationCallOrder[skipIndex];
+    if (hasLabels) {
+      expect(skipCallOrder).toBeGreaterThan(vi.mocked(spawnSync).mock.invocationCallOrder[0]!);
+    }
+    if (labelFails) {
+      const errorIndex = log.mock.calls.findIndex(([message]) => message === labelError);
+      expect(skipCallOrder).toBeGreaterThan(vi.mocked(log).mock.invocationCallOrder[errorIndex]!);
+    }
   });
 
   it('preserves an existing assignee while adding labels', async () => {

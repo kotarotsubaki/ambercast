@@ -97,11 +97,19 @@ export function deriveLabels(title) {
 }
 
 /**
- * Adds labels derived from the PR title and assigns the author when unassigned.
+ * Adds labels derived from the PR title and assigns the author when eligible.
  *
  * @remarks
- * The sole caller, `pr-label.yml`, supplies `PR_TITLE`, `PR_NUMBER`, and
- * `PR_AUTHOR`; direct invocation with missing values uses empty strings.
+ * The sole caller, `pr-label.yml`, supplies `PR_TITLE`, `PR_NUMBER`,
+ * `PR_AUTHOR`, and `PR_AUTHOR_TYPE` from the pull request event.
+ * Direct invocation uses empty strings for missing values and treats an unset
+ * author type as non-bot.
+ * The event's author type identifies bots because a login suffix misses some
+ * bot accounts. GitHub does not support assigning bot authors, so the exact,
+ * case-sensitive `PR_AUTHOR_TYPE` value `Bot` makes the author ineligible for
+ * assignment. The skip is reported once, naming the author, even when there
+ * are no labels to add or labeling fails. A labeling failure still sets
+ * `process.exitCode = 1`.
  * Assignment uses the PR's current assignees, preserving human assignments
  * made after the workflow event. A failed lookup never permits assignment.
  * Labeling and assignment are independent: failures log an operation-specific
@@ -132,6 +140,12 @@ async function main() {
       console.log(`::error::gh pr edit label failed: ${result.stderr}`);
       process.exitCode = 1;
     }
+  }
+
+  const authorType = process.env.PR_AUTHOR_TYPE;
+  if (authorType === 'Bot') {
+    console.log(`Skipping assignee for bot author: ${prAuthor}`);
+    return;
   }
 
   const assigneesResult = exec({ cmd: 'gh', args: ['pr', 'view', prNumber, '--json', 'assignees'] });

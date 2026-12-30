@@ -16,6 +16,7 @@ import { AiResponseInvalidError } from '#core/errors/ai-response-invalid-error.j
 import { BoundElementRejectedError } from '#core/errors/bound-element-rejected-error.js';
 import { FsIoError } from '#core/errors/fs-io-error.js';
 import { GroundingUnresolvedError } from '#core/errors/grounding-unresolved-error.js';
+import { AgenticReferenceInvalidError } from '#core/errors/agentic-reference-rejection.js';
 import { IntegrityViolationError } from '#core/errors/integrity-violation-error.js';
 import { MissingPlanError } from '#core/errors/missing-plan-error.js';
 import { SecretConsentRequiredError } from '#core/errors/secret-consent-required-error.js';
@@ -6894,39 +6895,24 @@ describe('run path-C pre-scan', () => {
     expect(aiCalls(events)).toEqual([]);
   });
 
-  /*
-   * `assertTrustedRunReferences` is reached from both `materializeTraceAction`
-   * and `materializeTraceAssert`, which back path C's replay and path B's
-   * fresh-agentic materialization alike (#157). Path C's malformed and
-   * ungranted rows above pre-scan a whole historical trace and so also prove
-   * an ordering guarantee ("before any browser or executor operation") that
-   * does not apply to path B, where each `perform`/`evaluateAssert` call is
-   * validated independently at the moment it is issued — so one row per
-   * failure mode is sufficient here. The two rows are spread across both
-   * call sites the validator is reached from (`navigate` via `perform`,
-   * `text-visible` via `evaluateAssert`) so both wirings are exercised
-   * without adding a third row.
-   *
-   * Neither row involves secret resolution, so neither needs a priming
-   * `fill-secret` call, and `session.operations()` stays empty in both —
-   * the rejection happens during materialization, before any browser call.
-   */
+  // A live tool call rejects before browser dispatch. If the adapter lets
+  // the rejection escape, the run reports the affected input path.
   it.each([
     [
       'a malformed run reference in a navigate action',
       async (request: AiAgenticRequest) => {
         await request.controller.perform({ type: 'navigate', url: '/users/{{run.unclosed' });
       },
-      'An AI trace contains a malformed run reference.',
-      undefined,
+      'The ambercast_perform input contains an invalid run reference.',
+      { issues: [{ code: 'schema-mismatch', path: ['action', 'url'] }] },
     ],
     [
       'an ungranted run reference in a text-visible assertion',
       async (request: AiAgenticRequest) => {
         await request.controller.evaluateAssert({ type: 'assert', check: 'text-visible', text: 'Welcome {{run.ungranted}}' });
       },
-      'An AI trace references a run value that this step is not allowed to use.',
-      { runRef: 'ungranted' },
+      'The ambercast_evaluate_assert input contains an invalid run reference.',
+      { issues: [{ code: 'schema-mismatch', path: ['check', 'text'] }] },
     ],
   ] as const)('rejects %s before it reaches the browser', async (_description, performOffendingCall, expectedMessage, expectedDetails) => {
     const session = createFakeBrowserSession(new Map());
@@ -6947,13 +6933,9 @@ describe('run path-C pre-scan', () => {
     const outcome = await run(deps, DEFAULT_OPTIONS);
     const error = outcome.results[0]?.error;
 
-    expect(error).toBeInstanceOf(IntegrityViolationError);
-    expect(error?.message).toBe(expectedMessage);
-    if (expectedDetails === undefined) {
-      expect(error?.details).toBeUndefined();
-    } else {
-      expect(error?.details).toEqual(expectedDetails);
-    }
+    expect(error).toBeInstanceOf(AgenticReferenceInvalidError);
+    expect(error).toMatchObject({ message: expectedMessage, exitCode: 3 });
+    expect(error?.details).toStrictEqual(expectedDetails);
     expect(session.operations()).toEqual([]);
     expect(resolveAiExecutor).toHaveBeenCalledTimes(1);
   });

@@ -13,13 +13,15 @@ import { readGroundingDocument, type ReadGroundingDocument, type PlanDocument, t
 import type { ReadStorageAdapter } from '#ports/storage.js';
 import { inspectGroundingArtifactText } from './check-grounding.js';
 import { isLegacyShapedTrace } from './instruction-coverage-policy.js';
+import { traceHasUnreplacedUrl } from './run-reference-policy.js';
 
 /**
  * Explains why a step lacks usable stored grounding.
  *
  * `no-entry` means no entry was stored; `entry-mismatch` means its kind or
  * element intent digest disagrees with the step; `trace-uncovered` means an
- * ai entry has a legacy trace without instruction coverage.
+ * AI trace cannot be replayed because it lacks instruction coverage or has
+ * a navigate URL with unreplaced double braces.
  */
 export type ReplayStepReason = 'no-entry' | 'entry-mismatch' | 'trace-uncovered';
 
@@ -82,8 +84,9 @@ export function replayEntrySteps(plan: PlanDocument): readonly Step[] {
  * @remarks
  * Artifact validity precedes entry coverage so unusable contents never imply
  * usable replay entries. Element intent identity matches run's promotion,
- * and AI coverage uses the same legacy-trace boundary as replay. The
- * assessment never repairs or writes an artifact.
+ * and the URL check supplements the unchanged legacy-shape predicate shared
+ * with heal. Readiness judges stored content only. The assessment never
+ * repairs or writes an artifact.
  */
 export function assessReplayReadiness(plan: PlanDocument, source: GroundingSource): ReplayReadiness {
   const requiredSteps = replayEntrySteps(plan);
@@ -110,7 +113,7 @@ export function assessReplayReadiness(plan: PlanDocument, source: GroundingSourc
       unresolved.push({ id: step.id, reason: 'no-entry' });
     } else if (step.kind === 'ai') {
       if (entry.kind !== 'ai') unresolved.push({ id: step.id, reason: 'entry-mismatch' });
-      else if (isLegacyShapedTrace(entry.trace)) unresolved.push({ id: step.id, reason: 'trace-uncovered' });
+      else if (isLegacyShapedTrace(entry.trace) || traceHasUnreplacedUrl(entry.trace)) unresolved.push({ id: step.id, reason: 'trace-uncovered' });
     } else if (step.kind === 'capture' || (step.kind === 'action' && step.action !== 'navigate')) {
       const operation = step.kind === 'capture' ? 'capture' : step.action;
       if (entry.kind !== 'element'

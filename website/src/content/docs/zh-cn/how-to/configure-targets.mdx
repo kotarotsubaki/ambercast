@@ -65,7 +65,7 @@ npx ambercast check --list
 
 将 `auth/admin.json` 等状态文件加入 `.gitignore`，并将其视为凭据。不要将文件内容粘贴到提示词、报告或聊天中。使用仅具备测试所需权限的测试账号。避免使用真实个人账号或管理员账号；测试管理员角色时，应使用专用测试账号。
 
-如果测试依赖当前登录身份，为 `admin`、`member`、`guest` 等角色分别定义目标。让这些目标使用相同的 `baseUrl` 和不同的状态文件。在授权测试中，明确断言页面显示预期的用户或角色。过期或错误的状态可能使测试因错误的原因通过或失败。
+如果测试依赖当前登录身份，为 `admin` 和 `member` 等角色分别定义目标。让这些目标使用相同的 `baseUrl` 和不同的状态文件。在授权测试中，明确断言页面显示预期的用户或角色。过期或错误的状态可能使测试因错误的原因通过或失败。
 
 至少保留一个不配置 `storageState` 的目标，用于测试登录流程本身。保存的状态会跳过登录操作。
 
@@ -82,5 +82,33 @@ npx ambercast check --list
       "storageState": "auth/admin.json"
     }
   }
+}
+```
+
+## 在同一用例中切换身份 \{#switch-identity}
+
+每个目标都在独立的浏览器上下文中运行。要以未登录身份继续执行用例，就在同一源下定义第二个目标 `guest`。为 `guest` 添加 `description`，省略 `storageState`，并在配置中设置 `defaultTarget`。
+
+在一个目标上，步骤捕获的值也可以在另一个目标上使用。目标会在整个用例中保留 Cookie，因此不要在未登录目标上执行登录操作。要测试退出登录本身，请在同一个目标上执行应用的退出登录操作，并在该目标上检查结果。
+
+`navigate` 步骤请求的 URL 必须与该步骤的目标同源。要打开其他源的 URL，需要将该源设为一个目标的 `baseUrl`。
+
+第二个目标启动时不加载已保存的状态。应用仍可能自动让访客登录，因此仅凭独立的浏览器上下文无法确认访客未登录。
+
+在未登录目标上，既要断言公开内容可见，也要断言只有未登录访客才能看到的内容可见，例如 “登录” 按钮。如果登录后断言也能通过，就无法证明访客可以在未登录时访问。
+
+```json
+{
+  "$schema": "https://kotarotsubaki.github.io/ambercast/schemas/config.schema.json",
+  "targets": {
+    "web": {
+      "baseUrl": "http://localhost:3000"
+    },
+    "guest": {
+      "baseUrl": "http://localhost:3000",
+      "description": "A visitor who is not signed in"
+    }
+  },
+  "defaultTarget": "web"
 }
 ```

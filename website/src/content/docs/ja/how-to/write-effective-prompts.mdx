@@ -30,15 +30,23 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
    > 悪い例：ヘッダーの「ログイン」リンクをクリックすると、「ログイン」が表示される。
    > 良い例：ヘッダーの「ログイン」リンクをクリックすると、「メールアドレスで続ける」ボタンが表示される。
 
-3. ## 結果ごとにファイルを分ける \{#split-outcomes}
+3. ## 未サインイン用のターゲット名を書く \{#name-signed-out-target}
+
+   未サインインの利用者として確認する箇所があるなら、プロンプトに未サインイン用のターゲット名を書く。公開コンテンツと、未サインインの利用者にだけ見えるものの両方を確認するように書く。公開コンテンツが見えるだけでは、利用者が未サインインだと確認できない。
+
+   > guest ターゲットで、表示された公開 URL を開くと、「dogfood-seed」と「サインイン」ボタンが表示される。
+
+   ターゲットの定義は[1つのケース内で利用者を切り替える](/ambercast/ja/how-to/configure-targets/#switch-identity)を参照する。
+
+4. ## 結果ごとにファイルを分ける \{#split-outcomes}
 
    関連しないユーザー成果は、別々の `<name>.test.md` に分ける。ケースごとに焦点が定まる。
 
-4. ## シークレットを書かない \{#keep-secrets-out}
+5. ## シークレットを書かない \{#keep-secrets-out}
 
    プロンプトへ書くのは成果だけで、シークレットの値・参照・旧グラント行は書かない。生成が必要なシークレット名を見つけたら、同意プロンプトで確かめる。事前に許可する場合は `secrets.allow` へ入れる。手順は[シークレットの管理](/ambercast/ja/how-to/manage-secrets/)にある。
 
-5. ## 生成を試す \{#preview-generation}
+6. ## 生成を試す \{#preview-generation}
 
    ```bash
    npx ambercast generate tests/ambercast/checkout.test.md --dry-run

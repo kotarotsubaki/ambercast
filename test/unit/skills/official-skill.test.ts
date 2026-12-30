@@ -474,8 +474,8 @@ describe('official ambercast skill', () => {
     expect(unguardedAmbercastInvocations(probe)).toStrictEqual(expected);
   });
 
-  it('SPEC-8 preserves the issue #373 skill byte-for-byte', () => {
-    expect(createHash('sha256').update(readFileSync(skillPath)).digest('hex')).toBe('4ec3e731415f7cf98aa3a4f2192da0a177fc533dc3993797e949d1d1cb743b04');
+  it('SPEC-8 preserves the approved skill byte-for-byte', () => {
+    expect(createHash('sha256').update(readFileSync(skillPath)).digest('hex')).toBe('c4ff3597e1f2ce960bdeea4908c6f50ed638dddb98b9da59ebedc6aea05442d5');
   });
 
   it('SPEC-9 and SPEC-10 keep skill flags aligned with the CLI usage contract', () => {

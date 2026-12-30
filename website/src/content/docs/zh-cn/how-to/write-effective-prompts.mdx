@@ -30,15 +30,23 @@ Prompt 文件名必须严格以 `.test.md` 结尾。ambercast 通过这个后缀
    > 反例：我点击页眉中的 “登录” 链接，并看到 “登录”。
    > 正例：我点击页眉中的 “登录” 链接，并看到 “使用邮箱继续” 按钮。
 
-3. ## 按结果拆分文件 \{#split-outcomes}
+3. ## 写出未登录目标的名称 \{#name-signed-out-target}
+
+   如果用例中的一部分需要以未登录访客的身份查看，就在 Prompt 中写出未登录目标的名称。要求同时确认公开内容和只有未登录访客才能看到的内容。仅看到公开内容，无法确认访客未登录。
+
+   > 我在 guest 目标上打开显示的公开 URL，并看到 “dogfood-seed” 和 “登录” 按钮。
+
+   目标的定义方法见[在同一用例中切换身份](/ambercast/zh-cn/how-to/configure-targets/#switch-identity)。
+
+4. ## 按结果拆分文件 \{#split-outcomes}
 
    把互不相关的用户结果放进各自的 `<name>.test.md`，每个用例就能保持聚焦。
 
-4. ## 不要在 Prompt 里写机密 \{#keep-secrets-out}
+5. ## 不要在 Prompt 里写机密 \{#keep-secrets-out}
 
    Prompt 里只写结果，不写机密值、机密引用或旧版授权行。生成发现所需机密名称时，在同意提示中审查它，或预先加入 `secrets.allow`。详见[管理机密](/ambercast/zh-cn/how-to/manage-secrets/)。
 
-5. ## 预览生成 \{#preview-generation}
+6. ## 预览生成 \{#preview-generation}
 
    ```bash
    npx ambercast generate tests/ambercast/checkout.test.md --dry-run

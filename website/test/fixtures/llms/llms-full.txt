@@ -519,15 +519,23 @@ A prompt file name must end in exactly `.test.md`. That suffix is how ambercast 
    > Bad: I click the "Sign in" link in the header and see "Sign in".
    > Good: I click the "Sign in" link in the header and see the "Continue with email" button.
 
-3. ## Split outcomes into separate files {#split-outcomes}
+3. ## Name the signed-out target {#name-signed-out-target}
+
+   If part of a case must be seen by a signed-out visitor, name the signed-out target in the prompt. Ask for both the public content and something only a signed-out visitor sees. Seeing the public content alone does not show that the visitor is signed out.
+
+   > On the guest target, I open the displayed public URL and see "dogfood-seed" and the "Sign in" button.
+
+   See [Switch identity inside one case](/ambercast/how-to/configure-targets/#switch-identity) to define the target.
+
+4. ## Split outcomes into separate files {#split-outcomes}
 
    Put unrelated user outcomes in separate `<name>.test.md` files. Each case then stays focused.
 
-4. ## Keep secrets out of the prompt {#keep-secrets-out}
+5. ## Keep secrets out of the prompt {#keep-secrets-out}
 
    Write only the outcome in the prompt. Do not write secret values, secret references, or legacy grant lines. When generation finds a secret name it needs, review the name in the consent prompt, or add it to `secrets.allow` beforehand. See [Manage secrets](/ambercast/how-to/manage-secrets/).
 
-5. ## Preview generation {#preview-generation}
+6. ## Preview generation {#preview-generation}
 
    ```bash
    npx ambercast generate tests/ambercast/checkout.test.md --dry-run
@@ -701,7 +709,7 @@ The command loads and validates the configuration, then exits `0` with a `listed
 
 Add saved-state files such as `auth/admin.json` to `.gitignore`. Treat these files as credentials. Never paste their contents into prompts, reports, or chat. Use test accounts with only the privileges the test needs. Avoid real personal accounts and administrator accounts; use a dedicated test account when testing an administrator role.
 
-For tests that depend on identity, define one target per role, such as `admin`, `member`, and `guest`. Point them at the same `baseUrl` with different state files. In authorization tests, explicitly assert that the page shows the expected user or role. Stale or incorrect state can make a test pass or fail for the wrong reason.
+For tests that depend on identity, define one target per role, such as `admin` and `member`. Point them at the same `baseUrl` with different state files. In authorization tests, explicitly assert that the page shows the expected user or role. Stale or incorrect state can make a test pass or fail for the wrong reason.
 
 Keep at least one target without `storageState` for the sign-in flow itself. Saved state skips sign-in.
 
@@ -718,6 +726,34 @@ When state expires, recreate the file with your own tool, then rerun `run` befor
       "storageState": "auth/admin.json"
     }
   }
+}
+```
+
+## Switch identity inside one case {#switch-identity}
+
+Each target runs in its own browser context. To continue a case signed out, define a second target with the same origin, no `storageState`, and a `description`, and set `defaultTarget`. Values captured on one target can be used on another.
+
+A target keeps its cookies for the whole case, so don't sign in on the signed-out target. To test signing out itself, use the app's sign-out action on the same target instead and check the result there.
+
+The URL requested by a `navigate` step must be on the origin of the step's target. A URL on another origin needs a target with that origin as its `baseUrl`.
+
+The second target starts without saved state. The app may still sign the visitor in automatically, so a separate browser context alone does not prove that the visitor is signed out.
+
+On the signed-out target, assert both the public content and evidence that only a signed-out visitor sees, such as a visible "Sign in" button. A check that also passes while signed in proves nothing about public access.
+
+```json
+{
+  "$schema": "https://kotarotsubaki.github.io/ambercast/schemas/config.schema.json",
+  "targets": {
+    "web": {
+      "baseUrl": "http://localhost:3000"
+    },
+    "guest": {
+      "baseUrl": "http://localhost:3000",
+      "description": "A visitor who is not signed in"
+    }
+  },
+  "defaultTarget": "web"
 }
 ```
 
@@ -4768,7 +4804,7 @@ Related: [Manage secrets](/ambercast/how-to/manage-secrets/), [Environment varia
 
 Add saved-state files such as `auth/admin.json` to `.gitignore`. Treat these files as credentials. Never paste their contents into prompts, reports, or chat. Use test accounts with only the privileges the test needs. Avoid real personal accounts and administrator accounts; use a dedicated test account when testing an administrator role.
 
-For tests that depend on identity, define one target per role, such as `admin`, `member`, and `guest`. Point them at the same `baseUrl` with different state files. In authorization tests, explicitly assert that the page shows the expected user or role. Stale or incorrect state can make a test pass or fail for the wrong reason.
+For tests that depend on identity, define one target per role, such as `admin` and `member`. Point them at the same `baseUrl` with different state files. In authorization tests, explicitly assert that the page shows the expected user or role. Stale or incorrect state can make a test pass or fail for the wrong reason.
 
 Keep at least one target without `storageState` for the sign-in flow itself. Saved state skips sign-in.
 

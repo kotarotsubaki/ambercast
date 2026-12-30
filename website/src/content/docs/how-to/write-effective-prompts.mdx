@@ -30,15 +30,23 @@ A prompt file name must end in exactly `.test.md`. That suffix is how ambercast 
    > Bad: I click the "Sign in" link in the header and see "Sign in".
    > Good: I click the "Sign in" link in the header and see the "Continue with email" button.
 
-3. ## Split outcomes into separate files \{#split-outcomes}
+3. ## Name the signed-out target \{#name-signed-out-target}
+
+   If part of a case must be seen by a signed-out visitor, name the signed-out target in the prompt. Ask for both the public content and something only a signed-out visitor sees. Seeing the public content alone does not show that the visitor is signed out.
+
+   > On the guest target, I open the displayed public URL and see "dogfood-seed" and the "Sign in" button.
+
+   See [Switch identity inside one case](/ambercast/how-to/configure-targets/#switch-identity) to define the target.
+
+4. ## Split outcomes into separate files \{#split-outcomes}
 
    Put unrelated user outcomes in separate `<name>.test.md` files. Each case then stays focused.
 
-4. ## Keep secrets out of the prompt \{#keep-secrets-out}
+5. ## Keep secrets out of the prompt \{#keep-secrets-out}
 
    Write only the outcome in the prompt. Do not write secret values, secret references, or legacy grant lines. When generation finds a secret name it needs, review the name in the consent prompt, or add it to `secrets.allow` beforehand. See [Manage secrets](/ambercast/how-to/manage-secrets/).
 
-5. ## Preview generation \{#preview-generation}
+6. ## Preview generation \{#preview-generation}
 
    ```bash
    npx ambercast generate tests/ambercast/checkout.test.md --dry-run

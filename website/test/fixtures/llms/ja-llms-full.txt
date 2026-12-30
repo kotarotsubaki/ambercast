@@ -108,7 +108,7 @@ Source: https://kotarotsubaki.github.io/ambercast/ja/how-it-works/
 
 ambercast の動きは、三つのファイルと、generate・run・heal の三つのコマンドで説明できる。CI 用に読み取り専用の check がもう一つある。ここでは `login.test.md` という一本のテストを例に、生成から修復までを追う。
 
-## テストを書く \{#write-a-test}
+## テストを書く {#write-a-test}
 
 テストは Markdown のファイルに、自然言語で書く。
 
@@ -125,7 +125,7 @@ Expect to land on the dashboard and see a "Welcome" heading.
 
 セレクタも、待機処理も、テストコードもない。ここに書くのは「何を確かめたいか」だけだ。このファイルが唯一の正本になる。
 
-## generate: AI が一度だけ計画を作る \{#generate}
+## generate: AI が一度だけ計画を作る {#generate}
 
 ```bash
 ambercast generate
@@ -157,7 +157,7 @@ AI の仕事は計画を作ることで、通常は 1 回で終わる。
 - `run → heal` (`repair needed`)
 - `heal → artifacts` (`authorized update`)
 
-## run: AI を呼ばずに再生する \{#run}
+## run: AI を呼ばずに再生する {#run}
 
 ```bash
 ambercast run --resolve
@@ -169,7 +169,7 @@ UI が少し変わって記録が外れたステップを解決するには `--r
 
 CI では、まず `ambercast check` で計画が古くなっていないかを確かめ、それから `ambercast run` で再生する。check は AI もブラウザも動かさない読み取り専用の検査で、run は壊れても勝手に直さない。
 
-## heal: 壊れたら、承認してから直す \{#heal}
+## heal: 壊れたら、承認してから直す {#heal}
 
 UI が本当に変わったとき、たとえばボタンの文言が「Sign in」から「Log in」になったときは、再生が失敗する。そこで初めて修復を実行する。
 
@@ -181,7 +181,7 @@ AI が失敗したステップから修復案を作り、何を直すかの要�
 
 意図が変わったわけではないので、`login.test.md` は一文字も変わらない。変わるのは派生ファイルだけだ。
 
-## まとめ \{#summary}
+## まとめ {#summary}
 
 | フェーズ | コマンド | AI 呼び出し | 書き換わるもの |
 | --- | --- | --- | --- |
@@ -199,11 +199,9 @@ AI が失敗したステップから修復案を作り、何を直すかの要�
 # 5分で動かす最初のテスト
 Source: https://kotarotsubaki.github.io/ambercast/ja/tutorials/quick-start/
 
-import { Steps, LinkCard } from '@astrojs/starlight/components';
-
 `npx ambercast init` でプロジェクトを初期化し、`npx ambercast generate` と `npx ambercast run` で最初のテストを動かす。
 
-## 前提条件 \{#prerequisites}
+## 前提条件 {#prerequisites}
 
 - Node.js 22.14以降が必要
 - 認証済みのClaude CodeまたはCodex CLIが必要。最初の`generate`はNode.jsと認証済みプロバイダーを直接必要とする。利用可能なプロバイダーが無い場合のエラーコードは[エラーコード](/ambercast/ja/reference/error-codes/#code-vocabulary)を参照する
@@ -214,7 +212,7 @@ ambercastは次の既定値を使う。
 - 既定の`testDir`は`tests/ambercast`
 - 既定ターゲットは`web-user`、対象は`http://localhost:3000`、Chromiumを使用
 
-## 手順 \{#steps}
+## 手順 {#steps}
 
 `npx ambercast init` を実行して承認すると、次のファイルが作成される。
 
@@ -235,15 +233,14 @@ When I open the application, navigate to the search page, search for "ambercast"
 
 :::
 
-<Steps>
 
-1. ## プロジェクトを初期化する \{#init}
+1. ## プロジェクトを初期化する {#init}
 
    ```bash
    npx ambercast init
    ```
 
-2. ## アプリを起動して計画を生成する \{#generate}
+2. ## アプリを起動して計画を生成する {#generate}
 
    人またはオペレーターが、設定した`baseUrl`でアプリケーションを起動して確認する。
 
@@ -258,7 +255,7 @@ When I open the application, navigate to the search page, search for "ambercast"
 
    [セットアッププロンプト](/ambercast/ja/agents/setup-prompt/#copy-paste-prompt)を使うエージェントは、サーバーが既に起動していると想定する。依頼が無い限り自分では起動しない。
 
-3. ## 再生を実行する \{#run}
+3. ## 再生を実行する {#run}
 
    ```bash
    npx ambercast run --resolve tests/ambercast/find-page.test.md
@@ -269,7 +266,7 @@ When I open the application, navigate to the search page, search for "ambercast"
    - 終了コード`0`
    - 設定したrunsディレクトリの下に、呼び出しごとの`report.json`を作成する
 
-4. ## 変更内容を確認してコミットする \{#review-commit}
+4. ## 変更内容を確認してコミットする {#review-commit}
 
    ```bash
    git status --short
@@ -279,51 +276,47 @@ When I open the application, navigate to the search page, search for "ambercast"
 
    レビュー後は人が3つのファイルをコミットするのが既定で、エージェントは変更一式を示し、会話の中で明示の依頼を受けてからコミットする。CLIのフラグや`--yes`はその依頼に当たらない（[セットアッププロンプト](/ambercast/ja/agents/setup-prompt/#copy-paste-prompt)）。初期化で作成された`ambercast.config.json`等も、通常どおり別途レビューしてコミットする。
 
-</Steps>
 
 引数を付けない`npx ambercast generate`と`npx ambercast run`は、設定したテストディレクトリ・マッチ規則・無視規則に一致する全テストを対象にする。このチュートリアルのコマンドは1つの`.test.md`を意図して指定しており、全テストを対象にする操作は別途承認を得たときだけ使う。
 
-## 確認 \{#verification}
+## 確認 {#verification}
 
 - リゾルバーが`tests/ambercast/find-page.ambercast.plan.json`と`tests/ambercast/find-page.ambercast.grounding.json`を作ったことを確認する
 - `npx ambercast run --resolve tests/ambercast/find-page.test.md`が終了コード`0`で終わり、対象ケースについて`passed`を報告したことを確認する
 
-## 次のステップ \{#next-steps}
+## 次のステップ {#next-steps}
 
 次は、プロンプトの書き方を学ぶ。
 
-<LinkCard title="効果的なプロンプトの作成" href="/ambercast/ja/how-to/write-effective-prompts/" description="レビューしやすく焦点の定まったテストプロンプトを書くコツを確認する。" />
+- [効果的なプロンプトの作成](/ambercast/ja/how-to/write-effective-prompts/): レビューしやすく焦点の定まったテストプロンプトを書くコツを確認する。
 
 ---
 
 # 最初の計画とグラウンディングを読む
 Source: https://kotarotsubaki.github.io/ambercast/ja/tutorials/review-your-first-plan/
 
-import { Steps, LinkCard } from '@astrojs/starlight/components';
-
 このチュートリアルは[5分で動かす最初のテスト](/ambercast/ja/tutorials/quick-start/)の続きである。
 
-## 前提条件 \{#prerequisites}
+## 前提条件 {#prerequisites}
 
 - 5分で動かす最初のテストを終えている。サンプルの `tests/ambercast/find-page.test.md` から計画（plan）とグラウンディングを生成し、再生まで済ませてある。
 
-## 手順 \{#steps}
+## 手順 {#steps}
 
-<Steps>
 
-1. ## 計画を開く \{#open-plan}
+1. ## 計画を開く {#open-plan}
 
    `tests/ambercast/find-page.ambercast.plan.json` を開く。読むのは、`schemaVersion`、`source.inputsDigest`、`steps` の3つである。
 
    このパスは、プロンプトの末尾の `.test.md` を `.ambercast.plan.json` に置き換えて決まる。構造は[計画ドキュメント](/ambercast/ja/spec/plan-document/)、置き場所は[ファイルレイアウト](/ambercast/ja/reference/file-layout/)で確かめられる。
 
-2. ## グラウンディングを開く \{#open-grounding}
+2. ## グラウンディングを開く {#open-grounding}
 
    `tests/ambercast/find-page.ambercast.grounding.json` を開く。読むのは、`schemaVersion`、`planDigest`、`entries` である。
 
    同じプロンプトの `.test.md` を `.ambercast.grounding.json` に置き換えて、このパスが決まる。構造は[グラウンディングドキュメント](/ambercast/ja/spec/grounding-document/)にある。
 
-3. ## 鮮度を確かめる \{#check-freshness}
+3. ## 鮮度を確かめる {#check-freshness}
 
    ```bash
    npx ambercast check tests/ambercast/find-page.test.md --json
@@ -331,40 +324,36 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 
    `check` は、鮮度の結果を含むレポートを出力する。fresh の結果は、ステータスが `fresh` か `fresh-without-grounding` になる。
 
-</Steps>
 
-## 確認 \{#verification}
+## 確認 {#verification}
 
 - 計画とグラウンディングが、プロンプトと同じディレクトリにあると説明できる。
 - ステータスが `fresh` になっている。`fresh-without-grounding` が出るのは `grounding.repositoryPolicy` が `uncommitted` のときだけで、5分で動かす最初のテストの既定では `fresh` になる。
 - `check` は、レポート全体に失敗・ケースのエラー・中断が無いときだけ終了コード `0` で終わる。選択したケースが fresh でも、`check` は成果物のうち対応する相手の無いものも調べるため、終了コードが `0` にならないことがある。結果の読み方は [ambercast check](/ambercast/ja/reference/cli/check/) と[生成された差分のレビュー](/ambercast/ja/how-to/review-generated-diffs/)にある。
 
-## 次のステップ \{#next-steps}
+## 次のステップ {#next-steps}
 
 次は、UI の変更で壊れたテストを修復する。
 
-<LinkCard title="UI変更後にテストを修復する" href="/ambercast/ja/tutorials/repair-your-first-drift/" description="練習用アプリのUIを変えて、失敗したテストを修復する。" />
+- [UI変更後にテストを修復する](/ambercast/ja/tutorials/repair-your-first-drift/): 練習用アプリのUIを変えて、失敗したテストを修復する。
 
 ---
 
 # UI変更後にテストを修復する
 Source: https://kotarotsubaki.github.io/ambercast/ja/tutorials/repair-your-first-drift/
 
-import { Steps, LinkCard } from '@astrojs/starlight/components';
-
 練習用アプリの UI をロケーターに影響する形で変え、失敗を再現してから修復する。
 
-## 前提条件 \{#prerequisites}
+## 前提条件 {#prerequisites}
 
 - 自由に変更してよい、使い捨ての練習用アプリケーションがある。
 - そのアプリに対して、現在通るテストが生成済みである。例は[5分で動かす最初のテスト](/ambercast/ja/tutorials/quick-start/)のサンプルである。
 - 修復するには、計画が参照するすべてのターゲットで `healReplayIsolation` が `idempotent` でなければならない。組み込みの `web-user` と未設定の値は `stateful` で、修復できない。詳細は[設定](/ambercast/ja/reference/configuration/)と [ambercast heal](/ambercast/ja/reference/cli/heal/) にある。
 
-## 手順 \{#steps}
+## 手順 {#steps}
 
-<Steps>
 
-1. ## ターゲットを idempotent にする \{#set-idempotent}
+1. ## ターゲットを idempotent にする {#set-idempotent}
 
    `init` が作った `ambercast.config.json` を開き、選択したターゲットに `"healReplayIsolation": "idempotent"` を1つ足す。ファイルの `$schema` はそのまま残す。
 
@@ -378,7 +367,7 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 
    `healReplayIsolation` は `inputsDigest` に入らないため、既存の計画（plan）は fresh のままである（[設定](/ambercast/ja/reference/configuration/#targets)）。
 
-2. ## 失敗を再現する \{#reproduce-failure}
+2. ## 失敗を再現する {#reproduce-failure}
 
    失敗する実行の前に、runs ディレクトリの保持ポリシーと、そこを読める人を確認する。完了した `run` はそこへ `report.json` を書こうとし、失敗のスクリーンショットを残すことがある。スクリーンショットが省かれる条件は[ファイルレイアウト](/ambercast/ja/reference/file-layout/#run-artifacts)にある。
 
@@ -392,7 +381,7 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 
    `--resolve` は、ライブの再解決が目的のときだけ付ける。既定のローカル書き戻しでは、再解決した指紋を保存して、ドリフトを示さないまま実行が通る場合もある（[ambercast run](/ambercast/ja/reference/cli/run/#resolve)）。
 
-3. ## 修復を試す \{#preview-repair}
+3. ## 修復を試す {#preview-repair}
 
    ```bash
    npx ambercast heal --dry-run tests/ambercast/<name>.test.md
@@ -402,7 +391,7 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 
    `--dry-run` でも試行ごとの証拠は書かれ、失敗のスクリーンショットも残りうる。書き込みの無いプレビューではない（[ambercast heal](/ambercast/ja/reference/cli/heal/#preconditions)）。
 
-4. ## 修復を適用する \{#apply-repair}
+4. ## 修復を適用する {#apply-repair}
 
    人の明示の承認を得てから実行する。人は対話端末で次のコマンドを実行し、CLI の確認に答える。
 
@@ -418,7 +407,7 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 
    `--yes` が事前に許可するのは CLI の確認だけで、エージェントの書き込みに対する人の承認の代わりにはならない（[セットアッププロンプト](/ambercast/ja/agents/setup-prompt/#copy-paste-prompt)）。
 
-5. ## 鮮度を確かめる \{#check-fresh}
+5. ## 鮮度を確かめる {#check-fresh}
 
    ```bash
    npx ambercast check tests/ambercast/<name>.test.md
@@ -426,7 +415,7 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 
    終了コード `0` は、修復したケースが fresh であることを示す。`0` 以外のときは[古くなった成果物の復旧](/ambercast/ja/how-to/recover-stale-artifacts/)に進む。詳細は [ambercast check](/ambercast/ja/reference/cli/check/) にある。
 
-6. ## 変更を確認してコミットする \{#review-commit}
+6. ## 変更を確認してコミットする {#review-commit}
 
    手順4で修復を適用した後に、次のコマンドを実行する。
 
@@ -438,42 +427,38 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 
    コミットは、会話で明示の依頼があったときだけ行う。取り消しは、対象のファイルを確認し、明示の承認を得てからだけ行う。エージェントの既定は差分の提示で、推測で既存の変更を捨てる事故を防ぐ（[生成された差分のレビュー](/ambercast/ja/how-to/review-generated-diffs/)）。
 
-</Steps>
 
 引数を付けない `npx ambercast heal` は、設定したテストディレクトリ・マッチ規則・無視規則に一致する全テストを探す。このチュートリアルが修復するのは、名前を指定した1つの `.test.md` である。引数なしの形は、全テストの修復として別途承認を得たときだけ使う（[ambercast heal](/ambercast/ja/reference/cli/heal/#flags)）。
 
-## 確認 \{#verification}
+## 確認 {#verification}
 
 - 選択したターゲットが `idempotent` になっている。
 - 失敗していたケースが修復され、`npx ambercast check` が終了コード `0` で終わる。
 - 変更一式を示し、コミットの依頼を待っている。
 
-## 次のステップ \{#next-steps}
+## 次のステップ {#next-steps}
 
 次は、コミット済みの成果物に対して `check` の後に `run` を実行する CI ジョブを作る。
 
-<LinkCard title="GitHub Actions で ambercast を実行する" href="/ambercast/ja/tutorials/github-actions/" description="check が通ったときだけ run へ進むジョブを作る。" />
+- [GitHub Actions で ambercast を実行する](/ambercast/ja/tutorials/github-actions/): check が通ったときだけ run へ進むジョブを作る。
 
 ---
 
 # GitHub Actions で ambercast を実行する
 Source: https://kotarotsubaki.github.io/ambercast/ja/tutorials/github-actions/
 
-import { Steps, LinkCard } from '@astrojs/starlight/components';
-
 `check` を先に、`run` を後に実行する構成は、他の CI サービスでもそのまま使える。
 
-## 前提条件 \{#prerequisites}
+## 前提条件 {#prerequisites}
 
 - プロンプト、計画（plan）、グラウンディングがコミット済みで、どれも fresh である。
 - `run` を始める時点で、設定した `baseUrl` のアプリケーションが起動している。
 - ジョブが、チェックアウト、Node と依存関係のインストール、Chromium のインストール、必要なプロバイダーの認証を済ませている。
 
-## 手順 \{#steps}
+## 手順 {#steps}
 
-<Steps>
 
-1. ## コマンドを足す \{#add-commands}
+1. ## コマンドを足す {#add-commands}
 
    前提条件の処理の後ろに、次の2行を同じ順で足す。
 
@@ -484,46 +469,42 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 
    `check` は読み取りだけを行う別のコマンドである。シェルは `check` が終了コード `0` で終わったときだけ `run` を始める。コマンドの詳細は [ambercast check](/ambercast/ja/reference/cli/check/) と [ambercast run](/ambercast/ja/reference/cli/run/) にある。
 
-2. ## 書き戻しを有効にしない \{#keep-write-back-off}
+2. ## 書き戻しを有効にしない {#keep-write-back-off}
 
    `--update-cache` は付けない。CI の既定は `ci.updateGroundingCache: false` なので、設定で `true` にしない限り、ジョブはグラウンディングを書き戻さない。書き戻しの条件は[グラウンディングのライトバック制御](/ambercast/ja/how-to/control-grounding-writeback/)で確かめられる。
 
-3. ## ワークフローをコミットする \{#commit-workflow}
+3. ## ワークフローをコミットする {#commit-workflow}
 
    人がワークフローをコミットしてプッシュする。エージェントはワークフローの差分を示し、会話で明示の依頼を受けてからコミットやプッシュを行う（[セットアッププロンプト](/ambercast/ja/agents/setup-prompt/#copy-paste-prompt)）。この方針は CLI の動作とは別である。
 
-</Steps>
 
-## 確認 \{#verification}
+## 確認 {#verification}
 
 - ジョブは、`check` が終了コード `0` で終わった後にだけ `run` へ進む。
 - 成果物が古い、または信頼できないとき、`check` は終了コード `4` で終わり、ジョブは `run` の前で止まる。終了コードの一覧は[終了コード](/ambercast/ja/reference/exit-codes/)にある。
 - ジョブはグラウンディングの書き戻しを有効にしていない。
 
-## 次のステップ \{#next-steps}
+## 次のステップ {#next-steps}
 
 次は、GitHub Actions 以外の CI サービスで同じ順序を実行する。
 
-<LinkCard title="他のCIプラットフォームでの実行" href="/ambercast/ja/how-to/run-on-other-ci/" description="check を先に、run を後に実行する構成を他の CI サービスへ移す。" />
+- [他のCIプラットフォームでの実行](/ambercast/ja/how-to/run-on-other-ci/): check を先に、run を後に実行する構成を他の CI サービスへ移す。
 
 ---
 
 # 効果的なプロンプトの作成
 Source: https://kotarotsubaki.github.io/ambercast/ja/how-to/write-effective-prompts/
 
-import { Steps, LinkCard } from '@astrojs/starlight/components';
-
 ユーザー成果ごとにプロンプトを書き、生成の前に結果をプレビューする。
 
-## 前提条件 \{#prerequisites}
+## 前提条件 {#prerequisites}
 
 プロンプトのファイル名は、末尾が `.test.md` でなければならない。この接尾辞から、計画（plan）とグラウンディングのコンパニオンファイルが決まる。
 
-## 手順 \{#steps}
+## 手順 {#steps}
 
-<Steps>
 
-1. ## 確かめる結果を書く \{#write-outcome}
+1. ## 確かめる結果を書く {#write-outcome}
 
    `tests/ambercast/checkout.test.md` を作り、H1 を 1 つ、ケースに必要な準備、1 文につき 1 つの観測できる結果を書く。これらはレビューで焦点を保つための推奨であり、パーサーの構文ではない。
 
@@ -531,22 +512,22 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 
    > …ダッシュボードに着き、見出し「おかえりなさい」が表示される。
 
-2. ## 操作の後に現れる文言を引く \{#quote-new-text}
+2. ## 操作の後に現れる文言を引く {#quote-new-text}
 
    操作の成功条件には、操作の後の画面にだけ現れる文言を引く。操作の前から見えていた文言では、画面が切り替わったかを判別できない。クリックしたリンクやボタンの名前がその例である。
 
    > 悪い例：ヘッダーの「ログイン」リンクをクリックすると、「ログイン」が表示される。
    > 良い例：ヘッダーの「ログイン」リンクをクリックすると、「メールアドレスで続ける」ボタンが表示される。
 
-3. ## 結果ごとにファイルを分ける \{#split-outcomes}
+3. ## 結果ごとにファイルを分ける {#split-outcomes}
 
    関連しないユーザー成果は、別々の `<name>.test.md` に分ける。ケースごとに焦点が定まる。
 
-4. ## シークレットを書かない \{#keep-secrets-out}
+4. ## シークレットを書かない {#keep-secrets-out}
 
    プロンプトへ書くのは成果だけで、シークレットの値・参照・旧グラント行は書かない。生成が必要なシークレット名を見つけたら、同意プロンプトで確かめる。事前に許可する場合は `secrets.allow` へ入れる。手順は[シークレットの管理](/ambercast/ja/how-to/manage-secrets/)にある。
 
-5. ## 生成を試す \{#preview-generation}
+5. ## 生成を試す {#preview-generation}
 
    ```bash
    npx ambercast generate tests/ambercast/checkout.test.md --dry-run
@@ -554,9 +535,8 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 
    生成が必要なプロンプトの結果は、ステータスが `would-generate` で、`dryRun: true` になる。成果物は書き込まれない。`dryRun` の値を見るには `--json` を足す。
 
-</Steps>
 
-## 確認 \{#verification}
+## 確認 {#verification}
 
 `--dry-run` の結果を確かめたら、同じコマンドを `--dry-run` なしで実行する。
 
@@ -566,36 +546,33 @@ npx ambercast generate tests/ambercast/checkout.test.md
 
 成功すると、終了コード `0` で終わり、結果は `generated` になる。
 
-## 関連情報 \{#related}
+## 関連情報 {#related}
 
-<LinkCard title="プロンプトファイルのフォーマット" href="/ambercast/ja/reference/prompt-format/" description="ファイルの識別と、ケースの書き方の規則を確かめる。" />
+- [プロンプトファイルのフォーマット](/ambercast/ja/reference/prompt-format/): ファイルの識別と、ケースの書き方の規則を確かめる。
 
-<LinkCard title="計画におけるシークレット" href="/ambercast/ja/spec/secrets/" description="シークレットを参照で扱う規則を確かめる。" />
+- [計画におけるシークレット](/ambercast/ja/spec/secrets/): シークレットを参照で扱う規則を確かめる。
 
-<LinkCard title="ambercast generate" href="/ambercast/ja/reference/cli/generate/" description="generate の全フラグと結果を確かめる。" />
+- [ambercast generate](/ambercast/ja/reference/cli/generate/): generate の全フラグと結果を確かめる。
 
-<LinkCard title="計画ドキュメント" href="/ambercast/ja/spec/plan-document/" description="生成される計画の構造を確かめる。" />
+- [計画ドキュメント](/ambercast/ja/spec/plan-document/): 生成される計画の構造を確かめる。
 
-<LinkCard title="生成された差分のレビュー" href="/ambercast/ja/how-to/review-generated-diffs/" description="生成後に、プロンプト・計画・グラウンディングの差分を読む。" />
+- [生成された差分のレビュー](/ambercast/ja/how-to/review-generated-diffs/): 生成後に、プロンプト・計画・グラウンディングの差分を読む。
 
 ---
 
 # シークレットの管理
 Source: https://kotarotsubaki.github.io/ambercast/ja/how-to/manage-secrets/
 
-import { Steps, LinkCard } from '@astrojs/starlight/components';
-
 プロンプトにシークレットを書かず、提案された名前を承認して、値は環境変数から渡す。
 
-## 前提条件 \{#prerequisites}
+## 前提条件 {#prerequisites}
 
 `ambercast.config.json` は、あらかじめ無くてよい。承認した同意で許可リストを残す必要があり、設定ファイルが無いときは、ambercast がそのファイルを作る。
 
-## 手順 \{#steps}
+## 手順 {#steps}
 
-<Steps>
 
-1. ## シークレットを書かずにプロンプトを書く \{#write-prompt}
+1. ## シークレットを書かずにプロンプトを書く {#write-prompt}
 
    プロンプトには、ユーザー成果だけを書く。グラント行もシークレットの値も書かない。生成した計画（plan）に入るのは `{{secrets.*}}` の参照だけで、シークレット検出器がリテラルのシークレットを見つけた生成 JSON は拒否される。
 
@@ -605,7 +582,7 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
    Sign in as the configured test user and verify that the dashboard heading is visible.
    ```
 
-2. ## 名前を確かめて承認する \{#review-names}
+2. ## 名前を確かめて承認する {#review-names}
 
    ```bash
    npx ambercast generate tests/ambercast/<name>.test.md
@@ -615,7 +592,7 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 
    generate は、まず候補の計画を作り、新しく提案されたシークレット名を一覧にする。対話式の端末では名前を 1 つずつ確かめ、このテストに合うものだけを承認する。
 
-3. ## 非対話の環境では名前を先に許可する \{#preapprove-names}
+3. ## 非対話の環境では名前を先に許可する {#preapprove-names}
 
    CI など対話式でない環境だけは、手順 2 の `generate` を実行する前に、確かめた名前を許可リストへ入れる。
 
@@ -630,15 +607,14 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 
    承認した名前を記録するとき、ambercast は排他的に更新する。現在の設定ファイルを読み直して検証してから、既存の名前は重複を除いて順序を保つ。まだ無い新しい名前は、重複を除き、並べ替えて末尾に足す。
 
-4. ## 値を環境変数に置く \{#set-values}
+4. ## 値を環境変数に置く {#set-values}
 
    値は、コマンドを実行する環境にだけ置く。`{{secrets.a.b}}` は `AMBERCAST_SECRET_A_B` から解決され、ドットはアンダースコアに、各セグメントは大文字になる。
 
    入力先が `baseUrl` と別のオリジンなら、[ターゲットの設定](/ambercast/ja/how-to/configure-targets/)で追加のオリジンを許可する。
 
-</Steps>
 
-## 確認 \{#verification}
+## 確認 {#verification}
 
 - 同意か許可リストの項目があれば、生成は計画を書き込み、新しく承認した名前を `secrets.allow` に記録する。
 - 許可リストへの記録と、計画およびグラウンディングの書き込みは、別の操作である。1 回の生成で承認した名前は、どの候補のファイルよりも先に、まとめて 1 度だけ記録される。記録の後に中断や失敗が起きると、`secrets.allow` が成果物より先に進むことがある。`generate` を再実行すれば、許可済みの名前のまま回復して先へ進む。
@@ -652,34 +628,31 @@ npx ambercast run --resolve tests/ambercast/<name>.test.md
 
 `fill-secret` は、実際のオリジンがシンクポリシーの検査を通った後にだけ、その変数を解決する。
 
-## 関連情報 \{#related}
+## 関連情報 {#related}
 
-<LinkCard title="計画におけるシークレット" href="/ambercast/ja/spec/secrets/" description="シークレットを参照で扱う規則と、リテラルを拒否する規則を確かめる。" />
+- [計画におけるシークレット](/ambercast/ja/spec/secrets/): シークレットを参照で扱う規則と、リテラルを拒否する規則を確かめる。
 
-<LinkCard title="環境変数" href="/ambercast/ja/reference/environment-variables/" description="AMBERCAST_SECRET_ 変数の名前の決まり方を確かめる。" />
+- [環境変数](/ambercast/ja/reference/environment-variables/): AMBERCAST_SECRET_ 変数の名前の決まり方を確かめる。
 
-<LinkCard title="設定" href="/ambercast/ja/reference/configuration/" description="secrets.allow を含む設定キーを確かめる。" />
+- [設定](/ambercast/ja/reference/configuration/): secrets.allow を含む設定キーを確かめる。
 
-<LinkCard title="エラーコード" href="/ambercast/ja/reference/error-codes/" description="SECRET_CONSENT_REQUIRED を含むエラーコードを確かめる。" />
+- [エラーコード](/ambercast/ja/reference/error-codes/): SECRET_CONSENT_REQUIRED を含むエラーコードを確かめる。
 
 ---
 
 # ターゲットの設定
 Source: https://kotarotsubaki.github.io/ambercast/ja/how-to/configure-targets/
 
-import { Steps, LinkCard } from '@astrojs/starlight/components';
-
 2 つのターゲットと既定のターゲットを書き、必要なキーだけを足して、設定が読み込めることを確かめる。
 
-## 前提条件 \{#prerequisites}
+## 前提条件 {#prerequisites}
 
 設定ファイルがあるなら、文字列の `$schema` を必ず含める。`listed` の行を見るには、ディスカバリーに一致するプロンプトが 1 つ以上要る。`init` のサンプルでよい。
 
-## 手順 \{#steps}
+## 手順 {#steps}
 
-<Steps>
 
-1. ## ターゲットを書く \{#write-targets}
+1. ## ターゲットを書く {#write-targets}
 
    次の設定を書く。`$schema` は公開されている設定スキーマの URL で、この形が受け入れられる。
 
@@ -687,11 +660,11 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
    {"$schema":"https://kotarotsubaki.github.io/ambercast/schemas/config.schema.json","targets":{"staging":{"baseUrl":"https://staging.example.test","executor":{"kind":"playwright","browser":"chromium"}},"admin":{"baseUrl":"https://admin.example.test"}},"defaultTarget":"staging"}
    ```
 
-2. ## 修復のための分離を設定する \{#set-heal-isolation}
+2. ## 修復のための分離を設定する {#set-heal-isolation}
 
    使い捨てのターゲットにだけ、`"healReplayIsolation":"idempotent"` を足す。値は `idempotent` と `stateful` で、既定は `stateful` である。
 
-3. ## 要素を待つ時間を設定する \{#set-resolve-timeout}
+3. ## 要素を待つ時間を設定する {#set-resolve-timeout}
 
    ターゲットに `"resolveTimeoutMs":<ms>` を足すと、1つのステップで要素を解決する締め切りが、ミリ秒で決まる。締め切りはステップの開始から数える。既定は `5000` で、指定できる範囲は `0`〜`60000` である。
 
@@ -699,13 +672,12 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 
    大きくすると、ステップが止まるまでの待ちも長くなる。`0` なら、照合は1回だけである。
 
-4. ## シークレットの送信先を許可する \{#allow-secret-origins}
+4. ## シークレットの送信先を許可する {#allow-secret-origins}
 
    シークレットを `baseUrl` と別のオリジンに入力するなら、`"secretSinkOrigins":{"{{secrets.password}}":["https://login.example.test","https://admin.example.test"]}` を足す。各シークレット参照に、許可するオリジンの配列を対応させる。設定した対応は既定のポリシー（`baseUrl` のオリジン）を置き換え、各オリジンは正規化される。
 
-</Steps>
 
-## 確認 \{#verification}
+## 確認 {#verification}
 
 ```bash
 npx ambercast check --list
@@ -713,19 +685,19 @@ npx ambercast check --list
 
 設定を読み込んで検証し、見つけたプロンプトごとに `listed` の行を出して、終了コード `0` で終わる。成果物は検査しない。プロンプトが無ければ、行を出さずに終了コード `0` で終わる。設定が不正なら、`CONFIG_INVALID` で終了コード `2` になる。
 
-## 関連情報 \{#related}
+## 関連情報 {#related}
 
-<LinkCard title="設定" href="/ambercast/ja/reference/configuration/" description="設定ファイルの全キーと選び方を確かめる。" />
+- [設定](/ambercast/ja/reference/configuration/): 設定ファイルの全キーと選び方を確かめる。
 
-<LinkCard title="ambercast check" href="/ambercast/ja/reference/cli/check/" description="check の全フラグと結果を確かめる。" />
+- [ambercast check](/ambercast/ja/reference/cli/check/): check の全フラグと結果を確かめる。
 
-<LinkCard title="ambercast heal" href="/ambercast/ja/reference/cli/heal/" description="修復の分離が使われる heal コマンドを確かめる。" />
+- [ambercast heal](/ambercast/ja/reference/cli/heal/): 修復の分離が使われる heal コマンドを確かめる。
 
-<LinkCard title="計画におけるシークレット" href="/ambercast/ja/spec/secrets/" description="シークレットの送信先を決める規則を確かめる。" />
+- [計画におけるシークレット](/ambercast/ja/spec/secrets/): シークレットの送信先を決める規則を確かめる。
 
-<LinkCard title="UI変更後にテストを修復する" href="/ambercast/ja/tutorials/repair-your-first-drift/" description="練習用アプリで、ドリフトした計画を修復する流れを試す。" />
+- [UI変更後にテストを修復する](/ambercast/ja/tutorials/repair-your-first-drift/): 練習用アプリで、ドリフトした計画を修復する流れを試す。
 
-## 保存したブラウザー状態 \{#saved-browser-state}
+## 保存したブラウザー状態 {#saved-browser-state}
 
 保存状態ファイルは認証情報として扱い、`auth/admin.json` などを `.gitignore` に追加する。内容をプロンプト、レポート、チャットへ貼り付けてはならない。テストには必要最小限の権限を持つテストアカウントを使う。実在の個人アカウントや管理者アカウントは避け、管理者ロールの検証には専用のテストアカウントを使う。
 
@@ -756,19 +728,16 @@ npx ambercast check --list
 # AIプロバイダーの選択
 Source: https://kotarotsubaki.github.io/ambercast/ja/how-to/choose-ai-provider/
 
-import { Steps, LinkCard } from '@astrojs/starlight/components';
-
 次の 3 つから選ぶ。再現できる実行には設定で固定し、可用性を優先するなら auto に任せ、1 回だけなら `--ai` で上書きする。
 
-## 前提条件 \{#prerequisites}
+## 前提条件 {#prerequisites}
 
 `ai.provider` には `claude`、`codex`、`auto` を指定できる。指定しなければ `auto` になる。
 
-## 手順 \{#steps}
+## 手順 {#steps}
 
-<Steps>
 
-1. ## 設定でプロバイダーを固定する \{#pin-provider}
+1. ## 設定でプロバイダーを固定する {#pin-provider}
 
    `ambercast.config.json` に次の設定を書く。`$schema` は公開されている設定スキーマの URL である。Codex を使うなら、`claude` を `codex` に替える。
 
@@ -778,11 +747,11 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 
    優先順位は高い順に、`--ai`、環境変数 `AMBERCAST_AI_PROVIDER`、設定ファイルである。固定が効くのは、どちらの上書きも無いときだけである。
 
-2. ## 可用性を優先して auto に任せる \{#use-auto}
+2. ## 可用性を優先して auto に任せる {#use-auto}
 
    どちらの上書きも無いときに、1 つに固定するより可用性を優先するなら、`ai.provider` を省く。`auto` は Claude を先に、次に Codex を調べ、最初に使えたプロバイダーを選ぶ。
 
-3. ## コマンドで 1 回だけ上書きする \{#override-once}
+3. ## コマンドで 1 回だけ上書きする {#override-once}
 
    ```bash
    npx ambercast generate --ai codex
@@ -792,38 +761,34 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 
    `--ai` に指定できるのは `claude` と `codex` である。ほかの値を渡すと、コマンドは終了コード `2` で終わる。
 
-</Steps>
 
-## 確認 \{#verification}
+## 確認 {#verification}
 
 `npx ambercast generate --list` で確かめられるのは、プロンプトの選択だけである。このコマンドはプロバイダーを解決する前に戻る。プロバイダーを確かめるには、新規・stale・`--force` のいずれかで生成し、AI の実行まで進める。
 
-## 関連情報 \{#related}
+## 関連情報 {#related}
 
-<LinkCard title="設定" href="/ambercast/ja/reference/configuration/" description="ai.provider を含む設定キーを確かめる。" />
+- [設定](/ambercast/ja/reference/configuration/): ai.provider を含む設定キーを確かめる。
 
-<LinkCard title="環境変数" href="/ambercast/ja/reference/environment-variables/" description="AMBERCAST_AI_PROVIDER の働きを確かめる。" />
+- [環境変数](/ambercast/ja/reference/environment-variables/): AMBERCAST_AI_PROVIDER の働きを確かめる。
 
-<LinkCard title="ambercast generate" href="/ambercast/ja/reference/cli/generate/" description="generate の全フラグと AI の呼び出しを確かめる。" />
+- [ambercast generate](/ambercast/ja/reference/cli/generate/): generate の全フラグと AI の呼び出しを確かめる。
 
 ---
 
 # 実行するテストを選ぶ
 Source: https://kotarotsubaki.github.io/ambercast/ja/how-to/select-tests/
 
-import { Steps, LinkCard } from '@astrojs/starlight/components';
-
 パス指定・パターンフィルタ・設定ファイルによる除外のいずれかで、実行するテストプロンプトを選ぶ。
 
-## 前提条件 \{#prerequisites}
+## 前提条件 {#prerequisites}
 
 既定のディスカバリーは `**/*.test.md` に一致し、runs・計画（plan）・グラウンディング（grounding）のコンパニオンファイルは無視する。
 
-## 手順 \{#steps}
+## 手順 {#steps}
 
-<Steps>
 
-1. ## ファイルを直接指定する \{#direct-path}
+1. ## ファイルを直接指定する {#direct-path}
 
    ```bash
    npx ambercast run tests/ambercast/sign-in.test.md --list
@@ -831,7 +796,7 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 
    位置引数はリテラルのプロンプトパスとして扱われ、`--list` は再生（replay）を実行せずに結果を返す。
 
-2. ## 正規表現で絞り込む \{#grep-filter}
+2. ## 正規表現で絞り込む {#grep-filter}
 
    ```bash
    npx ambercast run --grep 'sign-in' --list
@@ -839,7 +804,7 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 
    パーサーはディスカバリーのフィルタリング用正規表現を構築する。`--grep`以外の[runの全フラグ](/ambercast/ja/reference/cli/run/#flags)も合わせて確認できる。
 
-3. ## 設定ファイルで除外する \{#config-ignore}
+3. ## 設定ファイルで除外する {#config-ignore}
 
    有効な設定ファイルに次のキーを書く。
 
@@ -852,7 +817,7 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 
    一致する`testIgnore`があれば、そのパスが`testMatch`に一致していても除外される。`testMatch`・`testIgnore`の一致規則は[ディスカバリーパターン](/ambercast/ja/reference/discovery-patterns/)、設定ファイルの書き方全般は[設定](/ambercast/ja/reference/configuration/)を参照する。
 
-4. ## ハイフンで始まるパスを渡す \{#literal-dash-path}
+4. ## ハイフンで始まるパスを渡す {#literal-dash-path}
 
    ```bash
    npx ambercast run --list -- --literal.test.md
@@ -860,34 +825,30 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 
    `--`の後ろにリテラルパスを置く。`--list`のようなフラグは`--`より前に置く。`--`より後ろの引数はすべてリテラルの位置パスとして扱われるため、末尾に置いた`--list`はファイル名として処理される。
 
-</Steps>
 
-## 確認 \{#verification}
+## 確認 {#verification}
 
 選択したパスが報告されたとき、`--list` の終了コードは `0` になる。一致するファイルが0件の場合は、意図したときだけ `--allow-empty` で解決する。
 
-## 関連情報 \{#related}
+## 関連情報 {#related}
 
-<LinkCard title="ambercast generate" href="/ambercast/ja/reference/cli/generate/" description="同じ選択規則で動くgenerateコマンドを確認する。" />
+- [ambercast generate](/ambercast/ja/reference/cli/generate/): 同じ選択規則で動くgenerateコマンドを確認する。
 
 ---
 
 # グラウンディングのライトバック制御
 Source: https://kotarotsubaki.github.io/ambercast/ja/how-to/control-grounding-writeback/
 
-import { Steps, LinkCard } from '@astrojs/starlight/components';
-
 ローカルでは書き戻しの方式を選び、CI では書き戻さない設定を保つ。
 
-## 前提条件 \{#prerequisites}
+## 前提条件 {#prerequisites}
 
 `grounding.localWriteBack` には `auto` か `explicit` を指定する。`ci.updateGroundingCache` は真偽値である。
 
-## 手順 \{#steps}
+## 手順 {#steps}
 
-<Steps>
 
-1. ## ローカルの既定の書き戻しを確かめる \{#keep-local-default}
+1. ## ローカルの既定の書き戻しを確かめる {#keep-local-default}
 
    ローカルでは、変更されたグラウンディングが自動で書き戻される。これが既定で、次の設定と同じ意味である。`$schema` は公開されている設定スキーマの URL である。
 
@@ -895,7 +856,7 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
    {"$schema":"https://kotarotsubaki.github.io/ambercast/schemas/config.schema.json","grounding":{"localWriteBack":"auto"}}
    ```
 
-2. ## 確認してから書き戻す \{#review-before-writing}
+2. ## 確認してから書き戻す {#review-before-writing}
 
    差分を見てから残したいなら、有効な設定ファイルに次のキーを足す。
 
@@ -913,13 +874,12 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
    npx ambercast run --update-cache tests/ambercast/<name>.test.md
    ```
 
-3. ## CI では書き戻さない \{#keep-ci-off}
+3. ## CI では書き戻さない {#keep-ci-off}
 
    `ci.updateGroundingCache` を false のままにして、`--update-cache` も付けない。CI の既定は、書き戻さない設定である。CI で書き戻すのは、`--update-cache` を付けたときか、`ci.updateGroundingCache` が true のときだけで、`localWriteBack` は無視される。全条件は [run の書き戻しゲート](/ambercast/ja/reference/cli/run/#grounding-write-back)にある。
 
-</Steps>
 
-## 確認 \{#verification}
+## 確認 {#verification}
 
 ```bash
 npx ambercast run --json tests/ambercast/<name>.test.md
@@ -927,32 +887,29 @@ npx ambercast run --json tests/ambercast/<name>.test.md
 
 終了コードが `0` になるのは、バッチ全体が合格したときだけである。コミットする前に、グラウンディングの差分を確かめる。差分の読み方は[生成された差分のレビュー](/ambercast/ja/how-to/review-generated-diffs/)にある。
 
-## 関連情報 \{#related}
+## 関連情報 {#related}
 
-<LinkCard title="設定" href="/ambercast/ja/reference/configuration/" description="グラウンディングと CI の設定キーを確かめる。" />
+- [設定](/ambercast/ja/reference/configuration/): グラウンディングと CI の設定キーを確かめる。
 
-<LinkCard title="ambercast run" href="/ambercast/ja/reference/cli/run/" description="--update-cache を含む run の全フラグを確かめる。" />
+- [ambercast run](/ambercast/ja/reference/cli/run/): --update-cache を含む run の全フラグを確かめる。
 
-<LinkCard title="生成された差分のレビュー" href="/ambercast/ja/how-to/review-generated-diffs/" description="書き戻された差分を、コミットの前に読む。" />
+- [生成された差分のレビュー](/ambercast/ja/how-to/review-generated-diffs/): 書き戻された差分を、コミットの前に読む。
 
 ---
 
 # 生成された差分のレビュー
 Source: https://kotarotsubaki.github.io/ambercast/ja/how-to/review-generated-diffs/
 
-import { Steps, LinkCard } from '@astrojs/starlight/components';
-
 変わったファイルをすべて一覧し、プロンプト、計画（plan）、グラウンディングの順に読んで、check で鮮度を確かめる。
 
-## 前提条件 \{#prerequisites}
+## 前提条件 {#prerequisites}
 
 リゾルバーは、プロンプトから計画とグラウンディングのコンパニオンファイルを、固定の接尾辞で対応付ける。接尾辞は `<name>.ambercast.plan.json` と `<name>.ambercast.grounding.json` である。
 
-## 手順 \{#steps}
+## 手順 {#steps}
 
-<Steps>
 
-1. ## 変更されたファイルを一覧する \{#list-changes}
+1. ## 変更されたファイルを一覧する {#list-changes}
 
    ```bash
    git status --short
@@ -960,19 +917,19 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 
    未追跡のプロンプト・計画・グラウンディングは、全内容を読むか、`git diff --no-index /dev/null <path>` で見る。追跡済みで変わったファイルは、`git diff -- <path>` で見る。ステージ済みなら `git diff HEAD -- <path>` を使う。意味を読む前に、候補のファイルがすべてそろう。
 
-2. ## プロンプトを確かめる \{#review-prompt}
+2. ## プロンプトを確かめる {#review-prompt}
 
    `tests/ambercast/<name>.test.md` を読み、意図したユーザー成果を言葉にする。プロンプトの正規化で変わるのは、先頭の BOM 1 つと改行の表現だけである。
 
-3. ## 計画を確かめる \{#review-plan}
+3. ## 計画を確かめる {#review-plan}
 
    `tests/ambercast/<name>.ambercast.plan.json` を読み、生成されたステップを、その成果と見比べる。計画は、プロンプトから派生した別のコンパニオンファイルである。
 
-4. ## グラウンディングを確かめる \{#review-grounding}
+4. ## グラウンディングを確かめる {#review-grounding}
 
    `tests/ambercast/<name>.ambercast.grounding.json` を読み、解決の変更と意図の変更を見分ける。グラウンディングも、派生した別のコンパニオンファイルである。`grounding.repositoryPolicy` を `uncommitted` にしていると、グラウンディングのファイルは無いことがある。その場合、この手順は飛ばす。
 
-5. ## 鮮度を確かめる \{#check-freshness}
+5. ## 鮮度を確かめる {#check-freshness}
 
    ```bash
    npx ambercast check tests/ambercast/<name>.test.md
@@ -980,46 +937,42 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 
    `check` には、書き込みも、ブラウザも、プロバイダーの機能も無い。
 
-</Steps>
 
-## 確認 \{#verification}
+## 確認 {#verification}
 
 受け入れたペアが fresh になって初めて、`check` は終了コード `0` で終わる。`uncommitted` でグラウンディングのファイルが無いときは、`fresh-without-grounding` を返し、やはり終了コード `0` で終わる。
 
-## 関連情報 \{#related}
+## 関連情報 {#related}
 
-<LinkCard title="計画ドキュメント" href="/ambercast/ja/spec/plan-document/" description="計画の構造を確かめる。" />
+- [計画ドキュメント](/ambercast/ja/spec/plan-document/): 計画の構造を確かめる。
 
-<LinkCard title="グラウンディングドキュメント" href="/ambercast/ja/spec/grounding-document/" description="グラウンディングの構造を確かめる。" />
+- [グラウンディングドキュメント](/ambercast/ja/spec/grounding-document/): グラウンディングの構造を確かめる。
 
-<LinkCard title="ambercast check" href="/ambercast/ja/reference/cli/check/" description="check の全フラグと結果を確かめる。" />
+- [ambercast check](/ambercast/ja/reference/cli/check/): check の全フラグと結果を確かめる。
 
-<LinkCard title="ファイルレイアウト" href="/ambercast/ja/reference/file-layout/" description="コンパニオンファイルの置き場所を確かめる。" />
+- [ファイルレイアウト](/ambercast/ja/reference/file-layout/): コンパニオンファイルの置き場所を確かめる。
 
-<LinkCard title="バージョン間のアップグレード" href="/ambercast/ja/how-to/upgrade/" description="版を上げた後の計画の扱いを確かめる。" />
+- [バージョン間のアップグレード](/ambercast/ja/how-to/upgrade/): 版を上げた後の計画の扱いを確かめる。
 
 ---
 
 # Gitでの成果物の管理
 Source: https://kotarotsubaki.github.io/ambercast/ja/how-to/manage-artifacts-in-git/
 
-import { Steps, LinkCard } from '@astrojs/starlight/components';
-
 プロンプトと計画（plan）とグラウンディングをまとめてステージし、実行の記録は Git から外す。
 
-## 前提条件 \{#prerequisites}
+## 前提条件 {#prerequisites}
 
 既定のグラウンディングのポリシーは `repositoryPolicy: "committed"` である。既定の runs ディレクトリは `tests/ambercast/.runs` である。
 
-## 手順 \{#steps}
+## 手順 {#steps}
 
-<Steps>
 
-1. ## 3 つのファイルをステージする \{#stage-companions}
+1. ## 3 つのファイルをステージする {#stage-companions}
 
    ポリシーが `committed` なら、`<name>.test.md`、`<name>.ambercast.plan.json`、`<name>.ambercast.grounding.json` をステージする。後ろの 2 つは、リゾルバーがプロンプトの隣に置く 2 つのコンパニオンの接尾辞で決まる。詳細は[ファイルレイアウト](/ambercast/ja/reference/file-layout/#companions)にある。
 
-2. ## 実行の記録を無視する \{#ignore-runs}
+2. ## 実行の記録を無視する {#ignore-runs}
 
    設定した `runsDir` を `.gitignore` に足す。既定のままなら、次の 1 行を足す。
 
@@ -1029,7 +982,7 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 
    `runsDir` は設定で変えられる。run は、その下の呼び出しごとのディレクトリに `report.json` を 1 つ書く。
 
-3. ## グラウンディングを手元に置く \{#keep-grounding-local}
+3. ## グラウンディングを手元に置く {#keep-grounding-local}
 
    グラウンディングをローカルのキャッシュとして使うなら、`repositoryPolicy` を `uncommitted` にする。この手順と次の手順は、その場合だけ行う。`$schema` は公開されている設定スキーマの URL である。
 
@@ -1037,7 +990,7 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
    {"$schema":"https://kotarotsubaki.github.io/ambercast/schemas/config.schema.json","grounding":{"repositoryPolicy":"uncommitted"}}
    ```
 
-4. ## 手元のグラウンディングを無視する \{#ignore-local-grounding}
+4. ## 手元のグラウンディングを無視する {#ignore-local-grounding}
 
    `uncommitted` にしたら、次の 1 行も `.gitignore` に足す。`testDir` を変えているなら、`tests/ambercast` をその値に置き換える。
 
@@ -1047,9 +1000,8 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 
    リゾルバーがグラウンディングのコンパニオンとして扱うのは、`testDir` の中にある、固定の接尾辞 `.ambercast.grounding.json` のファイルだけである。そのため、計画は追跡されたまま、手元のグラウンディングだけが無視される。
 
-</Steps>
 
-## 確認 \{#verification}
+## 確認 {#verification}
 
 ```bash
 git status --short
@@ -1059,38 +1011,35 @@ git status --short
 - `uncommitted` では、計画は表示されるが、`testDir` 内の `*.ambercast.grounding.json` は表示されない。
 - `runsDir` を無視していれば、実行の記録は表示されない。
 
-## 関連情報 \{#related}
+## 関連情報 {#related}
 
-<LinkCard title="ファイルレイアウト" href="/ambercast/ja/reference/file-layout/" description="プロンプトの隣に置かれるファイルと、実行の記録の場所を確かめる。" />
+- [ファイルレイアウト](/ambercast/ja/reference/file-layout/): プロンプトの隣に置かれるファイルと、実行の記録の場所を確かめる。
 
-<LinkCard title="設定" href="/ambercast/ja/reference/configuration/" description="repositoryPolicy や runsDir などの設定キーを確かめる。" />
+- [設定](/ambercast/ja/reference/configuration/): repositoryPolicy や runsDir などの設定キーを確かめる。
 
-<LinkCard title="計画ドキュメント" href="/ambercast/ja/spec/plan-document/" description="計画ファイルの形式を確かめる。" />
+- [計画ドキュメント](/ambercast/ja/spec/plan-document/): 計画ファイルの形式を確かめる。
 
-<LinkCard title="グラウンディングドキュメント" href="/ambercast/ja/spec/grounding-document/" description="グラウンディングファイルの形式を確かめる。" />
+- [グラウンディングドキュメント](/ambercast/ja/spec/grounding-document/): グラウンディングファイルの形式を確かめる。
 
-<LinkCard title="グラウンディングのライトバック制御" href="/ambercast/ja/how-to/control-grounding-writeback/" description="変更されたグラウンディングを書き戻すかどうかを決める。" />
+- [グラウンディングのライトバック制御](/ambercast/ja/how-to/control-grounding-writeback/): 変更されたグラウンディングを書き戻すかどうかを決める。
 
 ---
 
 # 他のCIプラットフォームでの実行
 Source: https://kotarotsubaki.github.io/ambercast/ja/how-to/run-on-other-ci/
 
-import { Steps, LinkCard } from '@astrojs/starlight/components';
-
 コードをチェックアウト済みのジョブで、`check` の後に `run` を実行し、修復と書き戻しはしない。
 
-## 前提条件 \{#prerequisites}
+## 前提条件 {#prerequisites}
 
 GitLab CI か汎用ランナーで、ジョブがコードをチェックアウトしている。`run` のフラグには `--resolve`、`--update-cache`、`--allow-empty`、`--list` などがあり、`--config` はない。
 
 グラウンディングを見つけられないときの既定の動作は、すでに失敗扱いである。AI による解決を止めるフラグは、CI でも要らない。
 
-## 手順 \{#steps}
+## 手順 {#steps}
 
-<Steps>
 
-1. ## Chromium を入れる \{#install-browser}
+1. ## Chromium を入れる {#install-browser}
 
    プロジェクトの Node 依存関係を入れてから、Chromium を入れる。ブラウザのインストール先は、プラットフォームのキャッシュ機構でキャッシュする。
 
@@ -1100,7 +1049,7 @@ GitLab CI か汎用ランナーで、ジョブがコードをチェックアウ�
 
    グラウンディングが済んだ計画（plan）の再生は、AI プロバイダーを選ばずに進められる。
 
-2. ## check の後に run を実行する \{#check-then-run}
+2. ## check の後に run を実行する {#check-then-run}
 
    ```bash
    npx ambercast check && npx ambercast run
@@ -1108,7 +1057,7 @@ GitLab CI か汎用ランナーで、ジョブがコードをチェックアウ�
 
    `&&` があるので、`check` が終了コード `0` で終わったときだけ `run` に進む。`run` は、呼び出しごとのディレクトリにレポートを 1 つ書く。
 
-3. ## 証跡のアップロードを絞る \{#limit-uploads}
+3. ## 証跡のアップロードを絞る {#limit-uploads}
 
    ステップの結果は、`actual` のテキストとアクセシビリティスナップショットを保持する場合がある。`report.json` をアップロードする前に、事前のレビュー、アクセス制限、短い保持期間を適用する。これらを適用できるときだけアップロードする。
 
@@ -1116,46 +1065,42 @@ GitLab CI か汎用ランナーで、ジョブがコードをチェックアウ�
 
    安全性のスキャンは、canvas、画像、CSS で描かれた画素を検出できない。スキャンからスクリーンショットまでの間の変化も検出できない。
 
-4. ## CI では修復も書き戻しもしない \{#keep-heal-off}
+4. ## CI では修復も書き戻しもしない {#keep-heal-off}
 
    `heal` を呼ばず、`--update-cache` も渡さない。CI の既定は `ci.heal: false` と `ci.updateGroundingCache: false` である。CI で実際に修復するには、`ci.heal: true` を明示的に選ぶ。
 
-</Steps>
 
-## 確認 \{#verification}
+## 確認 {#verification}
 
 ジョブの成否は、プロセスの終了コードで決める。終了コード `4`（信頼できない成果物）と `3`（環境の失敗）は別の分類である。値の一覧は[終了コード](/ambercast/ja/reference/exit-codes/#exit-code-table)にある。
 
-## 関連情報 \{#related}
+## 関連情報 {#related}
 
-<LinkCard title="GitHub Actions で ambercast を実行する" href="/ambercast/ja/tutorials/github-actions/" description="GitHub Actions で同じ流れを実行する。" />
+- [GitHub Actions で ambercast を実行する](/ambercast/ja/tutorials/github-actions/): GitHub Actions で同じ流れを実行する。
 
-<LinkCard title="ambercast check" href="/ambercast/ja/reference/cli/check/" description="check の動作と終了コードを確かめる。" />
+- [ambercast check](/ambercast/ja/reference/cli/check/): check の動作と終了コードを確かめる。
 
-<LinkCard title="ambercast run" href="/ambercast/ja/reference/cli/run/" description="run の全フラグを確かめる。" />
+- [ambercast run](/ambercast/ja/reference/cli/run/): run の全フラグを確かめる。
 
-<LinkCard title="終了コード" href="/ambercast/ja/reference/exit-codes/" description="終了コードの一覧と優先順位を確かめる。" />
+- [終了コード](/ambercast/ja/reference/exit-codes/): 終了コードの一覧と優先順位を確かめる。
 
-<LinkCard title="設定" href="/ambercast/ja/reference/configuration/" description="ci.heal や ci.updateGroundingCache などの設定キーを確かめる。" />
+- [設定](/ambercast/ja/reference/configuration/): ci.heal や ci.updateGroundingCache などの設定キーを確かめる。
 
 ---
 
 # 古くなった成果物の復旧
 Source: https://kotarotsubaki.github.io/ambercast/ja/how-to/recover-stale-artifacts/
 
-import { Steps, LinkCard } from '@astrojs/starlight/components';
-
 `check` の状態を読み、状態に合わせて対処し、もう一度 `check` で確かめる。
 
-## 前提条件 \{#prerequisites}
+## 前提条件 {#prerequisites}
 
 `check` は読み取り専用である。プロバイダー、ブラウザ、イベントの出力先、書き込み可能なストレージを使わない。
 
-## 手順 \{#steps}
+## 手順 {#steps}
 
-<Steps>
 
-1. ## check の状態を読む \{#read-status}
+1. ## check の状態を読む {#read-status}
 
    ```bash
    npx ambercast check --json
@@ -1163,17 +1108,16 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 
    出力に現れた状態を、次の節の表で探す。
 
-2. ## 状態に合わせて対処する \{#apply-action}
+2. ## 状態に合わせて対処する {#apply-action}
 
    表の対処を、行ごとに実行する。コマンドの `<name>` は、`.test.md` を除いたプロンプトのファイル名に置き換える。たとえば `login.test.md` なら `login` である。
 
-3. ## 変更を確かめる \{#review-changes}
+3. ## 変更を確かめる {#review-changes}
 
    対処で変わった計画（plan）やグラウンディングは、コミットする前に差分を読む。読み方は[生成された差分のレビュー](/ambercast/ja/how-to/review-generated-diffs/)にある。
 
-</Steps>
 
-## 状態ごとの対処 \{#stale}
+## 状態ごとの対処 {#stale}
 
 | 状態 | 対処 | 期待する結果 |
 | --- | --- | --- |
@@ -1194,46 +1138,43 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 
 要素は、手元で `npx ambercast run --resolve --update-cache tests/ambercast/<name>.test.md` を実行して束縛し直す。手順は[プロデューサー変更後の再グラウンディング](/ambercast/ja/how-to/upgrade/#reground-after-producer-change)の手順 3 と同じである。
 
-## 確認 \{#verification}
+## 確認 {#verification}
 
 `npx ambercast check --json` を再実行する。より優先度の高い候補が残っていなければ、終了コード `0` で終わる。優先順位は[終了コード](/ambercast/ja/reference/exit-codes/#aggregation-priority)にある。
 
-## 関連情報 \{#related}
+## 関連情報 {#related}
 
-<LinkCard title="ambercast check" href="/ambercast/ja/reference/cli/check/" description="check の状態と読み取り専用の契約を確かめる。" />
+- [ambercast check](/ambercast/ja/reference/cli/check/): check の状態と読み取り専用の契約を確かめる。
 
-<LinkCard title="ambercast generate" href="/ambercast/ja/reference/cli/generate/" description="generate の結果と終了コードを確かめる。" />
+- [ambercast generate](/ambercast/ja/reference/cli/generate/): generate の結果と終了コードを確かめる。
 
-<LinkCard title="エラーコード" href="/ambercast/ja/reference/error-codes/" description="エラーコードの一覧を確かめる。" />
+- [エラーコード](/ambercast/ja/reference/error-codes/): エラーコードの一覧を確かめる。
 
-<LinkCard title="終了コード" href="/ambercast/ja/reference/exit-codes/" description="終了コードの一覧と優先順位を確かめる。" />
+- [終了コード](/ambercast/ja/reference/exit-codes/): 終了コードの一覧と優先順位を確かめる。
 
-<LinkCard title="ambercast heal" href="/ambercast/ja/reference/cli/heal/" description="ドリフトした計画を修復する heal を確かめる。" />
+- [ambercast heal](/ambercast/ja/reference/cli/heal/): ドリフトした計画を修復する heal を確かめる。
 
-<LinkCard title="生成された差分のレビュー" href="/ambercast/ja/how-to/review-generated-diffs/" description="変わった計画とグラウンディングを、コミットの前に読む。" />
+- [生成された差分のレビュー](/ambercast/ja/how-to/review-generated-diffs/): 変わった計画とグラウンディングを、コミットの前に読む。
 
 ---
 
 # バージョン間のアップグレード
 Source: https://kotarotsubaki.github.io/ambercast/ja/how-to/upgrade/
 
-import { Steps, LinkCard } from '@astrojs/starlight/components';
-
 更新の前に BREAKING の項目を読み、更新の後は `check` の結果に従って計画（plan）を再生成する。
 
-## 前提条件 \{#prerequisites}
+## 前提条件 {#prerequisites}
 
 プロデューサーのフィンガープリントを変える BREAKING の項目を持つリリースは、既存の計画を `stale` にし、再生成を求める。例は 0.2.0 の項目で、`inputsDigest` への影響が書かれている。詳細は[変更履歴](/ambercast/ja/reference/changelog/#release-020)にある。
 
-## 手順 \{#steps}
+## 手順 {#steps}
 
-<Steps>
 
-1. ## 破壊的変更を読む \{#read-breaking}
+1. ## 破壊的変更を読む {#read-breaking}
 
    依存関係を変える前に、更新先のリリースの BREAKING の項目を読む。
 
-2. ## 更新して check を実行する \{#upgrade-and-check}
+2. ## 更新して check を実行する {#upgrade-and-check}
 
    プロジェクトのパッケージマネージャーで ambercast を更新してから、`check` を実行する。`check` はレポートを返し、信頼できない検出があると終了コード `4` を選ぶ。
 
@@ -1241,7 +1182,7 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
    npx ambercast check --json
    ```
 
-3. ## 古くなった計画を再生成する \{#regenerate-stale}
+3. ## 古くなった計画を再生成する {#regenerate-stale}
 
    `check` が終了コード `4` で終わったら、`generate` を実行して、計画とグラウンディングの差分を読む。読み方は[生成された差分のレビュー](/ambercast/ja/how-to/review-generated-diffs/)にある。
 
@@ -1249,13 +1190,12 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
    npx ambercast generate
    ```
 
-4. ## まとめてコミットする \{#commit-together}
+4. ## まとめてコミットする {#commit-together}
 
    依存関係と、受け入れたコンパニオンの変更をまとめてコミットする。その後で `check` を再実行して、最終的な状態を確かめる。
 
-</Steps>
 
-## シークレットグラントの移行 \{#migrate-secret-grants}
+## シークレットグラントの移行 {#migrate-secret-grants}
 
 Plan v2 用に作ったプロンプトには、旧形式のシークレットのグラント行が残っていることがある。旧構文は拒否されるので、その場で移行せず、グラント行をすべて削除する。
 
@@ -1265,7 +1205,7 @@ Plan v2 用に作ったプロンプトには、旧形式のシークレットの
 
 次に `npx ambercast generate --force <file>` を実行し、新しい同意の確認に答える。CI などの非対話環境では、先にレビュー済みの名前を `secrets.allow` に足す。再生成した計画は、v3 の同意と許可リストのモデルを使う。
 
-## プロデューサー変更後の再グラウンディング \{#reground-after-producer-change}
+## プロデューサー変更後の再グラウンディング {#reground-after-producer-change}
 
 ジェネレーターの指示や応答契約が変わるとプロデューサーのフィンガープリントも変わり、以前の計画は `stale` になる。計画を再生成するとグラウンディングは空に置き換わるため、以下の手順ですべての要素ステップを束縛し直す。Plan 5 と Grounding 4 は変わらない。
 
@@ -1292,54 +1232,50 @@ CLI の `--strict` と MCP の `strict` 引数は削除された。呼び出し�
 
 `generate` と `heal` の Stage 2 は、`navigate` の URL にある `{{run.…}}` 参照の外側の `{{` も拒否する。プロンプトが二重波括弧を含むアドレスを指定する場合は、開きと閉じの括弧を `%7B%7B` と `%7D%7D` で書く。クエリやフラグメントではバイト列が変わるため、復号しないクライアント側のルーターは別のアドレスとして扱うことがある。
 
-## 確認 \{#verification}
+## 確認 {#verification}
 
 再生成を受け入れた後で、`npx ambercast check` が終了コード `0` で終わる。
 
-## 関連情報 \{#related}
+## 関連情報 {#related}
 
-<LinkCard title="変更履歴" href="/ambercast/ja/reference/changelog/" description="リリースごとの BREAKING の項目を読む。" />
+- [変更履歴](/ambercast/ja/reference/changelog/): リリースごとの BREAKING の項目を読む。
 
-<LinkCard title="鮮度とダイジェスト" href="/ambercast/ja/spec/freshness/" description="計画が stale になる条件を確かめる。" />
+- [鮮度とダイジェスト](/ambercast/ja/spec/freshness/): 計画が stale になる条件を確かめる。
 
-<LinkCard title="ambercast check" href="/ambercast/ja/reference/cli/check/" description="check の状態と終了コードを確かめる。" />
+- [ambercast check](/ambercast/ja/reference/cli/check/): check の状態と終了コードを確かめる。
 
-<LinkCard title="ambercast generate" href="/ambercast/ja/reference/cli/generate/" description="generate の結果と終了コードを確かめる。" />
+- [ambercast generate](/ambercast/ja/reference/cli/generate/): generate の結果と終了コードを確かめる。
 
-<LinkCard title="生成された差分のレビュー" href="/ambercast/ja/how-to/review-generated-diffs/" description="再生成された計画とグラウンディングを、コミットの前に読む。" />
+- [生成された差分のレビュー](/ambercast/ja/how-to/review-generated-diffs/): 再生成された計画とグラウンディングを、コミットの前に読む。
 
 ---
 
 # 一般的な障害のトラブルシューティング
 Source: https://kotarotsubaki.github.io/ambercast/ja/how-to/troubleshoot/
 
-import { Steps, LinkCard } from '@astrojs/starlight/components';
-
 失敗したコマンドの出力を残し、症状の行に従って対処し、影響を受けた最小のコマンドを再実行する。
 
-## 前提条件 \{#prerequisites}
+## 前提条件 {#prerequisites}
 
 コマンドの呼び出し自体が正しくなければならない。無効なフラグ、形式の誤った引数、オプションの値の欠落があると、使い方が stderr に出て、レポートのエンベロープなしで終了コード `2` で終わる。
 
-## 手順 \{#steps}
+## 手順 {#steps}
 
-<Steps>
 
-1. ## 症状に合う行を探す \{#match-symptom}
+1. ## 症状に合う行を探す {#match-symptom}
 
    失敗したコマンドの出力を残す。レポートが要るときは、`--json` を付けて再実行する。その症状に合う行を、次のセクションの表で探す。
 
-2. ## 対処する \{#apply-action}
+2. ## 対処する {#apply-action}
 
    その行に従って対処する。エラーの語彙は[エラーコード](/ambercast/ja/reference/error-codes/)で確かめる。プロセスの状態の値と優先順位は[終了コード](/ambercast/ja/reference/exit-codes/#priority)にある。
 
-3. ## 最小のコマンドを再実行する \{#rerun-smallest}
+3. ## 最小のコマンドを再実行する {#rerun-smallest}
 
    影響を受けた最小のコマンドを再実行する。
 
-</Steps>
 
-## 症状と対処 \{#symptom-table}
+## 症状と対処 {#symptom-table}
 
 | 症状 | 原因 | 次の対処 |
 | --- | --- | --- |
@@ -1354,56 +1290,53 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
 | アサーションの失敗 | 再生したケースに、失敗の証拠がある。 | レポートを読み、アプリかプロンプトを直してから再実行する。 |
 | 選択が空 | 指定した選択に一致するプロンプトがない。 | 選択を直す。意図して空にするときだけ `--allow-empty` を使う。 |
 
-## 確認 \{#verification}
+## 確認 {#verification}
 
 影響を受けた最小のコマンドを再実行する。より優先度の高い条件が残っていなければ、終了コード `0` で終わる。
 
-## 関連情報 \{#related}
+## 関連情報 {#related}
 
-<LinkCard title="エラーコード" href="/ambercast/ja/reference/error-codes/" description="エラーの語彙を確かめる。" />
+- [エラーコード](/ambercast/ja/reference/error-codes/): エラーの語彙を確かめる。
 
-<LinkCard title="終了コード" href="/ambercast/ja/reference/exit-codes/" description="終了コードの一覧と優先順位を確かめる。" />
+- [終了コード](/ambercast/ja/reference/exit-codes/): 終了コードの一覧と優先順位を確かめる。
 
-<LinkCard title="ambercast check" href="/ambercast/ja/reference/cli/check/" description="check の状態を確かめる。" />
+- [ambercast check](/ambercast/ja/reference/cli/check/): check の状態を確かめる。
 
-<LinkCard title="ambercast generate" href="/ambercast/ja/reference/cli/generate/" description="generate の結果を確かめる。" />
+- [ambercast generate](/ambercast/ja/reference/cli/generate/): generate の結果を確かめる。
 
-<LinkCard title="ambercast run" href="/ambercast/ja/reference/cli/run/" description="run のフラグと結果を確かめる。" />
+- [ambercast run](/ambercast/ja/reference/cli/run/): run のフラグと結果を確かめる。
 
-<LinkCard title="ambercast heal" href="/ambercast/ja/reference/cli/heal/" description="heal の動作と結果を確かめる。" />
+- [ambercast heal](/ambercast/ja/reference/cli/heal/): heal の動作と結果を確かめる。
 
-<LinkCard title="古くなった成果物の復旧" href="/ambercast/ja/how-to/recover-stale-artifacts/" description="check の状態ごとの対処を確かめる。" />
+- [古くなった成果物の復旧](/ambercast/ja/how-to/recover-stale-artifacts/): check の状態ごとの対処を確かめる。
 
-<LinkCard title="シークレットの管理" href="/ambercast/ja/how-to/manage-secrets/" description="シークレット名の承認と値の渡し方を確かめる。" />
+- [シークレットの管理](/ambercast/ja/how-to/manage-secrets/): シークレット名の承認と値の渡し方を確かめる。
 
-<LinkCard title="ターゲットの設定" href="/ambercast/ja/how-to/configure-targets/" description="ターゲットと関連する設定を確かめる。" />
+- [ターゲットの設定](/ambercast/ja/how-to/configure-targets/): ターゲットと関連する設定を確かめる。
 
 ---
 
 # 貢献ガイド
 Source: https://kotarotsubaki.github.io/ambercast/ja/how-to/contribute/
 
-import { Steps, LinkCard } from '@astrojs/starlight/components';
-
 外部のコントリビューターは、Issue、フォーク、3 つの検査、プルリクエストの順に進める。
 
-## 前提条件 \{#prerequisites}
+## 前提条件 {#prerequisites}
 
 パッケージには、`npm test`、`npm run typecheck`、`npm run lint` のスクリプトが宣言されている。
 
-## 手順 \{#steps}
+## 手順 {#steps}
 
-<Steps>
 
-1. ## Issue を立てる \{#open-issue}
+1. ## Issue を立てる {#open-issue}
 
    問題か提案を説明する Issue を立てる。
 
-2. ## フォークしてブランチを作る \{#fork-and-branch}
+2. ## フォークしてブランチを作る {#fork-and-branch}
 
    リポジトリをフォークし、作業用のブランチを作る。
 
-3. ## 3 つの検査を実行する \{#run-checks}
+3. ## 3 つの検査を実行する {#run-checks}
 
    ```bash
    npm test
@@ -1411,31 +1344,30 @@ import { Steps, LinkCard } from '@astrojs/starlight/components';
    npm run lint
    ```
 
-4. ## プルリクエストを出す \{#open-pull-request}
+4. ## プルリクエストを出す {#open-pull-request}
 
    Conventional Commit 形式のタイトルでプルリクエストを出し、レビューの会話をすべて解決する。
 
-</Steps>
 
-## 脆弱性の報告 \{#report-vulnerability}
+## 脆弱性の報告 {#report-vulnerability}
 
 脆弱性は、公開の Issue ではなく GitHub Security Advisories で報告する。バージョン、再現手順、影響を書いた非公開の報告を送る。方針は[セキュリティポリシー](/ambercast/ja/reference/security-policy/)にある。
 
-## メンテナーとエージェントの進め方 \{#maintainer-workflow}
+## メンテナーとエージェントの進め方 {#maintainer-workflow}
 
 `AGENTS.md` と `.claude/` は、メンテナーの AI エージェントによる自動化を説明するもので、外部のコントリビューターの前提条件ではない。外部のプルリクエストの検査は CI で動く。
 
 メンテナーやリポジトリのエージェントは、挙動を変えるときのテストの順序を含め、`AGENTS.md` の開発ワークフローに従う。
 
-## 確認 \{#verification}
+## 確認 {#verification}
 
 3 つのコマンドが終了コード `0` で終わる。失敗が残るなら、引き継ぐ前にその内容を記録する。プルリクエストが開いていることも確かめる。
 
-## 関連情報 \{#related}
+## 関連情報 {#related}
 
-<LinkCard title="セキュリティポリシー" href="/ambercast/ja/reference/security-policy/" description="脆弱性の報告方法と対応方針を確かめる。" />
+- [セキュリティポリシー](/ambercast/ja/reference/security-policy/): 脆弱性の報告方法と対応方針を確かめる。
 
-<LinkCard title="変更履歴" href="/ambercast/ja/reference/changelog/" description="リリースごとの変更を確かめる。" />
+- [変更履歴](/ambercast/ja/reference/changelog/): リリースごとの変更を確かめる。
 
 ---
 

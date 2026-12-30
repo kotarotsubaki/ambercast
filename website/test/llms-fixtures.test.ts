@@ -8,7 +8,7 @@ import { parseFrontmatter } from '../scripts/lib/frontmatter.mjs';
 import { main as syncSpec } from '../scripts/sync-spec.mjs';
 import {
   buildPageUrl,
-  inflateHowItWorks,
+  buildLlmsBody,
   renderLlmsFullTxt,
   renderLlmsPlannedTxt,
   renderLlmsTxt,
@@ -110,14 +110,11 @@ function sourcePath(locale: 'en' | 'ja' | 'zh-cn', slug: string) {
 }
 
 function recordsFor(locale: 'en' | 'ja' | 'zh-cn') {
+  const figureJson = JSON.parse(readFileSync(new URL(`../src/data/how-it-works/${locale}.json`, import.meta.url), 'utf8'));
   return orderedPages.map((page) => {
-    const parsed = parseFrontmatter(readFileSync(sourcePath(locale, page.slug), 'utf8'));
-    const body = page.slug === 'how-it-works'
-      ? inflateHowItWorks(
-        parsed.body,
-        JSON.parse(readFileSync(new URL(`../src/data/how-it-works/${locale}.json`, import.meta.url), 'utf8')),
-      )
-      : parsed.body;
+    const sourceName = fileURLToPath(sourcePath(locale, page.slug));
+    const parsed = parseFrontmatter(readFileSync(sourceName, 'utf8'));
+    const body = buildLlmsBody({ slug: page.slug, sourceName, body: parsed.body, figureJson });
     return { ...page, ...parsed, body, url: buildPageUrl(locale, page.slug) };
   });
 }

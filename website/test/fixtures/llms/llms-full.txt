@@ -108,7 +108,7 @@ Source: https://kotarotsubaki.github.io/ambercast/how-it-works/
 
 ambercast's behavior can be explained with three files and three commands: generate, run, and heal. There is one more, a read-only check, for CI. This page follows a single test, `login.test.md`, from generation through healing.
 
-## Write a test \{#write-a-test}
+## Write a test {#write-a-test}
 
 A test is written in natural language, in a Markdown file.
 
@@ -125,7 +125,7 @@ You can write the prompt in your own language. The password's value is never wri
 
 There are no selectors, no waits, and no test code. All you write here is what you want to verify. This file is the single source of truth.
 
-## generate: AI builds the plan once \{#generate}
+## generate: AI builds the plan once {#generate}
 
 ```bash
 ambercast generate
@@ -157,7 +157,7 @@ A cycle diagram: from a prompt, generate builds a plan and empty grounding, run 
 - `run → heal` (`repair needed`)
 - `heal → artifacts` (`authorized update`)
 
-## run: replay without calling AI \{#run}
+## run: replay without calling AI {#run}
 
 ```bash
 ambercast run --resolve
@@ -169,7 +169,7 @@ To resolve a step whose grounding drifted because of a small UI change, run with
 
 In CI, `ambercast check` first confirms the plan has not gone stale, and then `ambercast run` replays it. check is a read-only inspection that calls neither AI nor a browser, and run never fixes a break on its own.
 
-## heal: fix it only after approval \{#heal}
+## heal: fix it only after approval {#heal}
 
 When the UI genuinely changes, for example when a button's label changes from "Sign in" to "Log in", the replay fails. Only then does healing run.
 
@@ -181,7 +181,7 @@ AI builds a fix starting from the failed step and presents a summary of what it 
 
 Since the intent has not changed, `login.test.md` does not change by a single character. Only the derived files change.
 
-## Summary \{#summary}
+## Summary {#summary}
 
 | Phase | Command | AI calls | What changes |
 | --- | --- | --- | --- |
@@ -199,11 +199,9 @@ Intent, once written, stays put. The plan is rebuilt only when it needs to be. T
 # Your first test in 5 minutes
 Source: https://kotarotsubaki.github.io/ambercast/tutorials/quick-start/
 
-import { Steps, LinkCard } from '@astrojs/starlight/components';
-
 Initialize a project with `npx ambercast init`, then run your first test with `npx ambercast generate` and `npx ambercast run`.
 
-## Prerequisites \{#prerequisites}
+## Prerequisites {#prerequisites}
 
 - Node.js 22.14 or later is required.
 - An authenticated Claude Code or Codex CLI is required. The first `generate` directly requires Node.js and an authenticated provider. See [Error codes](/ambercast/reference/error-codes/#code-vocabulary) for the error code when no provider is available.
@@ -214,7 +212,7 @@ ambercast uses these defaults:
 - The default `testDir` is `tests/ambercast`.
 - The default target is `web-user`, at `http://localhost:3000`, using Chromium.
 
-## Steps \{#steps}
+## Steps {#steps}
 
 Running `npx ambercast init` and approving it creates these files:
 
@@ -235,15 +233,14 @@ When I open the application, navigate to the search page, search for "ambercast"
 
 :::
 
-<Steps>
 
-1. ## Initialize the project \{#init}
+1. ## Initialize the project {#init}
 
    ```bash
    npx ambercast init
    ```
 
-2. ## Start the app and generate a plan \{#generate}
+2. ## Start the app and generate a plan {#generate}
 
    Have a human or operator start and confirm the application at the configured `baseUrl`.
 
@@ -258,7 +255,7 @@ When I open the application, navigate to the search page, search for "ambercast"
 
    An agent that follows the [Setup prompt](/ambercast/agents/setup-prompt/#copy-paste-prompt) assumes the server is already running and does not start it without a request.
 
-3. ## Replay the test \{#run}
+3. ## Replay the test {#run}
 
    ```bash
    npx ambercast run --resolve tests/ambercast/find-page.test.md
@@ -269,7 +266,7 @@ When I open the application, navigate to the search page, search for "ambercast"
    - exit code `0`
    - a per-invocation `report.json` written under the configured runs directory
 
-4. ## Review and commit the changes \{#review-commit}
+4. ## Review and commit the changes {#review-commit}
 
    ```bash
    git status --short
@@ -279,51 +276,47 @@ When I open the application, navigate to the search page, search for "ambercast"
 
    By default, a human commits the three files after review; an agent presents the complete change set and commits only after an explicit request in the conversation. Neither a CLI flag nor `--yes` is that request ([Setup prompt](/ambercast/agents/setup-prompt/#copy-paste-prompt)). Also review and commit the files `init` created, such as `ambercast.config.json`, separately, the same way you commit any other change.
 
-</Steps>
 
 The no-argument forms of `npx ambercast generate` and `npx ambercast run` target every test matching your configured test directory, match rules, and ignore rules. This tutorial's commands intentionally name one `.test.md`; use the no-argument forms only in a separately approved all-tests operation.
 
-## Verification \{#verification}
+## Verification {#verification}
 
 - Confirm the resolver created `tests/ambercast/find-page.ambercast.plan.json` and `tests/ambercast/find-page.ambercast.grounding.json`.
 - Confirm `npx ambercast run --resolve tests/ambercast/find-page.test.md` exits `0` and reports `passed` for the case.
 
-## Next steps \{#next-steps}
+## Next steps {#next-steps}
 
 Next, learn how to write prompts.
 
-<LinkCard title="Write effective prompts" href="/ambercast/how-to/write-effective-prompts/" description="Learn to write test prompts that are easy to review and stay focused." />
+- [Write effective prompts](/ambercast/how-to/write-effective-prompts/): Learn to write test prompts that are easy to review and stay focused.
 
 ---
 
 # Reading your first plan and grounding
 Source: https://kotarotsubaki.github.io/ambercast/tutorials/review-your-first-plan/
 
-import { Steps, LinkCard } from '@astrojs/starlight/components';
-
 This tutorial continues [Your first test in 5 minutes](/ambercast/tutorials/quick-start/).
 
-## Prerequisites \{#prerequisites}
+## Prerequisites {#prerequisites}
 
 - You finished the quick start. You generated the plan and the grounding from the sample `tests/ambercast/find-page.test.md` and replayed it.
 
-## Steps \{#steps}
+## Steps {#steps}
 
-<Steps>
 
-1. ## Open the plan \{#open-plan}
+1. ## Open the plan {#open-plan}
 
    Open `tests/ambercast/find-page.ambercast.plan.json`. Read `schemaVersion`, `source.inputsDigest`, and `steps`.
 
    ambercast derives this path by replacing the `.test.md` suffix of the prompt with `.ambercast.plan.json`. The [Plan document](/ambercast/spec/plan-document/) describes the structure, and [File layout](/ambercast/reference/file-layout/) describes where files live.
 
-2. ## Open the grounding \{#open-grounding}
+2. ## Open the grounding {#open-grounding}
 
    Open `tests/ambercast/find-page.ambercast.grounding.json`. Read `schemaVersion`, `planDigest`, and `entries`.
 
    ambercast derives this path from the same prompt, with the `.ambercast.grounding.json` suffix. The [Grounding document](/ambercast/spec/grounding-document/) describes the structure.
 
-3. ## Check freshness \{#check-freshness}
+3. ## Check freshness {#check-freshness}
 
    ```bash
    npx ambercast check tests/ambercast/find-page.test.md --json
@@ -331,40 +324,36 @@ This tutorial continues [Your first test in 5 minutes](/ambercast/tutorials/quic
 
    `check` prints a report that includes the freshness result. A fresh result has the status `fresh` or `fresh-without-grounding`.
 
-</Steps>
 
-## Verification \{#verification}
+## Verification {#verification}
 
 - You can say that the plan and the grounding sit beside the prompt.
 - The status is `fresh`. `fresh-without-grounding` appears only when `grounding.repositoryPolicy` is `uncommitted`, so the quick-start default gives `fresh`.
 - `check` exits `0` only when the whole report has no failure, case error, or interruption. A fresh case does not guarantee that, because `check` also scans companion files for orphans. See [ambercast check](/ambercast/reference/cli/check/) and [Review generated diffs](/ambercast/how-to/review-generated-diffs/).
 
-## Next steps \{#next-steps}
+## Next steps {#next-steps}
 
 Next, repair a test that a UI change broke.
 
-<LinkCard title="Healing a test after a UI change" href="/ambercast/tutorials/repair-your-first-drift/" description="Change the practice app's UI and repair the test that fails." />
+- [Healing a test after a UI change](/ambercast/tutorials/repair-your-first-drift/): Change the practice app's UI and repair the test that fails.
 
 ---
 
 # Healing a test after a UI change
 Source: https://kotarotsubaki.github.io/ambercast/tutorials/repair-your-first-drift/
 
-import { Steps, LinkCard } from '@astrojs/starlight/components';
-
 You will change a practice app's UI in a way that affects locators, reproduce the failure, and repair it.
 
-## Prerequisites \{#prerequisites}
+## Prerequisites {#prerequisites}
 
 - You have a disposable practice application that you may change freely.
 - A generated test for that application passes today. The sample from [Your first test in 5 minutes](/ambercast/tutorials/quick-start/) works.
 - Heal requires every target that the plan references to set `healReplayIsolation` to `idempotent`. The built-in `web-user` target and an unset key default to `stateful`, which cannot heal. See [Configuration](/ambercast/reference/configuration/) and [ambercast heal](/ambercast/reference/cli/heal/).
 
-## Steps \{#steps}
+## Steps {#steps}
 
-<Steps>
 
-1. ## Make the target idempotent \{#set-idempotent}
+1. ## Make the target idempotent {#set-idempotent}
 
    Open the `ambercast.config.json` that `init` created. Add `"healReplayIsolation": "idempotent"` to the selected target, and keep the file's existing `$schema`.
 
@@ -378,7 +367,7 @@ You will change a practice app's UI in a way that affects locators, reproduce th
 
    Target names and definitions feed `inputsDigest`, but `healReplayIsolation` resolves live and stays outside it. Your existing plan therefore stays fresh ([Configuration](/ambercast/reference/configuration/#targets)).
 
-2. ## Reproduce the failure \{#reproduce-failure}
+2. ## Reproduce the failure {#reproduce-failure}
 
    Before the failing run, confirm the retention policy of the runs directory and who can read it. A completed `run` attempts to write `report.json` there and may keep a failure screenshot. [File layout](/ambercast/reference/file-layout/#run-artifacts) lists when the screenshot is omitted.
 
@@ -392,7 +381,7 @@ You will change a practice app's UI in a way that affects locators, reproduce th
 
    Pass `--resolve` only when you want live re-grounding. With the default local write-back, it can save a re-resolved fingerprint, and the run can pass without showing the drift ([ambercast run](/ambercast/reference/cli/run/#resolve)).
 
-3. ## Preview the repair \{#preview-repair}
+3. ## Preview the repair {#preview-repair}
 
    ```bash
    npx ambercast heal --dry-run tests/ambercast/<name>.test.md
@@ -402,7 +391,7 @@ You will change a practice app's UI in a way that affects locators, reproduce th
 
    `--dry-run` still writes attempt evidence, and failure screenshots can remain. It is not a no-write preview ([ambercast heal](/ambercast/reference/cli/heal/#preconditions)).
 
-4. ## Apply the repair \{#apply-repair}
+4. ## Apply the repair {#apply-repair}
 
    Get explicit human approval first. A human at an interactive terminal runs this command and answers the CLI confirmation.
 
@@ -418,7 +407,7 @@ You will change a practice app's UI in a way that affects locators, reproduce th
 
    `--yes` only pre-authorizes the CLI confirmation. It never replaces human approval of an agent's write ([Setup prompt](/ambercast/agents/setup-prompt/#copy-paste-prompt)).
 
-5. ## Check freshness \{#check-fresh}
+5. ## Check freshness {#check-fresh}
 
    ```bash
    npx ambercast check tests/ambercast/<name>.test.md
@@ -426,7 +415,7 @@ You will change a practice app's UI in a way that affects locators, reproduce th
 
    Exit code `0` shows the repaired case is fresh. Otherwise follow [Recover stale artifacts](/ambercast/how-to/recover-stale-artifacts/). See [ambercast check](/ambercast/reference/cli/check/) for details.
 
-6. ## Review and commit the changes \{#review-commit}
+6. ## Review and commit the changes {#review-commit}
 
    After the applied heal in step 4, run this command.
 
@@ -438,42 +427,38 @@ You will change a practice app's UI in a way that affects locators, reproduce th
 
    Commit only when the conversation asks for it. Revert only after you confirm the target files and get explicit approval. The agent default is to present the diff, which keeps an agent from discarding existing changes by inference ([Review generated diffs](/ambercast/how-to/review-generated-diffs/)).
 
-</Steps>
 
 The no-argument `npx ambercast heal` discovers every test that matches the configured test directory, match rules, and ignore rules. This tutorial heals one named `.test.md`. Use the no-argument form only in a separately approved all-tests repair ([ambercast heal](/ambercast/reference/cli/heal/#flags)).
 
-## Verification \{#verification}
+## Verification {#verification}
 
 - The selected target is `idempotent`.
 - The failing case is repaired, and `npx ambercast check` exits `0`.
 - You presented the change set and are waiting for a commit request.
 
-## Next steps \{#next-steps}
+## Next steps {#next-steps}
 
 Next, add a CI job that runs `check` and then `run` on committed artifacts.
 
-<LinkCard title="Running ambercast in GitHub Actions" href="/ambercast/tutorials/github-actions/" description="Build a job that runs only after check passes." />
+- [Running ambercast in GitHub Actions](/ambercast/tutorials/github-actions/): Build a job that runs only after check passes.
 
 ---
 
 # Running ambercast in GitHub Actions
 Source: https://kotarotsubaki.github.io/ambercast/tutorials/github-actions/
 
-import { Steps, LinkCard } from '@astrojs/starlight/components';
-
 The sequence of `check` first and `run` second also works on other CI services.
 
-## Prerequisites \{#prerequisites}
+## Prerequisites {#prerequisites}
 
 - Your prompts, plans, and grounding files are committed, and all of them are fresh.
 - The application at the configured `baseUrl` is running when `run` starts.
 - The job already checks out the code, installs Node and dependencies, installs Chromium, and authenticates any provider it needs.
 
-## Steps \{#steps}
+## Steps {#steps}
 
-<Steps>
 
-1. ## Add the commands \{#add-commands}
+1. ## Add the commands {#add-commands}
 
    Add these two lines after those setup steps, in this order.
 
@@ -484,46 +469,42 @@ The sequence of `check` first and `run` second also works on other CI services.
 
    `check` is a separate command that only reads. The shell starts `run` only after `check` exits `0`. See [ambercast check](/ambercast/reference/cli/check/) and [ambercast run](/ambercast/reference/cli/run/) for details.
 
-2. ## Keep write-back off \{#keep-write-back-off}
+2. ## Keep write-back off {#keep-write-back-off}
 
    Do not add `--update-cache`. CI defaults to `ci.updateGroundingCache: false`, so the job does not write grounding back unless your configuration sets it to `true`. [Control grounding write-back](/ambercast/how-to/control-grounding-writeback/) lists the conditions.
 
-3. ## Commit the workflow \{#commit-workflow}
+3. ## Commit the workflow {#commit-workflow}
 
    A human commits and pushes the workflow. An agent presents the workflow diff and commits or pushes only after an explicit request in the conversation ([Setup prompt](/ambercast/agents/setup-prompt/#copy-paste-prompt)). This policy is separate from CLI behavior.
 
-</Steps>
 
-## Verification \{#verification}
+## Verification {#verification}
 
 - The job reaches `run` only after `check` exits `0`.
 - When an artifact is stale or untrustworthy, `check` exits `4` and the job stops before `run`. See [Exit codes](/ambercast/reference/exit-codes/).
 - The job has not enabled grounding write-back.
 
-## Next steps \{#next-steps}
+## Next steps {#next-steps}
 
 Next, run the same sequence on another CI service.
 
-<LinkCard title="Run on other CI platforms" href="/ambercast/how-to/run-on-other-ci/" description="Move the check-then-run sequence to another CI service." />
+- [Run on other CI platforms](/ambercast/how-to/run-on-other-ci/): Move the check-then-run sequence to another CI service.
 
 ---
 
 # Write effective prompts
 Source: https://kotarotsubaki.github.io/ambercast/how-to/write-effective-prompts/
 
-import { Steps, LinkCard } from '@astrojs/starlight/components';
-
 Write one prompt per user outcome, and preview the result before you generate.
 
-## Prerequisites \{#prerequisites}
+## Prerequisites {#prerequisites}
 
 A prompt file name must end in exactly `.test.md`. That suffix is how ambercast maps the plan and grounding companion files to the prompt.
 
-## Steps \{#steps}
+## Steps {#steps}
 
-<Steps>
 
-1. ## Write the outcome to check \{#write-outcome}
+1. ## Write the outcome to check {#write-outcome}
 
    Create `tests/ambercast/checkout.test.md` with one H1, the setup the case needs, and one observable outcome per sentence. These are recommendations for focused review, not parser syntax.
 
@@ -531,22 +512,22 @@ A prompt file name must end in exactly `.test.md`. That suffix is how ambercast 
 
    > …I reach the dashboard and see the heading "Welcome back".
 
-2. ## Quote text that appears after the action \{#quote-new-text}
+2. ## Quote text that appears after the action {#quote-new-text}
 
    In an action's success criterion, quote text that appears on the screen only after the action. Text that was already visible before it, such as the name of the link or button you clicked, cannot show that the screen changed.
 
    > Bad: I click the "Sign in" link in the header and see "Sign in".
    > Good: I click the "Sign in" link in the header and see the "Continue with email" button.
 
-3. ## Split outcomes into separate files \{#split-outcomes}
+3. ## Split outcomes into separate files {#split-outcomes}
 
    Put unrelated user outcomes in separate `<name>.test.md` files. Each case then stays focused.
 
-4. ## Keep secrets out of the prompt \{#keep-secrets-out}
+4. ## Keep secrets out of the prompt {#keep-secrets-out}
 
    Write only the outcome in the prompt. Do not write secret values, secret references, or legacy grant lines. When generation finds a secret name it needs, review the name in the consent prompt, or add it to `secrets.allow` beforehand. See [Manage secrets](/ambercast/how-to/manage-secrets/).
 
-5. ## Preview generation \{#preview-generation}
+5. ## Preview generation {#preview-generation}
 
    ```bash
    npx ambercast generate tests/ambercast/checkout.test.md --dry-run
@@ -554,9 +535,8 @@ A prompt file name must end in exactly `.test.md`. That suffix is how ambercast 
 
    For a prompt that needs generation, the result has status `would-generate` and `dryRun: true`. No artifacts are written. Add `--json` to see the `dryRun` field.
 
-</Steps>
 
-## Verification \{#verification}
+## Verification {#verification}
 
 Review the dry-run result, then run the same command without `--dry-run`.
 
@@ -566,36 +546,33 @@ npx ambercast generate tests/ambercast/checkout.test.md
 
 On success it exits `0` with a `generated` result.
 
-## Related \{#related}
+## Related {#related}
 
-<LinkCard title="Prompt file format" href="/ambercast/reference/prompt-format/" description="See the file identity rule and how a case is read." />
+- [Prompt file format](/ambercast/reference/prompt-format/): See the file identity rule and how a case is read.
 
-<LinkCard title="Secrets in plans" href="/ambercast/spec/secrets/" description="See how a plan refers to secrets by reference only." />
+- [Secrets in plans](/ambercast/spec/secrets/): See how a plan refers to secrets by reference only.
 
-<LinkCard title="ambercast generate" href="/ambercast/reference/cli/generate/" description="See every generate flag and result." />
+- [ambercast generate](/ambercast/reference/cli/generate/): See every generate flag and result.
 
-<LinkCard title="Plan document" href="/ambercast/spec/plan-document/" description="See the structure of the generated plan." />
+- [Plan document](/ambercast/spec/plan-document/): See the structure of the generated plan.
 
-<LinkCard title="Review generated diffs" href="/ambercast/how-to/review-generated-diffs/" description="Read the prompt, plan, and grounding diffs after generation." />
+- [Review generated diffs](/ambercast/how-to/review-generated-diffs/): Read the prompt, plan, and grounding diffs after generation.
 
 ---
 
 # Manage secrets
 Source: https://kotarotsubaki.github.io/ambercast/how-to/manage-secrets/
 
-import { Steps, LinkCard } from '@astrojs/starlight/components';
-
 Keep secrets out of the prompt, approve the proposed names, and pass the values through the environment.
 
-## Prerequisites \{#prerequisites}
+## Prerequisites {#prerequisites}
 
 You do not need an existing `ambercast.config.json`. When accepted consent has to persist the allowlist and the file is absent, ambercast creates it.
 
-## Steps \{#steps}
+## Steps {#steps}
 
-<Steps>
 
-1. ## Write the prompt without secrets \{#write-prompt}
+1. ## Write the prompt without secrets {#write-prompt}
 
    Write only the user outcome. Do not write a grant line or a secret value. The generated plan holds only `{{secrets.*}}` references, and generated JSON in which the secret detectors find a literal secret is rejected.
 
@@ -605,7 +582,7 @@ You do not need an existing `ambercast.config.json`. When accepted consent has t
    Sign in as the configured test user and verify that the dashboard heading is visible.
    ```
 
-2. ## Review and approve the names \{#review-names}
+2. ## Review and approve the names {#review-names}
 
    ```bash
    npx ambercast generate tests/ambercast/<name>.test.md
@@ -615,7 +592,7 @@ You do not need an existing `ambercast.config.json`. When accepted consent has t
 
    Generation first builds a candidate plan and lists any newly proposed secret names. In an interactive terminal, review each name and accept only the names that fit this test.
 
-3. ## Pre-approve names in a non-interactive environment \{#preapprove-names}
+3. ## Pre-approve names in a non-interactive environment {#preapprove-names}
 
    Only in CI or another non-interactive environment, add the reviewed names before you run `generate` in step 2.
 
@@ -630,15 +607,14 @@ You do not need an existing `ambercast.config.json`. When accepted consent has t
 
    To record accepted names, ambercast takes an exclusive update and re-reads and validates the current file. Existing names are deduplicated and keep their order. New names that are not already present are deduplicated, sorted, and appended.
 
-4. ## Set the values in the environment \{#set-values}
+4. ## Set the values in the environment {#set-values}
 
    Set each value only in the command environment. `{{secrets.a.b}}` resolves from `AMBERCAST_SECRET_A_B`: dots become underscores and each segment is uppercased.
 
    If the secret is filled away from `baseUrl`, allow the extra origin as described in [Configure targets](/ambercast/how-to/configure-targets/).
 
-</Steps>
 
-## Verification \{#verification}
+## Verification {#verification}
 
 - After consent or an allowlist entry, generation writes the plan and records a newly accepted name in `secrets.allow`.
 - The allowlist commit and the plan and grounding writes are separate operations. Every name accepted in one generation is committed once, before any candidate file is written. If generation is interrupted or fails after that commit, `secrets.allow` can be ahead of the artifacts. Rerun `generate` to recover with the names already allowed.
@@ -652,34 +628,31 @@ npx ambercast run --resolve tests/ambercast/<name>.test.md
 
 A `fill-secret` resolves its variable only after the live origin passes the sink-policy check.
 
-## Related \{#related}
+## Related {#related}
 
-<LinkCard title="Secrets in plans" href="/ambercast/spec/secrets/" description="See how plans refer to secrets and why literals are rejected." />
+- [Secrets in plans](/ambercast/spec/secrets/): See how plans refer to secrets and why literals are rejected.
 
-<LinkCard title="Environment variables" href="/ambercast/reference/environment-variables/" description="See how AMBERCAST_SECRET_ variable names are derived." />
+- [Environment variables](/ambercast/reference/environment-variables/): See how AMBERCAST_SECRET_ variable names are derived.
 
-<LinkCard title="Configuration" href="/ambercast/reference/configuration/" description="See the configuration keys, including secrets.allow." />
+- [Configuration](/ambercast/reference/configuration/): See the configuration keys, including secrets.allow.
 
-<LinkCard title="Error codes" href="/ambercast/reference/error-codes/" description="See every error code, including SECRET_CONSENT_REQUIRED." />
+- [Error codes](/ambercast/reference/error-codes/): See every error code, including SECRET_CONSENT_REQUIRED.
 
 ---
 
 # Configure targets
 Source: https://kotarotsubaki.github.io/ambercast/how-to/configure-targets/
 
-import { Steps, LinkCard } from '@astrojs/starlight/components';
-
 Write two targets and a default target, add optional keys only where you need them, and confirm the file loads.
 
-## Prerequisites \{#prerequisites}
+## Prerequisites {#prerequisites}
 
 A configuration file that exists must contain a string `$schema`. To see a `listed` row, at least one prompt must match discovery; the `init` sample works.
 
-## Steps \{#steps}
+## Steps {#steps}
 
-<Steps>
 
-1. ## Write the targets \{#write-targets}
+1. ## Write the targets {#write-targets}
 
    Write this configuration. Its `$schema` is the published configuration schema URL, and the shape is accepted.
 
@@ -687,11 +660,11 @@ A configuration file that exists must contain a string `$schema`. To see a `list
    {"$schema":"https://kotarotsubaki.github.io/ambercast/schemas/config.schema.json","targets":{"staging":{"baseUrl":"https://staging.example.test","executor":{"kind":"playwright","browser":"chromium"}},"admin":{"baseUrl":"https://admin.example.test"}},"defaultTarget":"staging"}
    ```
 
-2. ## Set heal isolation \{#set-heal-isolation}
+2. ## Set heal isolation {#set-heal-isolation}
 
    Add `"healReplayIsolation":"idempotent"` only to a disposable target. The accepted values are `idempotent` and `stateful`; the default is `stateful`.
 
-3. ## Set the element wait \{#set-resolve-timeout}
+3. ## Set the element wait {#set-resolve-timeout}
 
    Add `"resolveTimeoutMs":<ms>` to a target to set the deadline, in milliseconds, for resolving an element in one step. The deadline counts from the step start. The default is `5000`, and the accepted range is `0` to `60000`.
 
@@ -699,13 +672,12 @@ A configuration file that exists must contain a string `$schema`. To see a `list
 
    A larger value also lengthens the wait before a step stops. With `0`, ambercast checks once.
 
-4. ## Allow secret origins \{#allow-secret-origins}
+4. ## Allow secret origins {#allow-secret-origins}
 
    When a secret may be filled away from `baseUrl`, add `"secretSinkOrigins":{"{{secrets.password}}":["https://login.example.test","https://admin.example.test"]}`. It maps each secret reference to its allowed origins. A configured mapping replaces the default policy, which is the `baseUrl` origin, and each origin is normalized.
 
-</Steps>
 
-## Verification \{#verification}
+## Verification {#verification}
 
 ```bash
 npx ambercast check --list
@@ -713,19 +685,19 @@ npx ambercast check --list
 
 The command loads and validates the configuration, then exits `0` with a `listed` row for each discovered prompt. It inspects no artifacts. With no prompt it exits `0` with no rows. An invalid file fails with `CONFIG_INVALID` and exit `2`.
 
-## Related \{#related}
+## Related {#related}
 
-<LinkCard title="Configuration" href="/ambercast/reference/configuration/" description="See every configuration key and how the file is selected." />
+- [Configuration](/ambercast/reference/configuration/): See every configuration key and how the file is selected.
 
-<LinkCard title="ambercast check" href="/ambercast/reference/cli/check/" description="See every check flag and result." />
+- [ambercast check](/ambercast/reference/cli/check/): See every check flag and result.
 
-<LinkCard title="ambercast heal" href="/ambercast/reference/cli/heal/" description="See the heal command that uses replay isolation." />
+- [ambercast heal](/ambercast/reference/cli/heal/): See the heal command that uses replay isolation.
 
-<LinkCard title="Secrets in plans" href="/ambercast/spec/secrets/" description="See the rules that decide where a secret may be filled." />
+- [Secrets in plans](/ambercast/spec/secrets/): See the rules that decide where a secret may be filled.
 
-<LinkCard title="Healing a test after a UI change" href="/ambercast/tutorials/repair-your-first-drift/" description="Try repairing a drifted plan in the practice app." />
+- [Healing a test after a UI change](/ambercast/tutorials/repair-your-first-drift/): Try repairing a drifted plan in the practice app.
 
-## Saved browser state \{#saved-browser-state}
+## Saved browser state {#saved-browser-state}
 
 Add saved-state files such as `auth/admin.json` to `.gitignore`. Treat these files as credentials. Never paste their contents into prompts, reports, or chat. Use test accounts with only the privileges the test needs. Avoid real personal accounts and administrator accounts; use a dedicated test account when testing an administrator role.
 
@@ -754,19 +726,16 @@ When state expires, recreate the file with your own tool, then rerun `run` befor
 # Choose an AI provider
 Source: https://kotarotsubaki.github.io/ambercast/how-to/choose-ai-provider/
 
-import { Steps, LinkCard } from '@astrojs/starlight/components';
-
 Choose one of three ways: pin a provider for reproducible runs, let `auto` choose when availability matters more, or override the provider for one command.
 
-## Prerequisites \{#prerequisites}
+## Prerequisites {#prerequisites}
 
 `ai.provider` accepts `claude`, `codex`, or `auto`. When you leave it unset, it defaults to `auto`.
 
-## Steps \{#steps}
+## Steps {#steps}
 
-<Steps>
 
-1. ## Pin the provider in configuration \{#pin-provider}
+1. ## Pin the provider in configuration {#pin-provider}
 
    Put this in `ambercast.config.json`. Its `$schema` is the published configuration schema URL. If Codex is your available choice, replace `claude` with `codex`.
 
@@ -776,11 +745,11 @@ Choose one of three ways: pin a provider for reproducible runs, let `auto` choos
 
    Precedence, highest first: `--ai`, then `AMBERCAST_AI_PROVIDER`, then the file. The pin applies only when neither override is set.
 
-2. ## Let auto choose for availability \{#use-auto}
+2. ## Let auto choose for availability {#use-auto}
 
    When neither override is set, omit `ai.provider` if availability matters more than a fixed provider. `auto` probes Claude first, then Codex, and uses the first one that is available.
 
-3. ## Override once from the command \{#override-once}
+3. ## Override once from the command {#override-once}
 
    ```bash
    npx ambercast generate --ai codex
@@ -790,38 +759,34 @@ Choose one of three ways: pin a provider for reproducible runs, let `auto` choos
 
    `--ai` accepts `claude` and `codex`. Any other value makes the command exit `2`.
 
-</Steps>
 
-## Verification \{#verification}
+## Verification {#verification}
 
 `npx ambercast generate --list` only confirms prompt selection, because it returns before the provider is resolved. To verify the provider, run a new, stale, or `--force` generation that reaches AI execution.
 
-## Related \{#related}
+## Related {#related}
 
-<LinkCard title="Configuration" href="/ambercast/reference/configuration/" description="See the configuration keys, including ai.provider." />
+- [Configuration](/ambercast/reference/configuration/): See the configuration keys, including ai.provider.
 
-<LinkCard title="Environment variables" href="/ambercast/reference/environment-variables/" description="See what AMBERCAST_AI_PROVIDER does." />
+- [Environment variables](/ambercast/reference/environment-variables/): See what AMBERCAST_AI_PROVIDER does.
 
-<LinkCard title="ambercast generate" href="/ambercast/reference/cli/generate/" description="See every generate flag and when AI is called." />
+- [ambercast generate](/ambercast/reference/cli/generate/): See every generate flag and when AI is called.
 
 ---
 
 # Select which tests run
 Source: https://kotarotsubaki.github.io/ambercast/how-to/select-tests/
 
-import { Steps, LinkCard } from '@astrojs/starlight/components';
-
 Choose which test prompts run by path, pattern filter, or config exclusion.
 
-## Prerequisites \{#prerequisites}
+## Prerequisites {#prerequisites}
 
 Default discovery matches `**/*.test.md` and ignores runs, plans, and grounding companion files.
 
-## Steps \{#steps}
+## Steps {#steps}
 
-<Steps>
 
-1. ## Name a file directly \{#direct-path}
+1. ## Name a file directly {#direct-path}
 
    ```bash
    npx ambercast run tests/ambercast/sign-in.test.md --list
@@ -829,7 +794,7 @@ Default discovery matches `**/*.test.md` and ignores runs, plans, and grounding 
 
    A positional argument is a literal prompt path. `--list` returns results without replaying.
 
-2. ## Filter with a regular expression \{#grep-filter}
+2. ## Filter with a regular expression {#grep-filter}
 
    ```bash
    npx ambercast run --grep 'sign-in' --list
@@ -837,7 +802,7 @@ Default discovery matches `**/*.test.md` and ignores runs, plans, and grounding 
 
    The parser builds a discovery-filtering regular expression. See [every `run` flag](/ambercast/reference/cli/run/#flags) beyond `--grep`.
 
-3. ## Exclude paths in your config \{#config-ignore}
+3. ## Exclude paths in your config {#config-ignore}
 
    Add these keys to a valid config file.
 
@@ -850,7 +815,7 @@ Default discovery matches `**/*.test.md` and ignores runs, plans, and grounding 
 
    A matching `testIgnore` excludes a path even when it also matches `testMatch`. See [Discovery patterns](/ambercast/reference/discovery-patterns/) for the matching rules, and [Configuration](/ambercast/reference/configuration/) for how to write the file.
 
-4. ## Pass a path that starts with a hyphen \{#literal-dash-path}
+4. ## Pass a path that starts with a hyphen {#literal-dash-path}
 
    ```bash
    npx ambercast run --list -- --literal.test.md
@@ -858,34 +823,30 @@ Default discovery matches `**/*.test.md` and ignores runs, plans, and grounding 
 
    Put the literal path after `--`. Put flags like `--list` before `--`: every argument after `--` is a literal positional path, so a trailing `--list` there is treated as a filename.
 
-</Steps>
 
-## Verification \{#verification}
+## Verification {#verification}
 
 `--list` exits `0` when it reports the selected paths. Resolve a zero-match result with `--allow-empty` only when you intend it.
 
-## Related \{#related}
+## Related {#related}
 
-<LinkCard title="ambercast generate" href="/ambercast/reference/cli/generate/" description="See the generate command, which uses the same selection rules." />
+- [ambercast generate](/ambercast/reference/cli/generate/): See the generate command, which uses the same selection rules.
 
 ---
 
 # Control grounding write-back
 Source: https://kotarotsubaki.github.io/ambercast/how-to/control-grounding-writeback/
 
-import { Steps, LinkCard } from '@astrojs/starlight/components';
-
 Choose how changed grounding is persisted locally, and keep write-back off in CI.
 
-## Prerequisites \{#prerequisites}
+## Prerequisites {#prerequisites}
 
 `grounding.localWriteBack` accepts `auto` or `explicit`. `ci.updateGroundingCache` is a boolean.
 
-## Steps \{#steps}
+## Steps {#steps}
 
-<Steps>
 
-1. ## Confirm the local default \{#keep-local-default}
+1. ## Confirm the local default {#keep-local-default}
 
    Locally, changed grounding is written back automatically. This is the default and means the same as the configuration below. Its `$schema` is the published configuration schema URL.
 
@@ -893,7 +854,7 @@ Choose how changed grounding is persisted locally, and keep write-back off in CI
    {"$schema":"https://kotarotsubaki.github.io/ambercast/schemas/config.schema.json","grounding":{"localWriteBack":"auto"}}
    ```
 
-2. ## Review before writing \{#review-before-writing}
+2. ## Review before writing {#review-before-writing}
 
    To look at the diff before you keep it, add these keys to a valid configuration file.
 
@@ -911,13 +872,12 @@ Choose how changed grounding is persisted locally, and keep write-back off in CI
    npx ambercast run --update-cache tests/ambercast/<name>.test.md
    ```
 
-3. ## Keep write-back off in CI \{#keep-ci-off}
+3. ## Keep write-back off in CI {#keep-ci-off}
 
    Leave `ci.updateGroundingCache` false and omit `--update-cache`. CI defaults to no write-back. In CI, write-back happens only with `--update-cache` or `ci.updateGroundingCache: true`, and `localWriteBack` is ignored. [How `run` gates write-back](/ambercast/reference/cli/run/#grounding-write-back) lists every condition.
 
-</Steps>
 
-## Verification \{#verification}
+## Verification {#verification}
 
 ```bash
 npx ambercast run --json tests/ambercast/<name>.test.md
@@ -925,32 +885,29 @@ npx ambercast run --json tests/ambercast/<name>.test.md
 
 The exit code is `0` only for a passed batch. Inspect the grounding diff before you commit it; [Review generated diffs](/ambercast/how-to/review-generated-diffs/) shows how.
 
-## Related \{#related}
+## Related {#related}
 
-<LinkCard title="Configuration" href="/ambercast/reference/configuration/" description="See the grounding and ci configuration keys." />
+- [Configuration](/ambercast/reference/configuration/): See the grounding and ci configuration keys.
 
-<LinkCard title="ambercast run" href="/ambercast/reference/cli/run/" description="See every run flag, including --update-cache." />
+- [ambercast run](/ambercast/reference/cli/run/): See every run flag, including --update-cache.
 
-<LinkCard title="Review generated diffs" href="/ambercast/how-to/review-generated-diffs/" description="Read the written-back diff before you commit it." />
+- [Review generated diffs](/ambercast/how-to/review-generated-diffs/): Read the written-back diff before you commit it.
 
 ---
 
 # Review generated diffs
 Source: https://kotarotsubaki.github.io/ambercast/how-to/review-generated-diffs/
 
-import { Steps, LinkCard } from '@astrojs/starlight/components';
-
 List every changed file, read the prompt, then the plan, then the grounding, and finish with `check`.
 
-## Prerequisites \{#prerequisites}
+## Prerequisites {#prerequisites}
 
 The resolver maps a prompt to its plan and grounding companions by fixed suffixes: `<name>.ambercast.plan.json` and `<name>.ambercast.grounding.json`.
 
-## Steps \{#steps}
+## Steps {#steps}
 
-<Steps>
 
-1. ## List the changed files \{#list-changes}
+1. ## List the changed files {#list-changes}
 
    ```bash
    git status --short
@@ -958,19 +915,19 @@ The resolver maps a prompt to its plan and grounding companions by fixed suffixe
 
    For every untracked prompt, plan, or grounding path, read its full contents or run `git diff --no-index /dev/null <path>`. For changed tracked files, run `git diff -- <path>`, or `git diff HEAD -- <path>` when the file is staged. This fixes the complete candidate file set before you review meaning.
 
-2. ## Review the prompt \{#review-prompt}
+2. ## Review the prompt {#review-prompt}
 
    Read `tests/ambercast/<name>.test.md` and state the intended user outcome. Prompt normalization changes only one leading BOM and the newline representation.
 
-3. ## Review the plan \{#review-plan}
+3. ## Review the plan {#review-plan}
 
    Read `tests/ambercast/<name>.ambercast.plan.json` and compare the generated steps to that outcome. The plan is a separate derived companion.
 
-4. ## Review the grounding \{#review-grounding}
+4. ## Review the grounding {#review-grounding}
 
    Read `tests/ambercast/<name>.ambercast.grounding.json` and tell a resolution change from an intent change. The grounding is a separate derived companion. With `grounding.repositoryPolicy` set to `uncommitted`, there may be no grounding file; skip this step then.
 
-5. ## Check freshness \{#check-freshness}
+5. ## Check freshness {#check-freshness}
 
    ```bash
    npx ambercast check tests/ambercast/<name>.test.md
@@ -978,46 +935,42 @@ The resolver maps a prompt to its plan and grounding companions by fixed suffixe
 
    `check` has no write, browser, or provider capability.
 
-</Steps>
 
-## Verification \{#verification}
+## Verification {#verification}
 
 `check` exits `0` only after the accepted pair is fresh. With the `uncommitted` policy and no grounding file, it reports `fresh-without-grounding` and also exits `0`.
 
-## Related \{#related}
+## Related {#related}
 
-<LinkCard title="Plan document" href="/ambercast/spec/plan-document/" description="See the structure of a plan." />
+- [Plan document](/ambercast/spec/plan-document/): See the structure of a plan.
 
-<LinkCard title="Grounding document" href="/ambercast/spec/grounding-document/" description="See the structure of a grounding file." />
+- [Grounding document](/ambercast/spec/grounding-document/): See the structure of a grounding file.
 
-<LinkCard title="ambercast check" href="/ambercast/reference/cli/check/" description="See every check flag and result." />
+- [ambercast check](/ambercast/reference/cli/check/): See every check flag and result.
 
-<LinkCard title="File layout" href="/ambercast/reference/file-layout/" description="See where companion files live." />
+- [File layout](/ambercast/reference/file-layout/): See where companion files live.
 
-<LinkCard title="Upgrade between versions" href="/ambercast/how-to/upgrade/" description="See how to handle plans after a version upgrade." />
+- [Upgrade between versions](/ambercast/how-to/upgrade/): See how to handle plans after a version upgrade.
 
 ---
 
 # Manage artifacts in git
 Source: https://kotarotsubaki.github.io/ambercast/how-to/manage-artifacts-in-git/
 
-import { Steps, LinkCard } from '@astrojs/starlight/components';
-
 Stage the prompt, plan, and grounding together, and keep the runs directory out of git.
 
-## Prerequisites \{#prerequisites}
+## Prerequisites {#prerequisites}
 
 The default grounding policy is `repositoryPolicy: "committed"`. The default runs directory is `tests/ambercast/.runs`.
 
-## Steps \{#steps}
+## Steps {#steps}
 
-<Steps>
 
-1. ## Stage the three files \{#stage-companions}
+1. ## Stage the three files {#stage-companions}
 
    With the `committed` policy, stage `<name>.test.md`, `<name>.ambercast.plan.json`, and `<name>.ambercast.grounding.json`. The resolver defines the two adjacent companion suffixes. See [File layout](/ambercast/reference/file-layout/#companions).
 
-2. ## Ignore the run evidence \{#ignore-runs}
+2. ## Ignore the run evidence {#ignore-runs}
 
    Add the configured `runsDir` to `.gitignore`. For the default, add this line.
 
@@ -1027,7 +980,7 @@ The default grounding policy is `repositoryPolicy: "committed"`. The default run
 
    You can change `runsDir`. Each run writes one `report.json` in an invocation-specific directory below it.
 
-3. ## Keep grounding local \{#keep-grounding-local}
+3. ## Keep grounding local {#keep-grounding-local}
 
    If grounding is a local cache, set `repositoryPolicy` to `uncommitted`. Do this step and the next one only in that case. The `$schema` value is the published configuration schema URL.
 
@@ -1035,7 +988,7 @@ The default grounding policy is `repositoryPolicy: "committed"`. The default run
    {"$schema":"https://kotarotsubaki.github.io/ambercast/schemas/config.schema.json","grounding":{"repositoryPolicy":"uncommitted"}}
    ```
 
-4. ## Ignore the local grounding \{#ignore-local-grounding}
+4. ## Ignore the local grounding {#ignore-local-grounding}
 
    With `uncommitted`, also add this line to `.gitignore`. If your `testDir` differs from the default, replace `tests/ambercast` with it.
 
@@ -1045,9 +998,8 @@ The default grounding policy is `repositoryPolicy: "committed"`. The default run
 
    The resolver finds grounding companions only inside `testDir`, and only with the fixed `.ambercast.grounding.json` suffix. Plans stay tracked while the local grounding files are ignored.
 
-</Steps>
 
-## Verification \{#verification}
+## Verification {#verification}
 
 ```bash
 git status --short
@@ -1057,38 +1009,35 @@ git status --short
 - With `uncommitted`, expect the plan but no `testDir`-local `*.ambercast.grounding.json`.
 - When the configured `runsDir` is ignored, expect no run evidence.
 
-## Related \{#related}
+## Related {#related}
 
-<LinkCard title="File layout" href="/ambercast/reference/file-layout/" description="See which files sit next to a prompt and where run evidence goes." />
+- [File layout](/ambercast/reference/file-layout/): See which files sit next to a prompt and where run evidence goes.
 
-<LinkCard title="Configuration" href="/ambercast/reference/configuration/" description="See configuration keys such as repositoryPolicy and runsDir." />
+- [Configuration](/ambercast/reference/configuration/): See configuration keys such as repositoryPolicy and runsDir.
 
-<LinkCard title="Plan document" href="/ambercast/spec/plan-document/" description="See the format of the plan file." />
+- [Plan document](/ambercast/spec/plan-document/): See the format of the plan file.
 
-<LinkCard title="Grounding document" href="/ambercast/spec/grounding-document/" description="See the format of the grounding file." />
+- [Grounding document](/ambercast/spec/grounding-document/): See the format of the grounding file.
 
-<LinkCard title="Control grounding write-back" href="/ambercast/how-to/control-grounding-writeback/" description="Decide whether changed grounding is written back." />
+- [Control grounding write-back](/ambercast/how-to/control-grounding-writeback/): Decide whether changed grounding is written back.
 
 ---
 
 # Run on other CI platforms
 Source: https://kotarotsubaki.github.io/ambercast/how-to/run-on-other-ci/
 
-import { Steps, LinkCard } from '@astrojs/starlight/components';
-
 In a job that already checks out your code, run `check` and then `run`, and leave healing and write-back off.
 
-## Prerequisites \{#prerequisites}
+## Prerequisites {#prerequisites}
 
 You use GitLab CI or a generic runner, and the job has your code checked out. The flags of `run` include `--resolve`, `--update-cache`, `--allow-empty`, and `--list`, and `run` has no `--config` option.
 
 The default behavior on a grounding miss already fails closed. CI needs no flag to suppress AI resolution.
 
-## Steps \{#steps}
+## Steps {#steps}
 
-<Steps>
 
-1. ## Install Chromium \{#install-browser}
+1. ## Install Chromium {#install-browser}
 
    Install the project's Node dependencies, then install Chromium. Cache the browser install directory with the platform's cache mechanism.
 
@@ -1098,7 +1047,7 @@ The default behavior on a grounding miss already fails closed. CI needs no flag 
 
    A replay of a fully grounded plan can proceed without selecting an AI provider.
 
-2. ## Run check, then run \{#check-then-run}
+2. ## Run check, then run {#check-then-run}
 
    ```bash
    npx ambercast check && npx ambercast run
@@ -1106,7 +1055,7 @@ The default behavior on a grounding miss already fails closed. CI needs no flag 
 
    The `&&` reaches `run` only when `check` exits `0`. `run` writes one report in its invocation directory.
 
-3. ## Limit what you upload \{#limit-uploads}
+3. ## Limit what you upload {#limit-uploads}
 
    Step results in the report can retain `actual` text and an accessibility snapshot. Before you upload `report.json`, apply prior review, restricted access, and short retention. Upload it only when those controls are available.
 
@@ -1114,46 +1063,42 @@ The default behavior on a grounding miss already fails closed. CI needs no flag 
 
    The safety scan cannot detect canvas, image, or CSS-rendered pixels. It also cannot detect changes between the scan and the screenshot.
 
-4. ## Keep healing and write-back off \{#keep-heal-off}
+4. ## Keep healing and write-back off {#keep-heal-off}
 
    Do not invoke `heal`, and do not pass `--update-cache`. The CI defaults are `ci.heal: false` and `ci.updateGroundingCache: false`. Real healing in CI is an explicit opt-in through `ci.heal: true`.
 
-</Steps>
 
-## Verification \{#verification}
+## Verification {#verification}
 
 Gate the job on the process exit code. Untrustworthy artifacts (exit `4`) and environment failures (exit `3`) are distinct categories. See the [exit code table](/ambercast/reference/exit-codes/#exit-code-table).
 
-## Related \{#related}
+## Related {#related}
 
-<LinkCard title="Running ambercast in GitHub Actions" href="/ambercast/tutorials/github-actions/" description="Run the same flow in GitHub Actions." />
+- [Running ambercast in GitHub Actions](/ambercast/tutorials/github-actions/): Run the same flow in GitHub Actions.
 
-<LinkCard title="ambercast check" href="/ambercast/reference/cli/check/" description="See what check reports and when it exits non-zero." />
+- [ambercast check](/ambercast/reference/cli/check/): See what check reports and when it exits non-zero.
 
-<LinkCard title="ambercast run" href="/ambercast/reference/cli/run/" description="See every flag of run." />
+- [ambercast run](/ambercast/reference/cli/run/): See every flag of run.
 
-<LinkCard title="Exit codes" href="/ambercast/reference/exit-codes/" description="See the exit codes and their priority." />
+- [Exit codes](/ambercast/reference/exit-codes/): See the exit codes and their priority.
 
-<LinkCard title="Configuration" href="/ambercast/reference/configuration/" description="See configuration keys such as ci.heal and ci.updateGroundingCache." />
+- [Configuration](/ambercast/reference/configuration/): See configuration keys such as ci.heal and ci.updateGroundingCache.
 
 ---
 
 # Recover stale artifacts
 Source: https://kotarotsubaki.github.io/ambercast/how-to/recover-stale-artifacts/
 
-import { Steps, LinkCard } from '@astrojs/starlight/components';
-
 Read the `check` status, take the action for that status, and run `check` again.
 
-## Prerequisites \{#prerequisites}
+## Prerequisites {#prerequisites}
 
 `check` is read-only. It uses no provider, browser, event sink, or mutable storage.
 
-## Steps \{#steps}
+## Steps {#steps}
 
-<Steps>
 
-1. ## Read the check status \{#read-status}
+1. ## Read the check status {#read-status}
 
    ```bash
    npx ambercast check --json
@@ -1161,17 +1106,16 @@ Read the `check` status, take the action for that status, and run `check` again.
 
    Find each reported status in the table in the next section.
 
-2. ## Apply the action for that status \{#apply-action}
+2. ## Apply the action for that status {#apply-action}
 
    Run the action in the status row. Replace `<name>` in a command with your prompt file name without the `.test.md` suffix, for example `login` for `login.test.md`.
 
-3. ## Review the changes \{#review-changes}
+3. ## Review the changes {#review-changes}
 
    Before you commit a changed plan or grounding, read its diff. See [Review generated diffs](/ambercast/how-to/review-generated-diffs/).
 
-</Steps>
 
-## Status actions \{#stale}
+## Status actions {#stale}
 
 | Status | Action | Expected result |
 | --- | --- | --- |
@@ -1192,46 +1136,43 @@ When the plan is fresh and its grounding is missing, does not parse, or has a di
 
 Bind the elements again on your machine with `npx ambercast run --resolve --update-cache tests/ambercast/<name>.test.md`, as step 3 of [Re-ground after a producer change](/ambercast/how-to/upgrade/#reground-after-producer-change) does.
 
-## Verification \{#verification}
+## Verification {#verification}
 
 Run `npx ambercast check --json` again. It exits `0` only when no higher-priority candidate remains. See [aggregation priority](/ambercast/reference/exit-codes/#aggregation-priority).
 
-## Related \{#related}
+## Related {#related}
 
-<LinkCard title="ambercast check" href="/ambercast/reference/cli/check/" description="See the check statuses and the read-only contract." />
+- [ambercast check](/ambercast/reference/cli/check/): See the check statuses and the read-only contract.
 
-<LinkCard title="ambercast generate" href="/ambercast/reference/cli/generate/" description="See the generate results and exit codes." />
+- [ambercast generate](/ambercast/reference/cli/generate/): See the generate results and exit codes.
 
-<LinkCard title="Error codes" href="/ambercast/reference/error-codes/" description="See every error code." />
+- [Error codes](/ambercast/reference/error-codes/): See every error code.
 
-<LinkCard title="Exit codes" href="/ambercast/reference/exit-codes/" description="See the exit codes and their priority." />
+- [Exit codes](/ambercast/reference/exit-codes/): See the exit codes and their priority.
 
-<LinkCard title="ambercast heal" href="/ambercast/reference/cli/heal/" description="See how heal repairs a drifted plan." />
+- [ambercast heal](/ambercast/reference/cli/heal/): See how heal repairs a drifted plan.
 
-<LinkCard title="Review generated diffs" href="/ambercast/how-to/review-generated-diffs/" description="Read changed plans and groundings before you commit." />
+- [Review generated diffs](/ambercast/how-to/review-generated-diffs/): Read changed plans and groundings before you commit.
 
 ---
 
 # Upgrade between versions
 Source: https://kotarotsubaki.github.io/ambercast/how-to/upgrade/
 
-import { Steps, LinkCard } from '@astrojs/starlight/components';
-
 Read the BREAKING entries before you upgrade, then regenerate plans as `check` directs.
 
-## Prerequisites \{#prerequisites}
+## Prerequisites {#prerequisites}
 
 A release whose BREAKING entry changes the producer fingerprint makes existing plans stale and requires regeneration. The 0.2.0 entry is an example: it names the `inputsDigest` impact. See the [Changelog](/ambercast/reference/changelog/#release-020).
 
-## Steps \{#steps}
+## Steps {#steps}
 
-<Steps>
 
-1. ## Read the breaking changes \{#read-breaking}
+1. ## Read the breaking changes {#read-breaking}
 
    Read the target release's BREAKING section before you change the dependency.
 
-2. ## Upgrade and run check \{#upgrade-and-check}
+2. ## Upgrade and run check {#upgrade-and-check}
 
    Upgrade ambercast with your project's package manager, then run `check`. It returns a report and selects exit `4` for untrustworthy findings.
 
@@ -1239,7 +1180,7 @@ A release whose BREAKING entry changes the producer fingerprint makes existing p
    npx ambercast check --json
    ```
 
-3. ## Regenerate the stale plans \{#regenerate-stale}
+3. ## Regenerate the stale plans {#regenerate-stale}
 
    If `check` exits `4`, run `generate` and read the plan and grounding diff. See [Review generated diffs](/ambercast/how-to/review-generated-diffs/).
 
@@ -1247,13 +1188,12 @@ A release whose BREAKING entry changes the producer fingerprint makes existing p
    npx ambercast generate
    ```
 
-4. ## Commit together \{#commit-together}
+4. ## Commit together {#commit-together}
 
    Commit the dependency and the accepted companion changes together. Then run `check` again so the final state is observable.
 
-</Steps>
 
-## Migrate secret grants \{#migrate-secret-grants}
+## Migrate secret grants {#migrate-secret-grants}
 
 Prompts created for Plan v2 can contain legacy secret grant lines. Remove every grant line from the prompt. The old syntax is rejected and must not be migrated in place.
 
@@ -1263,7 +1203,7 @@ Prompts created for Plan v2 can contain legacy secret grant lines. Remove every 
 
 Then run `npx ambercast generate --force <file>` and answer the new consent prompt. For CI or another non-interactive environment, add the reviewed names to `secrets.allow` first. The regenerated plan uses the v3 consent and allowlist model.
 
-## Re-ground after a producer change \{#reground-after-producer-change}
+## Re-ground after a producer change {#reground-after-producer-change}
 
 Changes to generator instructions or the response contract change the producer fingerprint, so plans from earlier releases are stale. Regenerating a plan replaces its grounding with an empty one, and the steps below bind every element step again. Plan 5 and Grounding 4 are unchanged.
 
@@ -1290,54 +1230,50 @@ Earlier versions saved bindings only for actions listed in `confirms`. Now a pas
 
 `generate` and Stage 2 of `heal` also reject `{{` outside a `{{run.…}}` reference in a `navigate` URL. If the prompt asks for a literal address containing double braces, write them as `%7B%7B` and `%7D%7D`. In a query or fragment, the encoded bytes differ, so a client-side router that skips decoding may treat the result as a different address.
 
-## Verification \{#verification}
+## Verification {#verification}
 
 After you accept the regeneration, `npx ambercast check` exits `0`.
 
-## Related \{#related}
+## Related {#related}
 
-<LinkCard title="Changelog" href="/ambercast/reference/changelog/" description="Read the BREAKING entries of each release." />
+- [Changelog](/ambercast/reference/changelog/): Read the BREAKING entries of each release.
 
-<LinkCard title="Freshness and digests" href="/ambercast/spec/freshness/" description="See when a plan counts as stale." />
+- [Freshness and digests](/ambercast/spec/freshness/): See when a plan counts as stale.
 
-<LinkCard title="ambercast check" href="/ambercast/reference/cli/check/" description="See the check statuses and exit codes." />
+- [ambercast check](/ambercast/reference/cli/check/): See the check statuses and exit codes.
 
-<LinkCard title="ambercast generate" href="/ambercast/reference/cli/generate/" description="See the generate results and exit codes." />
+- [ambercast generate](/ambercast/reference/cli/generate/): See the generate results and exit codes.
 
-<LinkCard title="Review generated diffs" href="/ambercast/how-to/review-generated-diffs/" description="Read regenerated plans and groundings before you commit." />
+- [Review generated diffs](/ambercast/how-to/review-generated-diffs/): Read regenerated plans and groundings before you commit.
 
 ---
 
 # Troubleshoot common failures
 Source: https://kotarotsubaki.github.io/ambercast/how-to/troubleshoot/
 
-import { Steps, LinkCard } from '@astrojs/starlight/components';
-
 Keep the failing command's output, take the action for the matching symptom, and re-run the smallest affected command.
 
-## Prerequisites \{#prerequisites}
+## Prerequisites {#prerequisites}
 
 Your command invocation must be valid. Invalid flags, malformed command arguments, and missing option values write usage to stderr and exit `2` without a report envelope.
 
-## Steps \{#steps}
+## Steps {#steps}
 
-<Steps>
 
-1. ## Find the matching symptom \{#match-symptom}
+1. ## Find the matching symptom {#match-symptom}
 
    Keep the failing command's output. Re-run it with `--json` when you need the report. Find the matching symptom in the table in the next section.
 
-2. ## Apply the action \{#apply-action}
+2. ## Apply the action {#apply-action}
 
    Take the action in that row. Use [Error codes](/ambercast/reference/error-codes/) for the exact error vocabulary and [Exit codes](/ambercast/reference/exit-codes/#priority) for process-status values and priority.
 
-3. ## Re-run the smallest command \{#rerun-smallest}
+3. ## Re-run the smallest command {#rerun-smallest}
 
    Re-run the smallest affected command.
 
-</Steps>
 
-## Symptoms and actions \{#symptom-table}
+## Symptoms and actions {#symptom-table}
 
 | Symptom | Cause | Next action |
 | --- | --- | --- |
@@ -1352,56 +1288,53 @@ Your command invocation must be valid. Invalid flags, malformed command argument
 | Failed assertion | A replayed case has failing evidence. | Read the report, fix the app or the prompt, then re-run. |
 | Empty selection | No prompt matched the requested selection. | Correct the selection, or use `--allow-empty` only when the selection is meant to be empty. |
 
-## Verification \{#verification}
+## Verification {#verification}
 
 Re-run the smallest affected command. It exits `0` only after no higher-priority condition remains.
 
-## Related \{#related}
+## Related {#related}
 
-<LinkCard title="Error codes" href="/ambercast/reference/error-codes/" description="See the exact error vocabulary." />
+- [Error codes](/ambercast/reference/error-codes/): See the exact error vocabulary.
 
-<LinkCard title="Exit codes" href="/ambercast/reference/exit-codes/" description="See the exit codes and their priority." />
+- [Exit codes](/ambercast/reference/exit-codes/): See the exit codes and their priority.
 
-<LinkCard title="ambercast check" href="/ambercast/reference/cli/check/" description="See the check statuses." />
+- [ambercast check](/ambercast/reference/cli/check/): See the check statuses.
 
-<LinkCard title="ambercast generate" href="/ambercast/reference/cli/generate/" description="See the generate results." />
+- [ambercast generate](/ambercast/reference/cli/generate/): See the generate results.
 
-<LinkCard title="ambercast run" href="/ambercast/reference/cli/run/" description="See the flags and results of run." />
+- [ambercast run](/ambercast/reference/cli/run/): See the flags and results of run.
 
-<LinkCard title="ambercast heal" href="/ambercast/reference/cli/heal/" description="See how heal behaves and what it reports." />
+- [ambercast heal](/ambercast/reference/cli/heal/): See how heal behaves and what it reports.
 
-<LinkCard title="Recover stale artifacts" href="/ambercast/how-to/recover-stale-artifacts/" description="See the action for each check status." />
+- [Recover stale artifacts](/ambercast/how-to/recover-stale-artifacts/): See the action for each check status.
 
-<LinkCard title="Manage secrets" href="/ambercast/how-to/manage-secrets/" description="Approve secret names and pass their values." />
+- [Manage secrets](/ambercast/how-to/manage-secrets/): Approve secret names and pass their values.
 
-<LinkCard title="Configure targets" href="/ambercast/how-to/configure-targets/" description="Set up targets and the related configuration." />
+- [Configure targets](/ambercast/how-to/configure-targets/): Set up targets and the related configuration.
 
 ---
 
 # Contribute
 Source: https://kotarotsubaki.github.io/ambercast/how-to/contribute/
 
-import { Steps, LinkCard } from '@astrojs/starlight/components';
-
 As an external contributor, open an issue, fork and branch, run three checks, and open a pull request.
 
-## Prerequisites \{#prerequisites}
+## Prerequisites {#prerequisites}
 
 The package declares the `npm test`, `npm run typecheck`, and `npm run lint` scripts.
 
-## Steps \{#steps}
+## Steps {#steps}
 
-<Steps>
 
-1. ## Open an issue \{#open-issue}
+1. ## Open an issue {#open-issue}
 
    Open an issue that describes the problem or proposal.
 
-2. ## Fork and branch \{#fork-and-branch}
+2. ## Fork and branch {#fork-and-branch}
 
    Fork the repository and create a branch for your change.
 
-3. ## Run the three checks \{#run-checks}
+3. ## Run the three checks {#run-checks}
 
    ```bash
    npm test
@@ -1409,31 +1342,30 @@ The package declares the `npm test`, `npm run typecheck`, and `npm run lint` scr
    npm run lint
    ```
 
-4. ## Open a pull request \{#open-pull-request}
+4. ## Open a pull request {#open-pull-request}
 
    Open a pull request with a Conventional Commit title, and resolve its review conversations.
 
-</Steps>
 
-## Report a vulnerability \{#report-vulnerability}
+## Report a vulnerability {#report-vulnerability}
 
 Report a vulnerability through GitHub Security Advisories, not a public issue. Send a private report with the version, a reproduction, and the impact. See the [Security policy](/ambercast/reference/security-policy/).
 
-## Maintainer and agent workflow \{#maintainer-workflow}
+## Maintainer and agent workflow {#maintainer-workflow}
 
 `AGENTS.md` and `.claude/` describe the maintainer's AI-agent automation. They are not prerequisites for external contributors, and external pull request checks run in CI.
 
 A maintainer or repository agent follows the development workflow in `AGENTS.md`, including its behavior-change test order.
 
-## Verification \{#verification}
+## Verification {#verification}
 
 The three package commands exit `0`, or their failure is documented before handoff. Confirm that your pull request is open.
 
-## Related \{#related}
+## Related {#related}
 
-<LinkCard title="Security policy" href="/ambercast/reference/security-policy/" description="See how to report a vulnerability and what to expect." />
+- [Security policy](/ambercast/reference/security-policy/): See how to report a vulnerability and what to expect.
 
-<LinkCard title="Changelog" href="/ambercast/reference/changelog/" description="See the changes of each release." />
+- [Changelog](/ambercast/reference/changelog/): See the changes of each release.
 
 ---
 

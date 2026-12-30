@@ -2314,6 +2314,41 @@ class SkillAndRepositoryContractTests(unittest.TestCase):
             REPO_ROOT / ".claude/rules/implementation-flow.md"
         ).read_text(encoding="utf-8")
 
+    def test_delegated_codex_runs_disable_the_stop_guard_with_a_command_prefix(self) -> None:
+        with self.subTest(contract="delegated-run rule"):
+            self.assertIn(
+                "- Every delegated `codex exec` run (including `exec resume`) whose working root "
+                "is in this repository is started with `AMBERCAST_GUARD_STOP=0` as a command prefix, "
+                "never exported: a delegate cannot advance the state file, so the continuation guard "
+                "can only waste its turns and replace its final answer. This is a sanctioned use of "
+                "the switch, not a way around a guard. The driver never sets it for its own session. "
+                "The git and phase guards stay in force.",
+                self.rule.splitlines(),
+            )
+
+        for heading, run_type in (("## Reviews", "review"), ("## GAP protocol", "delegation")):
+            with self.subTest(section=heading):
+                section = self.section_between(self.canonical, "\n" + heading, "\n## ")
+                self.assertIn(
+                    f"Each of these {run_type} runs, including its `exec resume`, is started as "
+                    "`AMBERCAST_GUARD_STOP=0 codex exec …`, per the delegated-run rule in "
+                    "`.claude/rules/implementation-flow.md`.",
+                    section,
+                )
+
+        with self.subTest(contract="escape hatches"):
+            lines = [line for line in self.canonical.splitlines() if line.startswith("- Escape hatches:")]
+            self.assertEqual(len(lines), 1)
+            self.assertIn(
+                "Setting `AMBERCAST_GUARD_STOP=0` on a delegated `codex exec` run is the sanctioned "
+                "use of that switch.",
+                lines[0],
+            )
+
+        for document, content in (("rules", self.rule), ("implement skill", self.canonical)):
+            with self.subTest(document=document):
+                self.assertNotIn("export AMBERCAST_GUARD_STOP", content)
+
     def test_release_branch_policy_stays_exact_and_docs_keep_merge_authorization(self) -> None:
         """The agent's release preparation exception must stay limited to an exact branch name and grant no merge or source-edit authority. The guard and policy documents must agree on these limits so neither drifts independently."""
         branch = "release-please--branches--main--components--ambercast"

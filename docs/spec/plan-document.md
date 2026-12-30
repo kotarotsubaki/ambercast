@@ -45,7 +45,7 @@ Provider element-bearing step proposals use transient `GeneratedElementIntent` a
 | `GeneratedPlanResponse` | `steps` | `GeneratedStep[]` | required | generated forms in [[spec/steps#generated-forms]] | Provider proposal. | repo:src/core/ir/schema.ts:1724 |
 |  | `generatorMeta` | record string → `JsonValue` | optional | JSON only | Provider metadata. | repo:src/core/ir/schema.ts:1725 |
 |  | `ambiguities` | `JsonValue[]` | required | none | Steps whose target cannot be assigned. | repo:src/core/ir/schema.ts:1734 |
-|  | `assumptions` | `string[]` | optional | string items only | Other assumptions absent from the prompt; report warnings, never stored in the Plan. | repo:src/core/ir/schema.ts:1735 |
+|  | `assumptions` | `string[]` | optional | string items only | Other assumptions absent from the prompt or browser states that the prompt requires and the plan fails to establish. The report shows them as warnings, and the plan never stores them. | repo:src/core/ir/schema.ts:1735 |
 | `VerificationIntent` | `criterionId` | `InstructionCriterionId` | required | step-ID regex | Proposed success criterion. | repo:src/core/ir/schema.ts:1191 |
 |  | `assertion` | `TraceAssert` | required | strict trace assertion | Transient terminal evidence. | repo:src/core/ir/schema.ts:1192 |
 

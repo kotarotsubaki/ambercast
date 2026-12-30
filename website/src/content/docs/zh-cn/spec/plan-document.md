@@ -46,7 +46,7 @@ description: "本章定义已提交的执行计划文件的顶层对象 `PlanDoc
 | `GeneratedPlanResponse` | `steps` | `GeneratedStep[]` | required | generated forms in [步骤](/ambercast/zh-cn/spec/steps/#generated-forms) | 提供方提议。 | `src/core/ir/schema.ts:1612` |
 |  | `generatorMeta` | record string → `JsonValue` | optional | JSON only | 提供方元数据。 | `src/core/ir/schema.ts:1613` |
 |  | `ambiguities` | `JsonValue[]` | required | none | 无法分配目标的步骤。 | `src/core/ir/schema.ts:1622` |
-|  | `assumptions` | `string[]` | optional | string items only | 提示词未说明的其他假设。作为报告警告，不保存到执行计划中。 | `src/core/ir/schema.ts:1623` |
+|  | `assumptions` | `string[]` | optional | string items only | 提示词未说明的其他假设，或提示词要求但执行计划无法建立的浏览器状态。报告将其列为警告，执行计划不保存这些条目。 | `src/core/ir/schema.ts:1623` |
 | `VerificationIntent` | `criterionId` | `InstructionCriterionId` | required | step-ID regex | 提议的成功准则。 | `src/core/ir/schema.ts:1187` |
 |  | `assertion` | `TraceAssert` | required | strict trace assertion | 瞬态终态证据。 | `src/core/ir/schema.ts:1188` |
 

@@ -40,6 +40,14 @@ description: ambercast 结构化 JSON 报告的信封、各命令的结果形状
 
 AI 提供方可以在可选的字符串数组 `assumptions` 中列出提示词没有写明的假设。在 `generated` 和 `would-generate` 的结果中，`generate` 会把每条非空白的假设作为 `{ kind: 'generator-assumption', message }` 加入 `warnings`。假设不会让 `generate` 或 `heal` 停止。
 
+执行计划有时无法建立提示词要求的浏览器状态。此时，ambercast 会要求生成器添加一条以 `Not covered by this plan: ` 开头的假设。假设由 AI 撰写，因此措辞可能不同。
+
+例如，提示词可能要求在同一目标上登录后进入退出登录的状态。
+
+这条 AI 提示可能缺失，也可能有误。它不影响结果或退出码。Ambercast 不会将它写入执行计划，所以 `skipped-fresh` 结果和 `run` 输出都不会显示它。
+
+为另一种状态[配置单独的目标](/ambercast/zh-cn/how-to/configure-targets/)。在提示词中为导航和检查都指明该目标，并检查仅在该状态下可见的内容。如果提示词没有指明某个步骤的目标，ambercast 可能会在该步骤中使用 `defaultTarget`。
+
 面向人的输出会在结果行之后立即打印 `warning: <message>`，前面有两个空格的缩进。假设命中机密检测时，ambercast 会把它替换为 `An assumption was omitted because it looked like a secret.`。
 
 ambercast 不会把假设存入执行计划。对仍然新鲜的执行计划再次运行，会返回不带假设警告的 `skipped-fresh`。传入 `--force` 可以重新生成并再次看到假设。重新生成具有不确定性。

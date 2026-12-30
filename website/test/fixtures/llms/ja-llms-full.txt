@@ -519,15 +519,23 @@ Source: https://kotarotsubaki.github.io/ambercast/ja/how-to/write-effective-prom
    > 悪い例：ヘッダーの「ログイン」リンクをクリックすると、「ログイン」が表示される。
    > 良い例：ヘッダーの「ログイン」リンクをクリックすると、「メールアドレスで続ける」ボタンが表示される。
 
-3. ## 結果ごとにファイルを分ける {#split-outcomes}
+3. ## 未サインイン用のターゲット名を書く {#name-signed-out-target}
+
+   未サインインの利用者として確認する箇所があるなら、プロンプトに未サインイン用のターゲット名を書く。公開コンテンツと、未サインインの利用者にだけ見えるものの両方を確認するように書く。公開コンテンツが見えるだけでは、利用者が未サインインだと確認できない。
+
+   > guest ターゲットで、表示された公開 URL を開くと、「dogfood-seed」と「サインイン」ボタンが表示される。
+
+   ターゲットの定義は[1つのケース内で利用者を切り替える](/ambercast/ja/how-to/configure-targets/#switch-identity)を参照する。
+
+4. ## 結果ごとにファイルを分ける {#split-outcomes}
 
    関連しないユーザー成果は、別々の `<name>.test.md` に分ける。ケースごとに焦点が定まる。
 
-4. ## シークレットを書かない {#keep-secrets-out}
+5. ## シークレットを書かない {#keep-secrets-out}
 
    プロンプトへ書くのは成果だけで、シークレットの値・参照・旧グラント行は書かない。生成が必要なシークレット名を見つけたら、同意プロンプトで確かめる。事前に許可する場合は `secrets.allow` へ入れる。手順は[シークレットの管理](/ambercast/ja/how-to/manage-secrets/)にある。
 
-5. ## 生成を試す {#preview-generation}
+6. ## 生成を試す {#preview-generation}
 
    ```bash
    npx ambercast generate tests/ambercast/checkout.test.md --dry-run
@@ -701,7 +709,7 @@ npx ambercast check --list
 
 保存状態ファイルは認証情報として扱い、`auth/admin.json` などを `.gitignore` に追加する。内容をプロンプト、レポート、チャットへ貼り付けてはならない。テストには必要最小限の権限を持つテストアカウントを使う。実在の個人アカウントや管理者アカウントは避け、管理者ロールの検証には専用のテストアカウントを使う。
 
-サインイン中の利用者に依存するテストでは、`admin`、`member`、`guest` などのロールごとにターゲットを定義する。同じ `baseUrl` に異なる状態ファイルを指定する。
+サインイン中の利用者に依存するテストでは、`admin` や `member` などのロールごとにターゲットを定義する。同じ `baseUrl` に異なる状態ファイルを指定する。
 
 認可テストでは、期待する利用者やロールがページに表示されることを明示的に検証する。古い状態や別の利用者の状態は、誤った理由でテストを成功または失敗させる可能性がある。
 
@@ -720,6 +728,34 @@ npx ambercast check --list
       "storageState": "auth/admin.json"
     }
   }
+}
+```
+
+## 1つのケース内で利用者を切り替える {#switch-identity}
+
+各ターゲットは独自のブラウザーコンテキストで動く。未サインインの状態でケースを続けるには、同じオリジンに別のターゲット `guest` を定義する。`guest` には `storageState` を指定せずに `description` を書き、設定の `defaultTarget` も指定する。
+
+あるターゲットでステップが取得した値は、別のターゲットでも使える。ターゲットはケースが終わるまで Cookie を保持するため、未サインイン用のターゲットではサインインしない。サインアウト操作そのものをテストするなら、同じターゲットでアプリからサインアウトし、そのターゲットで結果を確認する。
+
+`navigate` ステップが要求する URL は、そのステップのターゲットと同じオリジンでなければならない。別のオリジンの URL を開くには、そのオリジンを `baseUrl` に指定したターゲットが要る。
+
+2 つ目のターゲットは保存済みの状態なしで起動する。アプリが利用者を自動でサインインさせることもあるため、ブラウザーコンテキストを分けただけでは未サインインだと確認できない。
+
+未サインイン用のターゲットでは、公開コンテンツと、未サインインの利用者にだけ見える要素の両方を確認する。たとえば「サインイン」ボタンの表示を確認する。サインイン中でも通る検証では、未サインインでアクセスできることを確かめられない。
+
+```json
+{
+  "$schema": "https://kotarotsubaki.github.io/ambercast/schemas/config.schema.json",
+  "targets": {
+    "web": {
+      "baseUrl": "http://localhost:3000"
+    },
+    "guest": {
+      "baseUrl": "http://localhost:3000",
+      "description": "A visitor who is not signed in"
+    }
+  },
+  "defaultTarget": "web"
 }
 ```
 
@@ -1413,7 +1449,7 @@ ambercast は、次の順でファイルを選ぶ。
 | `testMatch` | string[] | `["**/*.test.md"]` | `*`/`**` に限った一致規則。すべてのパターンは `.test.md` で終わる必要があり、そうでなければ読み込みは `CONFIG_INVALID` で失敗する | generate、run、check、heal（検出） |
 | `testIgnore` | string[] | `["**/.runs/**","**/*.ambercast.plan.json","**/*.ambercast.grounding.json"]` | 包含の判定のあとで除外する | generate、run、check、heal（検出） |
 | `secrets.allow` | `SecretName[] \| "*"` | `[]` | 空配列は、すべてのシークレット名に同意を求める。`"*"` は同意なしですべての名前を許可する（非推奨）。空でない配列は、列挙した名前だけを許可する | generate、run、heal |
-| `targets.<name>.storageState` | string | なし | 空でないパス。[保存状態](#saved-browser-state)を参照 | run, heal |
+| `targets.<name>.storageState` | string | なし | 空でないパス。[保存状態](#saved-browser-state)を参照 | generate, run, heal |
 | `targets.<name>.baseUrl` | string | `web-user` では `http://localhost:3000` | 自分で書くすべてのターゲットで必須。リテラルの `{{secrets.` を含まない http(s) URL。ターゲットのレコード全体を置き換える | generate（入力）、run、check、heal（計画が参照するターゲット） |
 | `targets.<name>.surface` | `web` | — | TP1 では `web` だけである。省略可能なフィールドで、スキーマの既定値ではなく、使用時に `web` に解決される | generate、計画のターゲット定義 |
 | `targets.<name>.description` | string | — | 任意の生成コンテキスト | generate |
@@ -1476,7 +1512,11 @@ heal の再生の中の待ちは、`heal.caseTimeoutMs` の経過に数える。
 
 任意の `targets.<name>.storageState` に `auth/admin.json` などの空でないパスを指定する。相対パスの基準は設定ファイルのディレクトリであり、絶対パスも指定できる。`~` や環境変数は展開しない。`./`、`../` などのドット区間と重複した区切り文字は `CONFIG_INVALID` になる。
 
-`run` と一覧表示以外の `heal` は、参照するターゲットごとにコマンド内で一度だけファイルを読む。失敗した読み取りも共有する。各ブラウザーコンテキストには最初の内容の独立したコピーを渡す。未参照のターゲット、`generate`、`check`、一覧表示、`view` はファイルを読まない。
+`generate` が AI プロバイダーに伝えるのは、ターゲットに保存済みのブラウザー状態があることだけである。ファイルを開くことも、そのパスを送ることもない。
+
+`run` と一覧表示以外の `heal` は、参照するターゲットごとにコマンド内で一度だけファイルを読み、読み取りに失敗しても再試行しない。各ブラウザーコンテキストには最初の内容の独立したコピーを渡す。参照しないターゲットのファイルは読まない。
+
+`check`、一覧表示、`view` はファイルを読まない。
 
 ファイルには Playwright の storage-state 形式で `cookies` と `origins` の配列を指定する。`secretSinkOrigins` に関係なく、全オリジンの Cookie と `origins[].localStorage` を適用する。トップレベルと各 origin の追加フィールドは空配列、空オブジェクト、null の場合だけ許可し、破棄する。空でない IndexedDB、OPFS、未知の追加データは `STORAGE_STATE_INVALID` になる。
 
@@ -1651,6 +1691,14 @@ Source: https://kotarotsubaki.github.io/ambercast/ja/reference/reports/
 | `skipped` | `id`, `file` | — | `planFile`, `dryRun`, `ambiguities`, `durationMs`, `aiCalls` |
 
 AI プロバイダーは、プロンプトに書かれていない前提を、任意の文字列配列 `assumptions` に列挙できる。`generated` と `would-generate` の結果では、`generate` が空白でない前提を 1 件ずつ `{ kind: 'generator-assumption', message }` として `warnings` に加える。前提によって `generate` や `heal` が止まることはない。
+
+計画によっては、プロンプトで求めたブラウザー状態を作れない。その場合、ambercast は生成器に `Not covered by this plan: ` で始まる前提を加えるよう指示する。前提の文面は AI が書くため、表現は変わりうる。
+
+たとえば、同じターゲットでサインインした後に、サインアウトした状態が必要な場合である。
+
+AI からのヒントなので、出ないことも誤っていることもある。結果や終了コードには影響しない。計画には保存されないため、`skipped-fresh` の結果にも `run` の出力にも現れない。
+
+もう一方の状態には[別のターゲットを設定する](/ambercast/ja/how-to/configure-targets/)。プロンプトでは、画面への移動とその状態でしか表示されないものの確認の両方に、そのターゲットを明記する。プロンプトでターゲットを指定しないステップでは、ambercast が `defaultTarget` を使うことがある。
 
 人が読む出力では、結果の行の直後に、2 つの空白でインデントした `warning: <message>` を表示する。前提がシークレット検出に該当した場合、ambercast はそれを `An assumption was omitted because it looked like a secret.` に置き換える。
 
@@ -3639,7 +3687,7 @@ Source: https://kotarotsubaki.github.io/ambercast/ja/spec/plan-document/
 | `GeneratedPlanResponse` | `steps` | `GeneratedStep[]` | required | generated forms in [ステップ](/ambercast/ja/spec/steps/#generated-forms) | プロバイダーの提案。 | `src/core/ir/schema.ts:1612` |
 |  | `generatorMeta` | record string → `JsonValue` | optional | JSON only | プロバイダーのメタデータ。 | `src/core/ir/schema.ts:1613` |
 |  | `ambiguities` | `JsonValue[]` | required | none | ターゲットを割り当てられないステップ。 | `src/core/ir/schema.ts:1622` |
-|  | `assumptions` | `string[]` | optional | string items only | プロンプトにない他の仮定。レポートの警告であり、計画には保存しない。 | `src/core/ir/schema.ts:1623` |
+|  | `assumptions` | `string[]` | optional | string items only | プロンプトにない他の前提や、プロンプトが求めているのに計画が作れないブラウザー状態。レポートに警告として表示し、計画には保存しない。 | `src/core/ir/schema.ts:1623` |
 | `VerificationIntent` | `criterionId` | `InstructionCriterionId` | required | step-ID regex | 提案された成功基準。 | `src/core/ir/schema.ts:1187` |
 |  | `assertion` | `TraceAssert` | required | strict trace assertion | 一時的な終端エビデンス。 | `src/core/ir/schema.ts:1188` |
 
@@ -4519,7 +4567,8 @@ Source: https://kotarotsubaki.github.io/ambercast/ja/spec/changelog/
 | 変更 | エビデンス | 移行義務 |
 | --- | --- | --- |
 | レポート 3.14 → 3.15 では `GROUNDING_UNRESOLVED` の詳細に任意項目 `suggestedFix` が加わり、ケースごとにヒントを選ぶ。 | `repo:src/report/schema.ts`, `repo:src/report/error-mapping.ts` | レポートの利用側は 3.15 に対応する。 |
-| 実行中の AI ステップは、取得した値の誤った参照をブラウザーに送らない。プロバイダーは参照を直せる。直さなければ、ステップは `INTEGRITY_VIOLATION` でなく `AI_RESPONSE_INVALID` で失敗する。別オリジンの宛先は、今までどおり `INTEGRITY_VIOLATION` になる。ただし同じ URL に、形式が不正な参照か取得していない値への参照があれば、先に直せる拒否になる。`--resolve` なしの `run` は、navigate の URL に `{{run.…}}` 参照の外側の `{{` を含む保存済みのトレースを再生しない。整合性の検査を通ったトレースなら、`GROUNDING_UNRESOLVED` で止まる。`replayReadiness` は、このトレースを `trace-uncovered` と報告する。計画、グラウンディング、report、設定の形式は変わらない。 | `repo:src/usecases/run.ts`, `repo:src/adapters/ai/agentic/mcp-server.ts` | `GROUNDING_UNRESOLVED` で止まったら、`ambercast run --resolve --update-cache <file>` を実行する。`INTEGRITY_VIOLATION` はこの方法では直らない。次の行にある参照書式の変更より後に生成した計画は、再生成しなくてよい。 |
+| 計画がプロンプトに必要なブラウザー状態を作れないとき、ジェネレーターの指示は `Not covered by this plan: ` で始まる前提を求める。許可されたターゲットに `storageState` があれば、`generate` は `savedBrowserState: true` をプロバイダーに伝える。パスや内容は送らない。プロデューサーのフィンガープリントが変わり、既存の計画は stale になる。計画、グラウンディング、report、設定の形式は変わらない。 | `repo:src/usecases/generate.ts`, `repo:src/core/ai/plan-producer-bundle.ts` | [プロデューサー変更後の再グラウンディング](/ambercast/ja/how-to/upgrade/#reground-after-producer-change) に従って計画を再生成し、グラウンディングを再構築する。今回の変更と、下にある取得値の参照書式の変更には、1 回の再生成で対応できる。 |
+| 実行中の AI ステップは、取得した値の誤った参照をブラウザーに送らない。プロバイダーは参照を直せる。直さなければ、ステップは `INTEGRITY_VIOLATION` でなく `AI_RESPONSE_INVALID` で失敗する。別オリジンの宛先は、今までどおり `INTEGRITY_VIOLATION` になる。ただし同じ URL に、形式が不正な参照か取得していない値への参照があれば、先に直せる拒否になる。`--resolve` なしの `run` は、navigate の URL に `{{run.…}}` 参照の外側の `{{` を含む保存済みのトレースを再生しない。整合性の検査を通ったトレースなら、`GROUNDING_UNRESOLVED` で止まる。`replayReadiness` は、このトレースを `trace-uncovered` と報告する。計画、グラウンディング、report、設定の形式は変わらない。 | `repo:src/usecases/run.ts`, `repo:src/adapters/ai/agentic/mcp-server.ts` | `GROUNDING_UNRESOLVED` で止まったら、`ambercast run --resolve --update-cache <file>` を実行する。`INTEGRITY_VIOLATION` はこの方法では直らない。次の行にある参照書式の変更より後に生成した計画は、この再生時の変更のために再生成しなくてよい。 |
 | ジェネレーターの指示に取得した値の参照書式 `{{run.<variable>}}` を追加する。`generate` と `heal` の Stage 2 は、navigate の URL に `{{run.…}}` 参照の外側に `{{` がある候補を拒否する。`{{run.` で始まる参照も、書式が正しくないか、それ以前のステップで取得していない値を指す場合は拒否する。他のテキスト欄では、`{{name}}` や `{{ run.name }}` などの二重波括弧で囲まれた文字列は、capture ステップがその名前を使う場合に限って拒否し、それ以外はそのまま扱う。`generate` は `AI_RESPONSE_INVALID` を報告し、再試行に修正箇所を伝える。ジェネレーターのフィンガープリントが変わり、既存の計画は stale になる。計画、グラウンディング、report、設定の形式は変わらない。 | `repo:src/core/ai/prompt-envelope.ts`, `repo:src/usecases/run-reference-policy.ts` | [プロデューサー変更後の再グラウンディング](/ambercast/ja/how-to/upgrade/#reground-after-producer-change) に従って計画を再生成し、グラウンディングを再構築する。 |
 | report 3.13 → 3.14: `STORAGE_STATE_INVALID`, `storage-state-unverified`, `targets.<name>.storageState` | `repo:src/report/schema.ts`, `repo:src/core/config/schema.ts` | パスや内容の変更による計画・グラウンディングの再生成は不要である。 |
 | 締切つきのポーリングを、保存済みの要素エントリの照合にも適用する。ミスの後は、最大 100ms 待って、エントリが一致するかステップの締切を過ぎるまで照合し直す。照合そのものの時間は別にかかる。締切の時点の最終観測で一致すれば再生が続き、一致しなければ止まるか、取り直す。グラウンディング、計画、レポート、設定の形式は変わらない。 | `repo:src/usecases/run.ts` | 移行は不要。保存済みエントリのミスですぐ止まることに頼るテストは、最大 `resolveTimeoutMs` の待ちを見込む。 |
@@ -4836,7 +4885,7 @@ ambercastは、アクセシビリティツリーの文字列とキーに含ま�
 
 保存状態ファイルは認証情報として扱い、`auth/admin.json` などを `.gitignore` に追加する。内容をプロンプト、レポート、チャットへ貼り付けてはならない。テストには必要最小限の権限を持つテストアカウントを使う。実在の個人アカウントや管理者アカウントは避け、管理者ロールの検証には専用のテストアカウントを使う。
 
-サインイン中の利用者に依存するテストでは、`admin`、`member`、`guest` などのロールごとにターゲットを定義する。同じ `baseUrl` に異なる状態ファイルを指定する。
+サインイン中の利用者に依存するテストでは、`admin` や `member` などのロールごとにターゲットを定義する。同じ `baseUrl` に異なる状態ファイルを指定する。
 
 認可テストでは、期待する利用者やロールがページに表示されることを明示的に検証する。古い状態や別の利用者の状態は、誤った理由でテストを成功または失敗させる可能性がある。
 

@@ -55,7 +55,7 @@ Related: [Manage secrets](/ambercast/how-to/manage-secrets/), [Environment varia
 
 Add saved-state files such as `auth/admin.json` to `.gitignore`. Treat these files as credentials. Never paste their contents into prompts, reports, or chat. Use test accounts with only the privileges the test needs. Avoid real personal accounts and administrator accounts; use a dedicated test account when testing an administrator role.
 
-For tests that depend on identity, define one target per role, such as `admin`, `member`, and `guest`. Point them at the same `baseUrl` with different state files. In authorization tests, explicitly assert that the page shows the expected user or role. Stale or incorrect state can make a test pass or fail for the wrong reason.
+For tests that depend on identity, define one target per role, such as `admin` and `member`. Point them at the same `baseUrl` with different state files. In authorization tests, explicitly assert that the page shows the expected user or role. Stale or incorrect state can make a test pass or fail for the wrong reason.
 
 Keep at least one target without `storageState` for the sign-in flow itself. Saved state skips sign-in.
 

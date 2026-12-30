@@ -125,7 +125,7 @@ For MCP heal, show the preview to the user and get explicit approval for that ex
 
 - Add saved-state files to `.gitignore`; treat them as credentials and never paste their contents into prompts, reports, or chat.
 - Use least-privilege test accounts, not real personal or administrator accounts. For an administrator role, use a dedicated test account.
-- For identity-dependent tests, define one target per role (for example `admin`, `member`, `guest`) with the same `baseUrl` and different state files. In authorization tests, explicitly assert that the page shows the expected user or role: stale or wrong state can cause a pass or failure for the wrong reason.
+- For identity-dependent tests, define one target per role (for example `admin` and `member`) with the same `baseUrl` and different state files. In authorization tests, explicitly assert that the page shows the expected user or role: stale or wrong state can cause a pass or failure for the wrong reason.
 - Keep at least one target without `storageState` for sign-in-flow tests, since saved state skips sign-in.
 - When state expires, recreate it with the user's own tool and rerun `run` before `heal`. Treat `storage-state-unverified` on a failing case as a hint to check sign-in; never use `heal` to hide expired sign-in.
 

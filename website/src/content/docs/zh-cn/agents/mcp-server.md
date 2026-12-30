@@ -26,7 +26,7 @@ description: "`ambercast mcp` 通过 stdio 向 MCP 客户端提供一个会话�
 | 只有 heal 预览 | 使用 `applyToken` 的两阶段 heal |
 | 只有同步工作流 | 较长的 `generate`、`run` 和 heal 预览调用会返回作业；不带 ID 查询状态会列出作业 |
 | 服务器参数未定 | `ambercast mcp` 支持 `--dir` 和 `--sync-wait-ms` |
-| MCP 错误未定 | `HEAL_APPLY_TOKEN_INVALID`、`HEAL_APPLY_FAILED`、`JOB_NOT_FOUND` 和 `JOB_FAILED` 使用独立的错误面 |
+| MCP 错误未定 | `HEAL_APPLY_TOKEN_INVALID`、`HEAL_APPLY_FAILED`、`HEAL_PROPOSAL_CAPACITY`、`JOB_NOT_FOUND` 和 `JOB_FAILED` 使用独立的错误面 |
 | CLI 输入未定 | 输入不含 `headed`、`list`、`stale`、`json`、`yes` 和 `configPath` |
 | 退出码由报告推断 | `_meta.exitCode` 明确给出 |
 

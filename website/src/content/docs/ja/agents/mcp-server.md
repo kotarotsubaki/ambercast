@@ -26,7 +26,7 @@ description: "`ambercast mcp`は1つのセッションルートをstdioでMCPク
 | healはプレビューのみ | `applyToken`を使う2段階のheal |
 | 同期のワークフローのみ | 長い`generate`、`run`、healのプレビューはジョブになる。IDなしの状態確認は一覧を返す |
 | サーバーのフラグは未定 | `ambercast mcp`は`--dir`と`--sync-wait-ms`に対応 |
-| MCPのエラーは未定 | `HEAL_APPLY_TOKEN_INVALID`、`HEAL_APPLY_FAILED`、`JOB_NOT_FOUND`、`JOB_FAILED`は別のエラー面を使う |
+| MCPのエラーは未定 | `HEAL_APPLY_TOKEN_INVALID`、`HEAL_APPLY_FAILED`、`HEAL_PROPOSAL_CAPACITY`、`JOB_NOT_FOUND`、`JOB_FAILED`は別のエラー面を使う |
 | CLIの入力は未定 | 入力は`headed`、`list`、`stale`、`json`、`yes`、`configPath`を含まない |
 | 終了コードはレポートから推測 | `_meta.exitCode`が明示的に持つ |
 

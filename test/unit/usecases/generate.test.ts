@@ -1025,7 +1025,7 @@ describe('generate', () => {
     await generate(deps, DEFAULT_OPTIONS);
 
     expect(request?.prompt).toBe(
-      `${GENERATOR_INSTRUCTION_COVERAGE_POLICY_TEMPLATE.trim()}\n\n${GENERATOR_ELEMENT_INTENT_POLICY_TEMPLATE.trim()}\n\n${GENERATOR_SECRET_POLICY_TEMPLATE.trim()}\n\n${RUN_REFERENCE_POLICY_TEXT}\n\nGenerate a deterministic ambercast execution plan. Assign target: web to every step. Leave ambiguities empty. In assumptions, list each assumption the plan depends on that the prompt does not state, such as an inferred page path or URL. Never put secret values or secret references in assumptions.`, // TEST-2 / SPEC-1
+      `${GENERATOR_INSTRUCTION_COVERAGE_POLICY_TEMPLATE.trim()}\n\n${GENERATOR_ELEMENT_INTENT_POLICY_TEMPLATE.trim()}\n\n${GENERATOR_SECRET_POLICY_TEMPLATE.trim()}\n\n${RUN_REFERENCE_POLICY_TEXT}\n\nGenerate a deterministic ambercast execution plan. Assign target: web to every step. Leave ambiguities empty. In assumptions, list each assumption the plan depends on that the prompt does not state, such as an inferred page path or URL. Never put secret values or secret references in assumptions. If the prompt requires a browser state that the plan does not establish, such as being signed out after an earlier step signed in on the same target, add one item to assumptions that starts with "Not covered by this plan: " and names that requirement. A target with savedBrowserState: true loads a saved browser state; whether it is signed in is unknown.`, // TEST-2 / SPEC-1
     );
     expect(request?.context).toEqual({
       testMd: toAnchoredLines(normalizeTestMd(PROMPT)),
@@ -5755,7 +5755,7 @@ describe('#600 generator assumptions and target ambiguity (TEST-2, TEST-4)', () 
     expect(scenario.execute).toHaveBeenCalledOnce();
     expect(scenario.execute.mock.calls[0]?.[0].context).toMatchObject({ targets: ASSUMPTION_TARGETS });
     expect(scenario.execute.mock.calls[0]?.[0].context).not.toHaveProperty('defaultTarget');
-    expect(scenario.execute.mock.calls[0]?.[0].prompt.endsWith('Assign a target name to every step using the prompt and context.targets. If a step does not identify a target, use context.defaultTarget when provided. List a step in ambiguities only when its target still cannot be determined; the steps may then be empty. In assumptions, list each other assumption the plan depends on that the prompt does not state, such as an inferred page path or URL. Never put secret values or secret references in assumptions.')).toBe(true);
+    expect(scenario.execute.mock.calls[0]?.[0].prompt.endsWith('Assign a target name to every step using the prompt and context.targets. If a step does not identify a target, use context.defaultTarget when provided. List a step in ambiguities only when its target still cannot be determined; the steps may then be empty. In assumptions, list each other assumption the plan depends on that the prompt does not state, such as an inferred page path or URL. Never put secret values or secret references in assumptions. If the prompt requires a browser state that the plan does not establish, such as being signed out after an earlier step signed in on the same target, add one item to assumptions that starts with "Not covered by this plan: " and names that requirement. A target with savedBrowserState: true loads a saved browser state; whether it is signed in is unknown.')).toBe(true);
   });
 
   it.each([1, 2])('TEST-4a retries single-target ambiguity up to maxAttempts=%i and writes neither artifact', async (maxAttempts) => {

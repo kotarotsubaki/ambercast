@@ -426,15 +426,15 @@ describe('TEST-20 report schema 3.14', () => {
   });
 });
 
-describe('TEST-V1 report-only version change', () => {
-  it('pins Plan and Grounding schema versions while preserving the producer contract', () => {
+describe('TEST-V1 browser-state guidance', () => {
+  it('pins the schema versions and producer inputs for browser-state guidance', () => {
     expect(REPORT_SCHEMA_VERSION).toBe('3.14');
     expect(PLAN_SCHEMA_VERSION).toBe(5);
     expect(GROUNDING_SCHEMA_VERSION).toBe(5);
     expect(PLAN_PRODUCER_SEMANTIC_REVISIONS).toMatchObject({ instructionCoveragePolicy: 3, generatorSecretPolicy: 5, elementIntentPolicy: 1 });
     // Pins the producer-input fingerprints so this test fails if either changes; update only with a deliberate plan-producer change.
     expect(promptTemplateFingerprint()).toBe('eaab184adf65c09f280fea2da24d60ce0fe7d75f5d1a228acdb1ce0683a51193');
-    expect(planProducerBundleFingerprint()).toBe('7edad69d3c071ac4acbf39a7c4637dea55ce59ba9d557cf3d23b53c1cd424693');
+    expect(planProducerBundleFingerprint()).toBe('1591e1f8338d104553107126e5a220c7bc1fa6982564729ac1742cd2c98a4981');
     const prompt = readFileSync(new URL('../../fixtures/issue-518-v5.test.md', import.meta.url), 'utf8');
     const fixture = JSON.parse(readFileSync(new URL('../../fixtures/issue-518-v5.ambercast.plan.json', import.meta.url), 'utf8')) as {
       source: { inputsDigest: string }; targets: Record<string, { surface: 'web'; baseUrl: string }>;

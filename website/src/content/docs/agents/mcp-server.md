@@ -26,7 +26,7 @@ Inputs, annotations, job records, `isError`, and the MCP error surface are on th
 | Heal preview only | Two-stage heal uses `applyToken` |
 | Synchronous workflows only | Long `generate`, `run`, and heal-preview calls return jobs; status without an ID lists jobs |
 | Server flags unspecified | `ambercast mcp` supports `--dir` and `--sync-wait-ms` |
-| MCP errors unspecified | `HEAL_APPLY_TOKEN_INVALID`, `HEAL_APPLY_FAILED`, `JOB_NOT_FOUND`, and `JOB_FAILED` use a separate error surface |
+| MCP errors unspecified | `HEAL_APPLY_TOKEN_INVALID`, `HEAL_APPLY_FAILED`, `HEAL_PROPOSAL_CAPACITY`, `JOB_NOT_FOUND`, and `JOB_FAILED` use a separate error surface |
 | CLI inputs unspecified | Inputs exclude `headed`, `list`, `stale`, `json`, `yes`, and `configPath` |
 | Exit code inferred from report | `_meta.exitCode` carries it explicitly |
 

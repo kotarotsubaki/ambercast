@@ -35,7 +35,7 @@ description: "本章定义执行计划如何引用机密、如何授权机密名
 
 汇点策略在运行时解析并规范化来源。`secretSinkOrigins` 中没有所请求机密的配置项时，只允许 `baseUrl`。配置项为空时不允许任何来源，非空配置项则替换这一默认值。
 
-对每个实际的 `fill-secret`，运行流水线必须 (MUST) 在解析其机密之前，立即检查实时页面的来源。浏览器适配器必须 (MUST) 在获取元素之后、紧接填写之前，再次应用该策略，使导航或 DOM 变化无法绕过实时来源的边界 (`src/core/secrets/sink-policy.ts:59-100`) (`src/usecases/run.ts:3033-3040`) (`src/usecases/run.ts:1045-1059,1164-1166`) (`src/adapters/browser/chromium.ts:424,439,443-444`)。
+对每个实际的 `fill-secret`，运行流水线必须 (MUST) 在解析其机密之前，立即检查实时页面的来源。浏览器适配器必须 (MUST) 在获取元素之后、紧接填写之前，再次应用该策略，使导航或 DOM 变化无法绕过实时来源的边界 (`src/core/secrets/sink-policy.ts:59-100`) (`src/usecases/run.ts:3394-3406`) (`src/usecases/run.ts:1162-1179,1281`) (`src/adapters/browser/chromium.ts:424,439,443-444`)。
 
 ## 字面量机密的拒绝 {#literal-secret-rejection}
 
@@ -62,19 +62,19 @@ description: "本章定义执行计划如何引用机密、如何授权机密名
 | SEC-05 | 生成 | 提供方派生的 JSON 必须 (MUST) 在持久化或报告序列化之前通过字面量机密拒绝。 | `src/usecases/generator-secret-policy.ts:162-168,219` |
 | SEC-06 | 指纹生成 | 描述符中含有非空的已解析机密且完全匹配时，必须 (MUST) 产生 `secret-contaminated`；只有比较值至少有 3 个 UTF-16 码元时才做子串匹配，并且不得 (MUST NOT) 产生指纹。 | `src/core/ir/fingerprint.ts:266-268,388-390` |
 | SEC-07 | 已提交的追踪 | `TraceFillSecret` 必须 (MUST) 存储 `secretRef`，而不是具体化后的值。 | `src/core/ir/schema.ts:1293-1302` |
-| SEC-08 | 定位缓存持久化 | 当被扫描的字符串值与任何非空的已解析机密完全相等，或包含长度至少为 3 个 UTF-16 码元的已解析值时，运行流水线必须 (MUST) 拒绝写入定位缓存；并且必须 (MUST) 把它归类为完整性违规。 | `src/usecases/run.ts:4445-4459`; `src/usecases/run.ts:1526-1543` |
-| SEC-09 | 诊断与可报告的错误 | 运行流水线必须 (MUST) 在诊断或报告序列化之前，对 JSON 字符串和对象键做脱敏。 | `src/usecases/run.ts:1829-1870,2081-2110` |
-| SEC-10 | 送往 AI 的无障碍证据 | 发送给 AI 提供方的无障碍证据，必须 (MUST) 对字符串值和对象键中的已解析值做脱敏；截图字节不得 (MUST NOT) 越过这一边界。 | `src/usecases/run.ts:2466-2485,2818-2828` |
-| SEC-11 | 截图持久化 | 如果已解析机密的检测在无障碍捕获中发现了值，或解析后的捕获无法检查，或检测失败，则不得 (MUST NOT) 保留截图。 | `src/usecases/run.ts:3318-3331,3396-3399` |
-| SEC-12 | AI 追踪中的机密标记 | 缓存的 AI 追踪中，除专用的 `TraceFillSecret.secretRef` 字段外，每个取字符串值的后代节点都不得 (MUST NOT) 含有连续的 `{{secrets.` 标记。违反即完整性失败，并且不得 (MUST NOT) 回退到提供方执行。 | `src/usecases/run.ts:1250-1264` |
-| SEC-13 | 缓存 AI 追踪中具体化的机密 | 回放之前，流水线必须 (MUST) 解析已存储追踪的事件和验证列表中的每个 `fill-secret` 引用，这些引用须由所属执行计划的 AI 步骤列出。得到的值与当前用例中已解析的值合并。然后必须 (MUST) 扫描追踪中的每个值，但固定词汇 `type`、`check`、`element.strategy`、`key` 和 `secretRef` 除外。与任何非空的已解析机密完全匹配，或在该机密至少有 3 个 UTF-16 码元时子串匹配，都是完整性失败，并且不得 (MUST NOT) 回退到提供方执行。 | `src/usecases/run.ts:1351-1384`; `src/usecases/run.ts:1265-1274,1545-1566`; `src/usecases/run.ts:2680-2684,2719-2722` |
-| SEC-14 | AI `fill.value` 中的凭据字面量 | 浏览器执行之前，已存储追踪和新的代理式 `fill.value` 必须 (MUST) 无条件拒绝 `sk-`、`ghp_` 和 `AKIA` 检测器。只有去掉已捕获的当前用例值后不再匹配任何检测器时，才允许高熵匹配；这一例外不适用于前缀检测器。违反即完整性失败。已存储追踪的校验不得 (MUST NOT) 回退，新的代理式执行不得 (MUST NOT) 到达浏览器执行或日志持久化。 | `src/usecases/run.ts:1295-1302`; `src/usecases/run.ts:1647-1680`; `src/usecases/run.ts:1710-1713,2343`; `src/usecases/run.ts:2680-2684,2719-2722` |
-| SEC-15 | 提供方边界上已捕获的运行值 | 没有 `verificationCoverage` 的旧版已存储追踪，在任何非固定词汇的值中，不得 (MUST NOT) 含有当前用例中已捕获的非空值，未解析的 `{{run.name}}` 占位符除外；按子串匹配。新的代理式导航 URL、`fill.value` 以及文本和断言模式，不得 (MUST NOT) 与当前用例中已捕获的值完全相等。已存储追踪的违规，在浏览器回放之前或提供方收到 `priorTrace` 之前失败；新执行的违规，在浏览器执行和持久化之前失败。使用方必须 (MUST) 使用已授权的 `RunRef` 插值，而不是把已捕获的值具体化。 | `src/usecases/run.ts:1590-1622`; `src/usecases/run.ts:1275-1281`; `src/usecases/run.ts:1704-1733`; `src/usecases/run.ts:2680-2684,2702` |
-| SEC-16 | 新的代理式动作与断言中具体化的机密 | 具体化之前，每个新的代理式动作和断言必须 (MUST) 把其非固定词汇的值，与当前用例中所有非空的已解析机密比对。`type`、`check`、`element.strategy`、`key` 和 `secretRef` 是仅有的封闭词汇例外。被扫描的值如果完全相等，或包含长度至少为 3 个 UTF-16 码元的已解析机密，必须 (MUST) 失败。该失败是浏览器执行之前的完整性失败；它不得 (MUST NOT) 把动作或通过的断言追加到日志、更新定位缓存，或到达产物持久化。 | `src/usecases/run.ts:1526-1543`; `src/usecases/run.ts:1545-1588`; `src/usecases/run.ts:1695-1702`; `src/usecases/run.ts:2333-2343`; `src/usecases/run.ts:2391-2403`; `src/usecases/run.ts:2373` |
+| SEC-08 | 定位缓存持久化 | 当被扫描的字符串值与任何非空的已解析机密完全相等，或包含长度至少为 3 个 UTF-16 码元的已解析值时，运行流水线必须 (MUST) 拒绝写入定位缓存；并且必须 (MUST) 把它归类为完整性违规。 | `src/usecases/run.ts:4973-5000`; `src/usecases/run.ts:1643-1660` |
+| SEC-09 | 诊断与可报告的错误 | 运行流水线必须 (MUST) 在诊断或报告序列化之前，对 JSON 字符串和对象键做脱敏。 | `src/usecases/run.ts:1946-1993,2205-2268` |
+| SEC-10 | 送往 AI 的无障碍证据 | 发送给 AI 提供方的无障碍证据，必须 (MUST) 对字符串值和对象键中的已解析值做脱敏；截图字节不得 (MUST NOT) 越过这一边界。 | `src/usecases/run.ts:2703-2713,3102-3112` |
+| SEC-11 | 截图持久化 | 如果已解析机密的检测在无障碍捕获中发现了值，或解析后的捕获无法检查，或检测失败，则不得 (MUST NOT) 保留截图。 | `src/usecases/run.ts:3672-3704,3757-3765` |
+| SEC-12 | AI 追踪中的机密标记 | 缓存的 AI 追踪中，除专用的 `TraceFillSecret.secretRef` 字段外，每个取字符串值的后代节点都不得 (MUST NOT) 含有连续的 `{{secrets.` 标记。违反即完整性失败，并且不得 (MUST NOT) 回退到提供方执行。 | `src/usecases/run.ts:1367-1381` |
+| SEC-13 | 缓存 AI 追踪中具体化的机密 | 回放之前，流水线必须 (MUST) 解析已存储追踪的事件和验证列表中的每个 `fill-secret` 引用，这些引用须由所属执行计划的 AI 步骤列出。得到的值与当前用例中已解析的值合并。然后必须 (MUST) 扫描追踪中的每个值，但固定词汇 `type`、`check`、`element.strategy`、`key` 和 `secretRef` 除外。与任何非空的已解析机密完全匹配，或在该机密至少有 3 个 UTF-16 码元时子串匹配，都是完整性失败，并且不得 (MUST NOT) 回退到提供方执行。 | `src/usecases/run.ts:1468-1501`; `src/usecases/run.ts:1389-1391,1677-1705`; `src/usecases/run.ts:2923-2927,4696,2973-2975` |
+| SEC-14 | AI `fill.value` 中的凭据字面量 | 浏览器执行之前，已存储追踪和新的代理式 `fill.value` 必须 (MUST) 无条件拒绝 `sk-`、`ghp_` 和 `AKIA` 检测器。只有去掉已捕获的当前用例值后不再匹配任何检测器时，才允许高熵匹配；这一例外不适用于前缀检测器。违反即完整性失败。已存储追踪的校验不得 (MUST NOT) 回退，新的代理式执行不得 (MUST NOT) 到达浏览器执行或日志持久化。 | `src/usecases/run.ts:1412-1420`; `src/usecases/run.ts:1764-1797`; `src/usecases/run.ts:1827-1830,2558`; `src/usecases/run.ts:2923-2927,4696,2973-2975` |
+| SEC-15 | 提供方边界上已捕获的运行值 | 没有 `verificationCoverage` 的旧版已存储追踪，在任何非固定词汇的值中，不得 (MUST NOT) 含有当前用例中已捕获的非空值，未解析的 `{{run.name}}` 占位符除外；按子串匹配。新的代理式导航 URL、`fill.value` 以及文本和断言模式，不得 (MUST NOT) 与当前用例中已捕获的值完全相等。已存储追踪的违规，在浏览器回放之前或提供方收到 `priorTrace` 之前失败；新执行的违规，在浏览器执行和持久化之前失败。使用方必须 (MUST) 使用已授权的 `RunRef` 插值，而不是把已捕获的值具体化。 | `src/usecases/run.ts:1707-1739`; `src/usecases/run.ts:1392-1398`; `src/usecases/run.ts:1821-1850`; `src/usecases/run.ts:2923-2927,4696,2959` |
+| SEC-16 | 新的代理式动作与断言中具体化的机密 | 具体化之前，每个新的代理式动作和断言必须 (MUST) 把其非固定词汇的值，与当前用例中所有非空的已解析机密比对。`type`、`check`、`element.strategy`、`key` 和 `secretRef` 是仅有的封闭词汇例外。被扫描的值如果完全相等，或包含长度至少为 3 个 UTF-16 码元的已解析机密，必须 (MUST) 失败。该失败是浏览器执行之前的完整性失败；它不得 (MUST NOT) 把动作或通过的断言追加到日志、更新定位缓存，或到达产物持久化。 | `src/usecases/run.ts:1643-1660`; `src/usecases/run.ts:1677-1705`; `src/usecases/run.ts:1812-1819`; `src/usecases/run.ts:2545-2558`; `src/usecases/run.ts:2610-2622`; `src/usecases/run.ts:2589` |
 
-画布、图像和由 CSS 渲染的像素，以及无障碍扫描与截图捕获之间的间隔，仍然是残留的披露风险；本实现不声称能检测它们 (`src/usecases/run.ts:3358-3359`)。
+画布、图像和由 CSS 渲染的像素，以及无障碍扫描与截图捕获之间的间隔，仍然是残留的披露风险；本实现不声称能检测它们 (`src/usecases/run.ts:3719-3720`)。
 
-对每个 `TraceFillSecret`，其记录的 `secretRef` 必须 (MUST) 包含在所属执行计划 AI 步骤已提交的 `secrets[].ref` 集合中。未列出的引用是完整性失败，并且不得 (MUST NOT) 引发回退 (`src/usecases/run.ts:1356-1360,2668`) (`src/usecases/run.ts:1158-1162`)。
+对每个 `TraceFillSecret`，其记录的 `secretRef` 必须 (MUST) 包含在所属执行计划 AI 步骤已提交的 `secrets[].ref` 集合中。未列出的引用是完整性失败，并且不得 (MUST NOT) 引发回退 (`src/usecases/run.ts:1473-1477`) (`src/usecases/run.ts:1275-1278`)。
 
 ## 设计依据 {#rationale}
 

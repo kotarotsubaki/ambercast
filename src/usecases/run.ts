@@ -8,6 +8,12 @@ import {
   AGENTIC_TARGET_REJECTION_LIMIT,
   AgenticTargetRejection,
 } from '#core/errors/agentic-target-rejection.js';
+import {
+  AgenticReferenceInvalidError,
+  AgenticReferenceRejection,
+  type AgenticReferencePath,
+  type AgenticReferenceTool,
+} from '#core/errors/agentic-reference-rejection.js';
 import { BoundElementRejectedError } from '#core/errors/bound-element-rejected-error.js';
 import { BrowserLaunchFailedError } from '#core/errors/browser-launch-failed-error.js';
 import { CaseAbortedError, type CaseAbortReason } from '#core/errors/case-aborted-error.js';
@@ -127,6 +133,11 @@ import {
   validateCommittedInstructionCoverage,
 } from './instruction-coverage-policy.js';
 import { validateCommittedElementIntent } from './element-intent-policy.js';
+import {
+  inspectTraceEntryReferences,
+  traceHasUnreplacedUrl,
+  traceReferenceField,
+} from './run-reference-policy.js';
 import { BatchInterruptionTracker } from './batch-interruption.js';
 import { assertPromptPathsEligible } from './prompt-path-eligibility.js';
 import { createSessionPool, type SessionPool } from './session-pool.js';
@@ -2212,6 +2223,11 @@ function redactedError(
   if (error instanceof AgenticTargetRejection) {
     return new AgenticTargetRejection(error.tool, error.reason, error.exhausted);
   }
+  // Rebuild the final reference error from its tool and path before generic
+  // redaction, where captured text could overwrite diagnostic keys or path segments.
+  if (error instanceof AgenticReferenceInvalidError) {
+    return new AgenticReferenceInvalidError(error.tool, error.path);
+  }
 
   if (error instanceof GroundingUnresolvedError) {
     // Reconstruction preserves verification, difference, and changedNames
@@ -2418,6 +2434,10 @@ export type AgenticInstructionCoverageFinalization =
  * verification.
  */
 class AgenticRunPipeline implements InstructionCoverageAiActionController {
+  // The call number, questioned texts, and unresolved records belong to this
+  // pipeline for one AI step. Reference rejections stay out of targetRejections.
+  // Like target rejections, they reset the trailing pass count and raise the
+  // rejection barrier.
   // Five diagnostic counters (actions, assertions, passedAssertions,
   // failedAssertions, targetRejections) and lastFailedAssertion update
   // once per completed tool call from its final result, never per intermediate
@@ -2430,16 +2450,20 @@ class AgenticRunPipeline implements InstructionCoverageAiActionController {
   readonly #passedAssertionTags: Array<import('#core/ir/schema.js').InstructionCriterionId | undefined> = [];
   readonly #secretRefs: ReadonlySet<string>;
   readonly #aiDeadlineSignal: AbortSignal | undefined;
+  readonly #questionedTexts = new Set<string>();
+  readonly #unresolvedReferences = new Map<'navigate' | 'fill' | 'check', { readonly number: number; readonly tool: AgenticReferenceTool; readonly path: AgenticReferencePath }>();
   #actions = 0;
   #assertions = 0;
   #passedAssertions = 0;
   #failedAssertions = 0;
+  #callNumber = 0;
+  #latestReferenceRejection = 0;
   #targetRejections = 0;
   #lastFailedAssertion: { check: AssertCheck['check']; expected: string } | undefined;
   #trailingPassedAssertRun = 0;
   /**
-   * Records a recoverable target rejection until a new passing assertion
-   * supplies terminal evidence, preventing a later snapshot or failed
+   * Records a target or reference rejection until a passing assertion accepted
+   * after it supplies terminal evidence, preventing a later snapshot or failed
    * assertion from converting that rejection into an unrecorded success.
    */
   #rejectionBarrier = false;
@@ -2454,6 +2478,52 @@ class AgenticRunPipeline implements InstructionCoverageAiActionController {
   ) {
     this.#secretRefs = new Set(secretRefs);
     this.#aiDeadlineSignal = aiDeadlineSignal;
+  }
+
+  /**
+   * Numbers an admitted call and rejects an invalid run reference in its field.
+   *
+   * The number is taken at entry because calls can finish out of order. An
+   * older call that finishes late must not clear a newer rejection or serve as
+   * evidence recorded after it.
+   *
+   * Both name sets come from captures before this step. Captured values are
+   * read only to build the URL for the origin check, which takes priority over
+   * the correctable rejection. A malformed or uncaptured reference leaves the
+   * destination unknown, so that check waits for the corrected call. The
+   * rejection reports the first reason in inspection order.
+   *
+   * A text rejected as ambiguous may be meant literally, so the same whole text
+   * passes that verdict on its next call in this step. An address never does,
+   * because literal braces can be percent-encoded.
+   */
+  #admitReferences(entry: TraceAction | TraceAssert): number {
+    const number = ++this.#callNumber;
+    const field = traceReferenceField(entry);
+    const inspected = inspectTraceEntryReferences(entry, this.context.allowedRunRefs);
+    if (field === undefined || inspected === undefined) return number;
+    const kind = entry.type === 'navigate' || entry.type === 'fill' ? entry.type : 'check';
+    const reasons = kind !== 'navigate' && this.#questionedTexts.has(field.value) ? inspected.reasons.filter((reason) => reason !== 'ambiguous') : inspected.reasons;
+    const [reason] = reasons;
+    if (reason === undefined) return number;
+    if (kind === 'navigate' && reasons.every((candidate) => candidate === 'url-unreplaced')) {
+      const target = targetForStep(this.context, this.step);
+      assertSameOriginNavigation(materializeTrustedRunText(field.value, { ...this.context, target, runState: runStateValues(this.context.runState) }), target.baseUrl);
+    }
+    if (reason === 'ambiguous') this.#questionedTexts.add(field.value);
+    const tool = kind === 'check' ? 'ambercast_evaluate_assert' : 'ambercast_perform';
+    this.#trailingPassedAssertRun = 0;
+    this.#rejectionBarrier = true;
+    this.#latestReferenceRejection = number;
+    this.#unresolvedReferences.set(kind, { number, tool, path: field.path });
+    throw new AgenticReferenceRejection(tool, reason, field.path);
+  }
+
+  // Success of another kind says nothing about the rejected call, so only a
+  // later call of the same kind clears its record.
+  #resolveReference(kind: 'navigate' | 'fill' | 'check', accepted: number): void {
+    const unresolved = this.#unresolvedReferences.get(kind);
+    if (unresolved !== undefined && accepted > unresolved.number) this.#unresolvedReferences.delete(kind);
   }
 
   /**
@@ -2482,7 +2552,11 @@ class AgenticRunPipeline implements InstructionCoverageAiActionController {
 
     this.#trailingPassedAssertRun = 0;
     this.#lastObservation = 'perform';
+    // Admission is synchronous and stays outside the try below, where browser
+    // error scrubbing would replace the rejection type. It precedes binding,
+    // secret lookup, the journal, and dispatch.
     assertNoMaterializedLiteral(parsed.data, this.context, this.context.resolvedSecrets);
+    const accepted = this.#admitReferences(parsed.data);
     try {
       const materializationContext: TraceReplayMaterializationContext = {
         ...this.context,
@@ -2514,21 +2588,24 @@ class AgenticRunPipeline implements InstructionCoverageAiActionController {
     }
     this.#journal.push(parsed.data);
     this.#actions += 1;
+    if (parsed.data.type === 'navigate' || parsed.data.type === 'fill') this.#resolveReference(parsed.data.type, accepted);
   }
 
   /**
    * Materializes and evaluates one provider-supplied assertion observation.
    *
    * A passing observation is journaled and extends the final verification run;
-   * every other assertion outcome breaks it. Its diagnostic is redacted only
-   * in the value returned to the adapter, never in the unresolved record.
+   * every other assertion outcome breaks it. A pass accepted before the latest
+   * reference rejection is journaled too, but breaks the run because it is not
+   * terminal evidence. The diagnostic is redacted only in the value returned to
+   * the adapter, never in the unresolved record.
    *
    * A target-scoped compute-mode bind shares the evaluation's rejection
    * boundary. Therefore a bind miss receives the same recoverable rejection
    * treatment as an assertion browser rejection; it does not trigger the
    * trace-replay fallback, which applies only before live agentic execution
-   * begins. A new passing assertion clears the rejection barrier, while every
-   * other outcome leaves it in place.
+   * begins. A passing assertion accepted after the latest reference rejection
+   * clears the rejection barrier, while every other outcome leaves it in place.
    */
   async evaluateAssert(
     check: TraceAssert,
@@ -2543,6 +2620,7 @@ class AgenticRunPipeline implements InstructionCoverageAiActionController {
     }
 
     assertNoMaterializedLiteral(parsed.data, this.context, this.context.resolvedSecrets);
+    const accepted = this.#admitReferences(parsed.data);
     let outcome: AssertOutcome;
     let evaluatedCheck: AssertCheck | undefined;
     try {
@@ -2580,11 +2658,20 @@ class AgenticRunPipeline implements InstructionCoverageAiActionController {
       if (this.#aiDeadlineSignal?.aborted && error === this.#aiDeadlineSignal.reason) throw error;
       throw scrubBrowserRejection(error, this.context.resolvedSecrets, runStateValues(this.context.runState));
     }
+    // A pass accepted before the latest reference rejection stays in the journal
+    // with its tag and counters. The trailing run returns to zero because
+    // finalize reads the end of the journal, where this entry now sits. The
+    // barrier keeps its current state.
     this.#assertions += 1;
+    this.#resolveReference('check', accepted);
     if (outcome.passed) {
       this.#passedAssertions += 1;
-      this.#rejectionBarrier = false;
-      this.#trailingPassedAssertRun += 1;
+      if (accepted < this.#latestReferenceRejection) {
+        this.#trailingPassedAssertRun = 0;
+      } else {
+        this.#rejectionBarrier = false;
+        this.#trailingPassedAssertRun += 1;
+      }
       this.#lastObservation = 'passed-assert';
       this.#journal.push(parsed.data);
       this.#passedAssertionTags.push(criterionId);
@@ -2640,6 +2727,14 @@ class AgenticRunPipeline implements InstructionCoverageAiActionController {
    * produces the unified case-abort result.
    */
   finalize(outcome: 'success' | 'failure'): DispatchOutcome {
+    // Decide unresolved references first for either reported outcome, in
+    // navigate, fill, check order. Even reaching the page through a link fails
+    // if the navigate was skipped. A visible failure is safer than a wrong pass.
+    for (const kind of ['navigate', 'fill', 'check'] as const) {
+      const unresolved = this.#unresolvedReferences.get(kind);
+      if (unresolved !== undefined) throw new AgenticReferenceInvalidError(unresolved.tool, unresolved.path);
+    }
+
     // The explicit failure and target-rejection paths share one counter
     // projection so each reports completed pipeline activity consistently.
     if (outcome === 'failure') {
@@ -2774,16 +2869,21 @@ async function executeAgentic(
     ...(priorTrace === undefined ? {} : { priorTrace }),
     signal: deadline.signal,
   };
+  // A reference rejection escaping the adapter becomes the same final error
+  // as an unresolved reference, using its tool and path.
   // Target rejections from this boundary become classified agentic failures
   // using the pipeline's own counters; deadline and provider failures keep their kinds.
   let result: Awaited<ReturnType<typeof executor.executeAgentic>>;
   try {
     result = await callAiExecutor(context, step.id, deadline, () => executor.executeAgentic(request));
   } catch (error) {
+    if (error instanceof AgenticReferenceRejection) throw new AgenticReferenceInvalidError(error.tool, error.path);
     if (error instanceof AgenticTargetRejection) throw pipeline.targetRejectionFailure(error);
     throw error;
   }
 
+  // Only a normal adapter return reaches finalization. A latched error,
+  // timeout, or abort has already taken precedence.
   return pipeline.finalize(result.outcome);
 }
 
@@ -2796,8 +2896,9 @@ async function executeAgentic(
  * trace. A separate policy stage proves coverage absence before narrowing safe
  * legacy provider context, or proves present coverage before narrowing a local
  * replay candidate. Present-invalid coverage fails before browser, AI, or
- * resolution policy. A covered-valid trace replays without resolving
- * an AI executor. Without resolution, cold-start and recoverable misses fail
+ * resolution policy. A covered-valid trace replays without resolving an AI
+ * executor only when its navigate URLs are free of unreplaced braces.
+ * Without resolution, cold-start and recoverable misses fail
  * with their case-scoped grounding classification and never downgrade an
  * integrity failure into an ordinary miss.
  */
@@ -2833,6 +2934,20 @@ async function executeAiStep(
     throw new IntegrityViolationError('The grounding trace contains invalid instruction coverage or verification proof.', {
       issues: classified.issues,
     });
+  }
+  // Check for unreplaced navigate braces after trust and coverage and before
+  // the legacy branch. This recoverable miss replays no events and supplies no
+  // prior trace, even for a legacy trace, so the provider cannot repeat the mistake.
+  // Re-resolution follows the per-step grounding rules of
+  // {@link AgenticRunPipeline.finalize}, so failure or interruption keeps the old entry.
+  if (traceHasUnreplacedUrl(entry.trace)) {
+    if (!resolve) {
+      throw new GroundingUnresolvedError(
+        'AI trace replay missed because AI resolution is not permitted. Pass --resolve to permit resolution.',
+        { stepId: step.id, reason: 'recoverable-miss' },
+      );
+    }
+    return executeAgentic(step, context, undefined, true);
   }
   if (classified.data.kind === 'legacy-cache-miss') {
     if (!resolve) {
@@ -4546,6 +4661,7 @@ async function runCase(deps: RunDeps, options: RunOptions, file: string): Promis
     const preflightRunState = new Map<RunVariableName, string>();
     let firstPreflightAiMiss: { readonly stepId: Step['id']; readonly reason: 'missing' | 'recoverable-miss' } | undefined;
     let firstPreflightAiMissStep: Step | undefined;
+    let firstPreflightAiMissMessage = 'AI-directed replay has no covered trace because AI resolution is not permitted. Pass --resolve to permit resolution.';
     let hasPriorExecutableStep = false;
     for (const step of plan.steps) {
       if (step.kind === 'capture') {
@@ -4588,8 +4704,14 @@ async function runCase(deps: RunDeps, options: RunOptions, file: string): Promis
           issues: classified.issues,
         });
       }
-      if (classified.data.kind === 'legacy-cache-miss' && !options.resolve && !hasPriorExecutableStep && firstPreflightAiMiss === undefined) {
+      // After trust and coverage checks, also treat an unreplaced navigate as
+      // unusable before launch only when resolution is disallowed and no
+      // executable step precedes it. Remember the first eligible miss, then
+      // keep scanning so a later integrity violation takes priority.
+      const unreplacedUrl = traceHasUnreplacedUrl(entry.trace);
+      if ((unreplacedUrl || classified.data.kind === 'legacy-cache-miss') && !options.resolve && !hasPriorExecutableStep && firstPreflightAiMiss === undefined) {
         firstPreflightAiMiss = { stepId: step.id, reason: 'recoverable-miss' };
+        if (unreplacedUrl) firstPreflightAiMissMessage = 'AI trace replay missed because AI resolution is not permitted. Pass --resolve to permit resolution.';
         firstPreflightAiMissStep = step;
       }
       hasPriorExecutableStep = true;
@@ -4597,7 +4719,7 @@ async function runCase(deps: RunDeps, options: RunOptions, file: string): Promis
     if (firstPreflightAiMiss !== undefined) {
       currentStep = firstPreflightAiMissStep;
       throw new GroundingUnresolvedError(
-        'AI-directed replay has no covered trace because AI resolution is not permitted. Pass --resolve to permit resolution.',
+        firstPreflightAiMissMessage,
         firstPreflightAiMiss,
       );
     }

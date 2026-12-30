@@ -70,7 +70,7 @@ Every `RunResult` branch is strict.
 | `not-ready` | `reason`: `grounding-missing`, `grounding-invalid`, `grounding-stale`, or `grounding-unreadable` |
 | `not-ready` | `reason: 'steps-unresolved'` and a nonempty `steps` array in plan order |
 
-Each `steps` item is `{ id, reason }`. The reason is `no-entry` for a missing entry, `entry-mismatch` for an incompatible kind or intent, or `trace-uncovered` for an AI trace without the verification needed for replay.
+Each `steps` item is `{ id, reason }`. The reason is `no-entry` for a missing entry, `entry-mismatch` for an incompatible kind or intent, or `trace-uncovered` for an AI trace that replay cannot use. Such a trace lacks the required verification, or one of its navigate URLs contains double braces that ambercast does not replace. The assessment looks only at stored content, so it does not guarantee that `--resolve` can record the step again.
 
 The assessment uses the file read again after grounding write-back processing. A `not-ready` result adds `unsavedReason: 'write-back-not-allowed'` only when changes needed saving but write-back permission prevented it. A write failure instead appears as a case error and does not add this field.
 

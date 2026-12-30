@@ -95,16 +95,16 @@ A consumer MUST recompute the Plan digest and accept Grounding only when it equa
 
 ## Plan digest binding {#plan-digest}
 
-After successful replay of an existing trace, an implementation MUST leave that entry unchanged. It MUST write or overwrite an AI entry only after successful agentic execution with exact terminal success-criterion coverage. For a successful agentic execution ending in a snapshot or failed assertion, a cold path MUST write no entry. For a successful agentic execution ending in a snapshot or failed assertion, a fallback path MUST delete the stale entry that caused fallback. It MUST leave an existing entry untouched after agentic failure or abort. [repo:src/usecases/run.ts:2388-2399] [repo:src/usecases/run.ts:2698]
+After successful replay of an existing trace, an implementation MUST leave that entry unchanged. It MUST write or overwrite an AI entry only after successful agentic execution with exact terminal success-criterion coverage. For a successful agentic execution ending in a snapshot or failed assertion, a cold path MUST write no entry. For a successful agentic execution ending in a snapshot or failed assertion, a fallback path MUST delete the stale entry that caused fallback. It MUST leave an existing entry untouched after agentic failure or abort. An implementation MUST NOT replay a stored trace with a navigate URL that has `{{` outside a `{{run.…}}` reference. Once the trace passes the integrity and coverage checks, it is a recoverable miss under CON-27 in [[spec/conformance#semantic-validation]]. [repo:src/usecases/run.ts:2407-2418] [repo:src/usecases/run.ts:2802-2810,2943-2951,2973-2975]
 
 An element entry MUST be written or overwritten only when its binding reaches `confirmed`. A binding reaches `confirmed` through either of two triggers:
 
 - At least one step names the element step in its non-empty committed `confirms` list, and every such step passes in the same case with a valid confirmation basis. An `element-visible` assertion provides a valid basis only when exactly one candidate matches.
 - Every step in the case passes. This confirms all remaining click, press, fill, fill-secret, and capture bindings, including actions absent from `confirms` and actions with multiple `element-visible` matches.
 
-If the case fails or is interrupted before completion, an `acted`-only binding MUST NOT be persisted. File writes remain subject to the write-back gate. [repo:src/usecases/run.ts:3813-3836] [repo:src/usecases/run.ts:3744-3778] [repo:src/usecases/run.ts:4731-4737] [repo:src/usecases/run.ts:4826-4831]
+If the case fails or is interrupted before completion, an `acted`-only binding MUST NOT be persisted. File writes remain subject to the write-back gate. [repo:src/usecases/run.ts:3937-3960] [repo:src/usecases/run.ts:3868-3902] [repo:src/usecases/run.ts:4878-4884] [repo:src/usecases/run.ts:4973-5000]
 
-For every `TraceFillSecret`, `secretRef` MUST belong to the containing Plan AI step's committed `secrets[].ref` set. A violation is an integrity failure and MUST NOT fall back to agentic execution. [repo:src/usecases/run.ts:1262] [repo:src/usecases/run.ts:1460]
+For every `TraceFillSecret`, `secretRef` MUST belong to the containing Plan AI step's committed `secrets[].ref` set. A violation is an integrity failure and MUST NOT fall back to agentic execution. [repo:src/usecases/run.ts:1275-1278] [repo:src/usecases/run.ts:1473-1477]
 
 Grounding versions 2 and 3 are retired. `check` reports `stale-grounding` before schema validation under committed policy; uncommitted policy yields `fresh-without-grounding`. Without `--resolve`, `run` reports `GROUNDING_UNRESOLVED` with `recoverable-miss` when the plan digest matches and an element step needs grounding; a differing digest yields `missing`.
 

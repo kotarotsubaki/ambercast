@@ -6,14 +6,21 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { McpServerDeps } from '#adapters/mcp/types.js';
+import type { McpProgressContext, McpServerDeps, ToolOutcome } from '#adapters/mcp/types.js';
 import { createGuardedSend, runMcpCommand, type JobRecord } from '#runtime/mcp-command.js';
+import * as mcpCommand from '#runtime/mcp-command.js';
 import { runRunCommand, type RunCommandOutput } from '#runtime/run-command.js';
 import { runCheckCommand } from '#runtime/check-command.js';
 import { prepareHeal, type HealCommandOutput, type HealPreparation } from '#runtime/heal-command.js';
 
 const serverFake = vi.hoisted(() => ({ connected: vi.fn(), called: vi.fn(), connectFailure: null as unknown, useReal: false, deps: undefined as McpServerDeps | undefined }));
 const clockFake = vi.hoisted(() => ({ elapsed: undefined as number | undefined }));
+const cryptoFake = vi.hoisted(() => ({ randomBytes: vi.fn<(size: number) => Buffer>() }));
+vi.mock('node:crypto', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:crypto')>();
+  cryptoFake.randomBytes.mockImplementation((size) => actual.randomBytes(size));
+  return { ...actual, randomBytes: cryptoFake.randomBytes };
+});
 vi.mock('#adapters/mcp/server.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('#adapters/mcp/server.js')>();
   return { createMcpServer: (deps: McpServerDeps, options: Parameters<typeof actual.createMcpServer>[1]) => {
@@ -103,8 +110,8 @@ function sendRequest(io: ReturnType<typeof streams>, id: number, name: string, a
   io.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } })}\n`);
 }
 
-async function initialize(io: ReturnType<typeof streams>): Promise<void> {
-  io.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1000, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'job-test', version: '1' } } })}\n`);
+async function initialize(io: ReturnType<typeof streams>, capabilities = {}): Promise<void> {
+  io.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1000, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities, clientInfo: { name: 'job-test', version: '1' } } })}\n`);
   await response(io, 1000);
   io.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`);
 }
@@ -383,8 +390,9 @@ describe('MCP crash diagnostics (SPEC-C)', () => {
 
 async function issuedToken(deps: McpServerDeps): Promise<string> {
   const result = await deps.healPreview({}, noProgress);
-  expect(result.applyToken).toMatch(/^[0-9a-f]{32}$/);
-  return result.applyToken!;
+  const token = 'applyToken' in result ? result.applyToken : undefined;
+  expect(token).toMatch(/^[0-9a-f]{32}$/);
+  return token!;
 }
 
 function expectTokenError(outcome: Awaited<ReturnType<NonNullable<McpServerDeps['applyHeal']>>>, state: string): void {
@@ -392,7 +400,411 @@ function expectTokenError(outcome: Awaited<ReturnType<NonNullable<McpServerDeps[
   expect(JSON.stringify(outcome)).toMatch(new RegExp(state, 'i'));
 }
 
+function expectNoRetainedClosures(record: unknown, preparation: HealPreparation, setProgress: unknown): void {
+  expect(record).toBeDefined();
+  const seen = new Set<object>();
+  function visit(value: unknown): void {
+    expect(value).not.toBe(preparation);
+    expect(value).not.toBe(setProgress);
+    expect(typeof value).not.toBe('function');
+    if (value === null || typeof value !== 'object' || seen.has(value)) return;
+    seen.add(value);
+    if (value instanceof Map) for (const [key, entry] of value) { visit(key); visit(entry); }
+    if (value instanceof Set) for (const entry of value) visit(entry);
+    for (const key of Reflect.ownKeys(value)) {
+      const descriptor = Object.getOwnPropertyDescriptor(value, key)!;
+      if ('value' in descriptor) visit(descriptor.value);
+      else {
+        expect(descriptor.get).toBeUndefined();
+        expect(descriptor.set).toBeUndefined();
+      }
+    }
+  }
+  visit(record);
+}
+
 describe('runtime/mcp-command', () => {
+  describe('bounded heal proposal store (TEST-448)', () => {
+    function fixture() {
+      let now = 0;
+      const stderr = streams().stderr;
+      const store = new (mcpCommand as unknown as {
+        HealProposalStore: new (clock: () => number, stderr: NodeJS.WritableStream) => {
+          reserve(): {
+            issue(preparation: HealPreparation, progress?: (context: McpProgressContext) => () => Promise<void>): string;
+            release(): void;
+          } | undefined;
+          markDelivered(token: string): void;
+          consume: NonNullable<McpServerDeps['beginHealApply']>;
+          settle(token: string, confirm: 'authorized' | 'declined' | 'interrupted', progress?: McpProgressContext): Promise<ToolOutcome>;
+          apply: NonNullable<McpServerDeps['applyHeal']>;
+          fail: NonNullable<McpServerDeps['failHealApply']>;
+          finalize(token: string): void;
+          proposals: Map<string, unknown>;
+          diagnostics: Map<string, unknown>;
+        };
+      }).HealProposalStore(() => now, stderr);
+      const settle = vi.fn(async () => healOutput());
+      const preparation: HealPreparation = { hasCommits: true, cases: [], preview: healOutput, settle };
+      const issue = () => store.reserve()!.issue(preparation);
+      return { store, settle, preparation, issue, stderr, at: (time: number) => { now = time; } };
+    }
+
+    it('reserves seven, admits the eighth and refuses the ninth (D1)', async () => {
+      const { store, issue, preparation } = fixture();
+      const token = issue();
+      expect((await store.consume(token)).proceed).toBe(true);
+      const slots = Array.from({ length: 6 }, () => store.reserve()!);
+      const eighth = store.reserve()!;
+      expect(eighth).toBeDefined();
+      expect(store.reserve()).toBeUndefined();
+      eighth.release();
+      eighth.release();
+      expect(() => eighth.issue(preparation)).toThrow();
+      const replacement = store.reserve()!;
+      const pending = replacement.issue(preparation);
+      expect(() => replacement.issue(preparation)).toThrow();
+      replacement.release();
+      expect(store.reserve()).toBeUndefined();
+      expect((await store.consume(pending)).proceed).toBe(true);
+      slots.forEach((slot) => slot.release());
+    });
+
+    it('preserves a pending token and returns the slot when token generation throws', async () => {
+      const { store, issue } = fixture();
+      const token = issue();
+      const slots = Array.from({ length: 6 }, () => store.reserve()!);
+      cryptoFake.randomBytes.mockImplementationOnce(() => { throw new Error('entropy unavailable'); });
+      expect(issue).toThrow('entropy unavailable');
+      const replacement = store.reserve();
+      expect(replacement).toBeDefined();
+      expect(store.reserve()).toBeUndefined();
+      expect(await store.apply(token, 'authorized')).toMatchObject({ kind: 'report' });
+      replacement!.release();
+      slots.forEach((slot) => slot.release());
+    });
+
+    it('sweeps expired proposals on reservation release and retains a cleanup timer', () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        const { store, issue, at } = fixture();
+        const token = issue();
+        const slot = store.reserve()!;
+        at(600_001);
+        slot.release();
+        expect(store.proposals.has(token)).toBe(false);
+        expect(store.diagnostics.get(token)).toMatchObject({ kind: 'expired' });
+        expect(vi.getTimerCount()).toBe(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it.each([600_000, 600_001])('checks first delivery at issued age %i (D3)', async (age) => {
+      const { store, preparation, at, settle } = fixture();
+      const setProgress = () => async () => {};
+      const token = store.reserve()!.issue(preparation, setProgress);
+      at(age);
+      store.markDelivered(token);
+      if (age === 600_000) {
+        at(age + 600_000);
+        expect(await store.apply(token, 'authorized')).toMatchObject({ kind: 'report' });
+        expect(settle).toHaveBeenCalledOnce();
+        expect(store.proposals.get(token)).not.toHaveProperty('preparation');
+        expect(store.proposals.get(token)).not.toHaveProperty('setProgress');
+        expectNoRetainedClosures(store.proposals.get(token), preparation, setProgress);
+      } else {
+        expectTokenError(await store.apply(token, 'authorized'), 'expired');
+        expect(settle).not.toHaveBeenCalled();
+        expect(store.proposals.has(token)).toBe(false);
+      }
+    });
+
+    it.each([600_000, 600_001])('checks undelivered consumption at issued age %i (D3)', async (age) => {
+      const { store, issue, at, settle } = fixture();
+      const token = issue();
+      at(age);
+      const outcome = await store.apply(token, 'authorized');
+      if (age === 600_000) {
+        expect(outcome).toMatchObject({ kind: 'report' });
+        expect(settle).toHaveBeenCalledOnce();
+      } else {
+        expect(outcome).toEqual({ kind: 'error', code: 'HEAL_APPLY_TOKEN_INVALID', message: 'expired' });
+        expect(settle).not.toHaveBeenCalled();
+        expect(store.proposals.has(token)).toBe(false);
+      }
+    });
+
+    it.each([600_000, 600_001])('retains superseded diagnostics at age %i (D3)', async (age) => {
+      const { store, issue, at, settle } = fixture();
+      const token = issue();
+      at(12);
+      issue();
+      at(12 + age);
+      expectTokenError(await store.apply(token, 'authorized'), age === 600_000 ? 'superseded' : 'unknown-token');
+      expect(store.proposals.has(token)).toBe(false);
+      expect(settle).not.toHaveBeenCalled();
+    });
+
+    it('evicts only the oldest diagnostic at the diagnostic cap (D7)', async () => {
+      const { store, issue, settle, preparation } = fixture();
+      const completed = issue();
+      const report = await store.apply(completed, 'authorized');
+      expect(report).toMatchObject({ kind: 'report' });
+      expect(settle).toHaveBeenCalledOnce();
+      settle.mockClear();
+      const oldest = issue();
+      const setProgress = () => async () => {};
+      const next = store.reserve()!.issue(preparation, setProgress);
+      let last = next;
+      for (let index = 0; index < 1024; index++) last = issue();
+      expect(store.diagnostics.size).toBe(1024);
+      expectNoRetainedClosures(store.diagnostics.get(next), preparation, setProgress);
+      expectTokenError(await store.apply(oldest, 'authorized'), 'unknown-token');
+      expectTokenError(await store.apply(next, 'authorized'), 'superseded');
+      expect(await store.apply(completed, 'authorized')).toEqual(report);
+      expect(settle).not.toHaveBeenCalled();
+      expect(await store.apply(last, 'authorized')).toMatchObject({ kind: 'report' });
+      expect(settle).toHaveBeenCalledOnce();
+    });
+
+    it('retains 63 outcomes and refuses to borrow the last pending slot (D7)', async () => {
+      const { store, issue, at, settle } = fixture();
+      const outcomes = [];
+      for (let index = 0; index < 63; index++) {
+        const token = issue();
+        outcomes.push({ token, outcome: await store.apply(token, 'authorized') });
+      }
+      const pending = issue();
+      expect(store.reserve()).toBeUndefined();
+      at(600_000);
+      for (const { token, outcome } of outcomes) expect(await store.apply(token, 'authorized')).toEqual(outcome);
+      expect(await store.apply(pending, 'authorized')).toMatchObject({ kind: 'report' });
+      expect(settle).toHaveBeenCalledTimes(64);
+      at(600_001);
+      expect(store.reserve()).toBeDefined();
+    });
+
+    it('keeps 56 results and eight admitted results through burst settlement (D7)', async () => {
+      const { store, issue, at, settle } = fixture();
+      const results = [];
+      for (let index = 0; index < 56; index++) {
+        const token = issue();
+        results.push({ token, outcome: await store.apply(token, 'authorized') });
+      }
+      const live = [];
+      for (let index = 0; index < 8; index++) {
+        const token = issue();
+        expect((await store.consume(token)).proceed).toBe(true);
+        live.push(token);
+      }
+      expect(store.reserve()).toBeUndefined();
+      results.push(...await Promise.all(live.map(async (token) => {
+        const outcome = await store.settle(token, 'authorized');
+        expect(outcome).toMatchObject({ kind: 'report' });
+        store.finalize(token);
+        return { token, outcome };
+      })));
+      expect(store.reserve()).toBeUndefined();
+      at(600_000);
+      for (const { token, outcome } of results) {
+        expect(await store.consume(token)).toEqual({ proceed: false, outcome });
+      }
+      expect(settle).toHaveBeenCalledTimes(64);
+    });
+
+    it.each([62, 61])('preserves the new pending token on post-issue failure with %i completed results (E3)', async (completed) => {
+      const { store } = fixture();
+      const prototype = Object.getPrototypeOf(store) as Pick<typeof store, 'reserve'>;
+      const reserve = prototype.reserve;
+      const session = await proposalSession();
+      try {
+        for (let index = 0; index < completed; index++) {
+          queuePreparation();
+          await session.deps.applyHeal!(await issuedToken(session.deps), 'declined');
+        }
+        const { settle: oldSettle } = queuePreparation();
+        const old = await issuedToken(session.deps);
+        const { settle } = queuePreparation();
+        let next: string | undefined;
+        const spy = vi.spyOn(prototype, 'reserve').mockImplementationOnce(function (this: typeof store) {
+          const reservation = reserve.call(this)!;
+          return {
+            issue: (...args) => {
+              next = reservation.issue(...args);
+              throw new Error('after issue');
+            },
+            release: () => reservation.release(),
+          };
+        });
+        try {
+          await expect(session.deps.healPreview({}, noProgress)).rejects.toThrow('after issue');
+        } finally {
+          spy.mockRestore();
+        }
+        expect(next).toMatch(/^[0-9a-f]{32}$/);
+        expectTokenError(await session.deps.applyHeal!(old, 'authorized'), 'superseded');
+        expect(oldSettle).not.toHaveBeenCalled();
+        if (completed === 62) {
+          expect(await session.deps.applyHeal!(next!, 'authorized')).toMatchObject({ kind: 'report' });
+          expect(settle).toHaveBeenCalledOnce();
+          queuePreparation();
+          await issuedToken(session.deps);
+        } else {
+          queuePreparation();
+          await issuedToken(session.deps);
+          expectTokenError(await session.deps.applyHeal!(next!, 'authorized'), 'superseded');
+          expect(settle).not.toHaveBeenCalled();
+        }
+      } finally {
+        await session.close();
+      }
+    });
+
+    it('returns the first failure without invoking preparation (E1)', async () => {
+      const { store, issue, settle } = fixture();
+      const token = issue();
+      expect((await store.consume(token)).proceed).toBe(true);
+      const failure = await store.fail(token, new TypeError('private'));
+      expect(failure).toEqual({ kind: 'error', code: 'HEAL_APPLY_FAILED', message: 'the apply crashed unexpectedly (TypeError)' });
+      expect(await store.settle(token, 'authorized')).toEqual(failure);
+      expect(await store.consume(token)).toEqual({ proceed: false, outcome: failure });
+      expect(settle).not.toHaveBeenCalled();
+    });
+
+    it('publishes a render failure before stderr can finalize the saved report', async () => {
+      const { store, issue, stderr } = fixture();
+      const token = issue();
+      expect((await store.consume(token)).proceed).toBe(true);
+      expect(await store.settle(token, 'authorized')).toMatchObject({ kind: 'report' });
+      const waiting = store.consume(token);
+      const write = vi.spyOn(stderr, 'write').mockImplementationOnce(() => {
+        store.finalize(token);
+        return true;
+      });
+      const failure = await store.fail(token, new TypeError('private'));
+      expect(write).toHaveBeenCalled();
+      expect(failure).toMatchObject({ kind: 'error', code: 'HEAL_APPLY_FAILED' });
+      expect(await waiting).toEqual({ proceed: false, outcome: failure });
+      expect(await store.consume(token)).toEqual({ proceed: false, outcome: failure });
+    });
+
+    it('joins running settlement and publishes only after finalize (D4)', async () => {
+      const { store, issue, settle } = fixture();
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => { release = resolve; });
+      settle.mockImplementationOnce(async () => {
+        await gate;
+        return healOutput();
+      });
+      const token = issue();
+      expect((await store.consume(token)).proceed).toBe(true);
+      const first = store.settle(token, 'authorized');
+      const returned = vi.fn();
+      const replay = store.consume(token).then(returned);
+      let joined: Promise<ToolOutcome[]>;
+      try {
+        await vi.waitFor(() => expect(settle).toHaveBeenCalledOnce());
+        joined = Promise.all([first, store.settle(token, 'declined'), store.fail(token, new Error('later'))]);
+      } finally {
+        release();
+      }
+      const results = await joined;
+      expect(results[0]).toMatchObject({ kind: 'report' });
+      expect(results).toEqual([results[0], results[0], results[0]]);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(returned).not.toHaveBeenCalled();
+      store.finalize(token);
+      await replay;
+      expect(returned).toHaveBeenCalledExactlyOnceWith({ proceed: false, outcome: results[0] });
+      expect(await store.consume(token)).toEqual({ proceed: false, outcome: results[0] });
+      expect(settle).toHaveBeenCalledOnce();
+    });
+
+    it.each([false, true])('keeps rendering protected and releases precisely one live slot (E5, failure: %s)', async (fails) => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        const { store, issue, at, settle, stderr } = fixture();
+        const token = issue();
+        expect((await store.consume(token)).proceed).toBe(true);
+        const report = await store.settle(token, 'authorized');
+        const slots = Array.from({ length: 7 }, () => store.reserve()!);
+        expect(store.reserve()).toBeUndefined();
+        at(600_001);
+        vi.advanceTimersByTime(600_001);
+        expect(store.proposals.has(token)).toBe(true);
+        expect(vi.getTimerCount()).toBe(0);
+        expect(store.reserve()).toBeUndefined();
+        const replay = store.consume(token);
+        const returned = vi.fn();
+        void replay.then(returned);
+        // Let both consume and its observer run if replay is already available.
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(returned).not.toHaveBeenCalled();
+        let published = report;
+        if (fails) {
+          const record = store.proposals.get(token) as { settlement: { outcome: ToolOutcome } };
+          const diagnostic = vi.spyOn(stderr, 'write').mockImplementation(() => { throw new Error('stderr unavailable'); });
+          published = await store.fail(token, new TypeError('render detail'));
+          expect(record.settlement.outcome).toEqual(report);
+          expect(diagnostic).toHaveBeenCalled();
+          expect(published).toEqual({ kind: 'error', code: 'HEAL_APPLY_FAILED', message: 'the apply crashed unexpectedly (TypeError)' });
+        }
+        store.finalize(token);
+        expect(await replay).toEqual({ proceed: false, outcome: published });
+        expectTokenError(await store.apply(token, 'authorized'), 'expired');
+        expect(store.reserve()).toBeDefined();
+        expect(store.reserve()).toBeUndefined();
+        expect(settle).toHaveBeenCalledOnce();
+        slots.forEach((slot) => slot.release());
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('saves a synchronous progress setup failure (D4)', async () => {
+      const { store, preparation, settle } = fixture();
+      const token = store.reserve()!.issue(preparation, () => { throw new RangeError('private'); });
+      expect((await store.consume(token)).proceed).toBe(true);
+      const failure = await store.settle(token, 'authorized', noProgress);
+      expect(failure).toEqual({ kind: 'error', code: 'HEAL_APPLY_FAILED', message: 'the apply crashed unexpectedly (RangeError)' });
+      store.finalize(token);
+      expect(await store.consume(token)).toEqual({ proceed: false, outcome: failure });
+      expect(settle).not.toHaveBeenCalled();
+    });
+
+    it('rearms an early idle timer and moves the deadline on first delivery (D5)', () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const timer = vi.spyOn(globalThis, 'setTimeout');
+      try {
+        const { store, preparation, at } = fixture();
+        const setProgress = () => async () => {};
+        const token = store.reserve()!.issue(preparation, setProgress);
+        expect(vi.getTimerCount()).toBe(1);
+        expect(timer.mock.results.at(-1)?.value.hasRef()).toBe(false);
+        at(100);
+        vi.advanceTimersByTime(600_001);
+        expect(store.proposals.has(token)).toBe(true);
+        expect(vi.getTimerCount()).toBe(1);
+        at(600_000);
+        store.markDelivered(token);
+        at(1_200_000);
+        vi.advanceTimersByTime(600_000);
+        expect(store.proposals.has(token)).toBe(true);
+        at(1_200_001);
+        vi.advanceTimersByTime(1);
+        expect(store.proposals.has(token)).toBe(false);
+        expect(store.diagnostics.has(token)).toBe(true);
+        expectNoRetainedClosures(store.diagnostics.get(token), preparation, setProgress);
+        expect(vi.getTimerCount()).toBe(1);
+      } finally {
+        timer.mockRestore();
+        vi.useRealTimers();
+      }
+    });
+  });
+
   describe('guarded transport send (TEST-B1)', () => {
     const responseMessage = { jsonrpc: '2.0' as const, id: 7, result: {} };
     const notification = { jsonrpc: '2.0' as const, method: 'notifications/progress' };
@@ -1392,6 +1804,288 @@ describe('runtime/mcp-command', () => {
     expect(io.output()).toBe('');
   });
 
+  it.each(['no commits', 'exception', 'abort', 'abort during preparation'])('returns the reservation before issue on %s at R−1 (E3)', async (reason) => {
+    const session = await proposalSession();
+    try {
+      for (let index = 0; index < 62; index++) {
+        queuePreparation();
+        expect(await session.deps.applyHeal!(await issuedToken(session.deps), 'declined')).toMatchObject({ kind: 'report' });
+      }
+      const { settle } = queuePreparation();
+      const old = await issuedToken(session.deps);
+      const controller = new AbortController();
+      const preview = () => session.deps.healPreview({}, noProgress, controller.signal);
+      if (reason === 'exception') {
+        vi.mocked(prepareHeal).mockRejectedValueOnce(new Error('prepare failed'));
+        await expect(preview()).rejects.toThrow('prepare failed');
+      } else if (reason === 'abort during preparation') {
+        let release!: (value: HealPreparation) => void;
+        const gate = new Promise<HealPreparation>((resolve) => { release = resolve; });
+        const preparation = { hasCommits: true, cases: [], preview: healOutput, settle: vi.fn(async () => healOutput()) };
+        const calls = vi.mocked(prepareHeal).mock.calls.length;
+        vi.mocked(prepareHeal).mockReturnValueOnce(gate);
+        const pending = preview();
+        try {
+          await vi.waitFor(() => expect(prepareHeal).toHaveBeenCalledTimes(calls + 1));
+          controller.abort();
+        } finally {
+          release(preparation);
+        }
+        expect(await pending).not.toHaveProperty('applyToken');
+        expect(preparation.settle).not.toHaveBeenCalled();
+      } else {
+        if (reason === 'abort') {
+          queuePreparation();
+          controller.abort();
+        } else {
+          vi.mocked(prepareHeal).mockResolvedValueOnce({
+            hasCommits: false, cases: [], preview: healOutput, settle: vi.fn(async () => healOutput()),
+          });
+        }
+        expect(await preview()).not.toHaveProperty('applyToken');
+      }
+      expect(await session.deps.applyHeal!(old, 'declined')).toMatchObject({ kind: 'report' });
+      expect(settle).toHaveBeenCalledOnce();
+      queuePreparation();
+      await issuedToken(session.deps);
+    } finally {
+      await session.close();
+    }
+  });
+
+  it('counts a pending preparation against the live cap while duplicates join an existing apply (D1, D7)', async () => {
+    const session = await proposalSession();
+    let release!: (value: HealPreparation) => void;
+    const gate = new Promise<HealPreparation>((resolve) => { release = resolve; });
+    const preparation = { hasCommits: true, cases: [], preview: healOutput, settle: vi.fn(async () => healOutput()) };
+    let pending: ReturnType<McpServerDeps['healPreview']> | undefined;
+    try {
+      const tokens: string[] = [];
+      for (let index = 0; index < 7; index++) {
+        queuePreparation();
+        const token = await issuedToken(session.deps);
+        expect((await session.deps.beginHealApply!(token)).proceed).toBe(true);
+        tokens.push(token);
+      }
+      const calls = vi.mocked(prepareHeal).mock.calls.length;
+      vi.mocked(prepareHeal).mockReturnValueOnce(gate);
+      pending = session.deps.healPreview({}, noProgress);
+      await vi.waitFor(() => expect(prepareHeal).toHaveBeenCalledTimes(calls + 1));
+      // A broken admission path must fail with an assertion, without joining the gate.
+      vi.mocked(prepareHeal).mockResolvedValueOnce({ ...preparation, hasCommits: false });
+      expect(await session.deps.healPreview({}, noProgress)).toMatchObject({
+        kind: 'error', code: 'HEAL_PROPOSAL_CAPACITY',
+      });
+      expect(prepareHeal).toHaveBeenCalledTimes(calls + 1);
+      const token = tokens[0]!;
+      const returned = vi.fn();
+      const duplicate = session.deps.beginHealApply!(token).then((outcome) => {
+        returned(outcome);
+        return outcome;
+      });
+      const report = await session.deps.settleHealApply!(token, 'authorized');
+      expect(report).toMatchObject({ kind: 'report' });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(returned).not.toHaveBeenCalled();
+      await session.deps.finalizeHealApply!(token);
+      expect(await duplicate).toEqual({ proceed: false, outcome: report });
+    } finally {
+      release(preparation);
+      try {
+        if (pending) expect(await pending).toHaveProperty('applyToken');
+      } finally {
+        await session.close();
+      }
+    }
+  });
+
+  it('preserves all 64 outcomes through real tool calls and recovers after expiry (E4)', async () => {
+    serverFake.useReal = true;
+    clockFake.elapsed = 0;
+    const io = streams();
+    const running = runMcpCommand({ dir: await fixtureDirectory(), syncWaitMs: 45_000, ...io });
+    let id = 0;
+    async function call(name: string, args: Record<string, unknown> = {}) {
+      const requestId = ++id;
+      sendRequest(io, requestId, name, args);
+      return (await response(io, requestId)).result as {
+        isError?: boolean; content: unknown; structuredContent?: unknown;
+        _meta: { job?: JobRecord; applyToken?: string };
+      };
+    }
+    try {
+      await initialize(io);
+      const results = [];
+      for (let index = 0; index < 64; index++) {
+        const { settle } = queuePreparation();
+        const token = (await call('ambercast_heal', { dryRun: true }))._meta.applyToken;
+        expect(token).toMatch(/^[0-9a-f]{32}$/);
+        const result = await call('ambercast_heal', { dryRun: false, applyToken: token });
+        expect(settle).toHaveBeenCalledOnce();
+        results.push({ token, result, settle });
+      }
+      const next = queuePreparation();
+      const before = vi.mocked(prepareHeal).mock.calls.length;
+      const refused = await call('ambercast_heal', { dryRun: true });
+      expect(refused).toMatchObject({
+        isError: true,
+        content: [{ type: 'text', text: 'HEAL_PROPOSAL_CAPACITY: too many heal proposals are retained; answer pending confirmations, or retry after up to 10 minutes' }],
+        _meta: { job: { jobId: expect.any(String), status: 'completed' } },
+      });
+      expect(refused).not.toHaveProperty('structuredContent');
+      expect(refused._meta).not.toHaveProperty('applyToken');
+      expect(await call('ambercast_job_status', { jobId: refused._meta.job!.jobId })).toEqual(refused);
+      expect(prepareHeal).toHaveBeenCalledTimes(before);
+      expect(next.settle).not.toHaveBeenCalled();
+      expect(io.errors()).not.toContain('crashed unexpectedly');
+      clockFake.elapsed = 600_000;
+      for (const { token, result, settle } of results) {
+        expect(await call('ambercast_heal', { dryRun: false, applyToken: token })).toEqual(result);
+        expect(settle).toHaveBeenCalledOnce();
+      }
+      clockFake.elapsed = 600_001;
+      expect((await call('ambercast_heal', { dryRun: true }))._meta.applyToken).toMatch(/^[0-9a-f]{32}$/);
+      expect(prepareHeal).toHaveBeenCalledTimes(before + 1);
+    } finally {
+      io.stdin.end();
+      expect(await running).toBe(0);
+    }
+  }, 30_000);
+
+  it.each([
+    { age: 1_200_001, diagnostic: 'expired' },
+    { age: 1_200_002, diagnostic: 'unknown-token' },
+  ])('returns a cached undelivered token as $diagnostic on first status delivery (E6)', async ({ age, diagnostic }) => {
+    serverFake.useReal = true;
+    clockFake.elapsed = 0;
+    const io = streams();
+    const running = runMcpCommand({ dir: await fixtureDirectory(), syncWaitMs: 1, ...io });
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const settle = vi.fn(async () => healOutput());
+    vi.mocked(prepareHeal).mockImplementationOnce(async () => {
+      await gate;
+      return { hasCommits: true, cases: [], preview: healOutput, settle };
+    });
+    try {
+      await initialize(io);
+      sendRequest(io, 1, 'ambercast_heal', { dryRun: true });
+      const handle = (await response(io, 1)).result as { structuredContent: JobRecord };
+      expect(handle.structuredContent.status).toBe('working');
+      release();
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      sendRequest(io, 2, 'ambercast_job_status');
+      expect((await response(io, 2)).result).toMatchObject({
+        structuredContent: { jobs: [expect.objectContaining({ jobId: handle.structuredContent.jobId, status: 'completed' })] },
+      });
+      clockFake.elapsed = 600_001;
+      const unrelated = 'unrelated';
+      expectTokenError(await serverFake.deps!.applyHeal!(unrelated, 'authorized'), 'unknown-token');
+      clockFake.elapsed = age;
+      sendRequest(io, 3, 'ambercast_job_status', { jobId: handle.structuredContent.jobId });
+      const fetched = (await response(io, 3)).result as { _meta: { applyToken?: string } };
+      expect(fetched._meta.applyToken).toMatch(/^[0-9a-f]{32}$/);
+      sendRequest(io, 4, 'ambercast_heal', { dryRun: false, applyToken: fetched._meta.applyToken });
+      expect((await response(io, 4)).result).toMatchObject({
+        isError: true, content: [{ type: 'text', text: `HEAL_APPLY_TOKEN_INVALID: ${diagnostic}` }],
+      });
+      expect(settle).not.toHaveBeenCalled();
+    } finally {
+      release();
+      io.stdin.end();
+      expect(await running).toBe(0);
+    }
+  });
+
+  it('refuses at eight live tokens with both unanswered and queued applies (E4)', async () => {
+    serverFake.useReal = true;
+    const io = streams();
+    const running = runMcpCommand({ dir: await fixtureDirectory(), syncWaitMs: 45_000, ...io });
+    const block = vi.fn(async () => new Promise<RunCommandOutput>(trackRelease));
+    vi.mocked(runRunCommand).mockImplementationOnce(block);
+    const messages = () => io.output().split('\n').filter(Boolean).map((line) => JSON.parse(line) as Record<string, unknown>);
+    const elicitations = () => messages().filter((message) => message.method === 'elicitation/create');
+    const answer = (index: number, authorized: boolean) => {
+      const result = authorized ? { action: 'accept', content: { confirm: true } } : { action: 'decline' };
+      io.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: elicitations()[index]!.id, result })}\n`);
+    };
+    try {
+      await initialize(io, { elicitation: { form: {} } });
+      const preparations = [];
+      for (let index = 0; index < 8; index++) {
+        preparations.push(queuePreparation());
+        sendRequest(io, index + 1, 'ambercast_heal', { dryRun: true });
+        const preview = (await response(io, index + 1)).result as { _meta: { applyToken: string } };
+        expect(preview._meta.applyToken).toMatch(/^[0-9a-f]{32}$/);
+        sendRequest(io, index + 11, 'ambercast_heal', { dryRun: false, applyToken: preview._meta.applyToken });
+        await vi.waitFor(() => expect(elicitations()).toHaveLength(index + 1));
+      }
+      sendRequest(io, 21, 'ambercast_run');
+      await vi.waitFor(() => expect(block).toHaveBeenCalledOnce());
+      const next = queuePreparation();
+      sendRequest(io, 22, 'ambercast_heal', { dryRun: true });
+      sendRequest(io, 23, 'ambercast_job_status');
+      expect((await response(io, 23)).result).toMatchObject({
+        structuredContent: { jobs: expect.arrayContaining([expect.objectContaining({ tool: 'heal', status: 'working' })]) },
+      });
+      answer(0, true);
+      await vi.waitFor(() => expect(io.errors()).toContain('heal apply authorized'));
+      expect(preparations[0]!.settle).not.toHaveBeenCalled();
+      pendingReleases.splice(0).forEach((release) => release());
+      const refused = (await response(io, 22)).result as { _meta: { job: JobRecord } };
+      expect(refused).toMatchObject({
+        isError: true,
+        content: [{ type: 'text', text: 'HEAL_PROPOSAL_CAPACITY: too many heal proposals are retained; answer pending confirmations, or retry after up to 10 minutes' }],
+        _meta: { job: { status: 'completed' } },
+      });
+      expect(refused).not.toHaveProperty('structuredContent');
+      expect(refused._meta).not.toHaveProperty('applyToken');
+      sendRequest(io, 24, 'ambercast_job_status', { jobId: refused._meta.job.jobId });
+      expect((await response(io, 24)).result).toEqual(refused);
+      expect(prepareHeal).toHaveBeenCalledTimes(8);
+      expect(next.settle).not.toHaveBeenCalled();
+      expect(io.errors()).not.toContain('crashed unexpectedly');
+      await response(io, 11);
+      expect(preparations[0]!.settle).toHaveBeenCalledExactlyOnceWith('authorized');
+      sendRequest(io, 25, 'ambercast_heal', { dryRun: true });
+      expect((await response(io, 25)).result).toMatchObject({ _meta: { applyToken: expect.stringMatching(/^[0-9a-f]{32}$/) } });
+      for (let index = 1; index < 8; index++) {
+        expect(preparations[index]!.settle).not.toHaveBeenCalled();
+        answer(index, false);
+        await response(io, index + 11);
+        expect(preparations[index]!.settle).toHaveBeenCalledExactlyOnceWith('declined');
+      }
+    } finally {
+      pendingReleases.splice(0).forEach((release) => release());
+      io.stdin.end();
+      expect(await running).toBe(0);
+    }
+  });
+
+  it('refuses preview at 63 retained outcomes plus one pending token (D7)', async () => {
+    const session = await proposalSession();
+    try {
+      for (let index = 0; index < 63; index++) {
+        queuePreparation();
+        const token = await issuedToken(session.deps);
+        expect(await session.deps.applyHeal!(token, 'declined')).toMatchObject({ kind: 'report' });
+      }
+      const { settle } = queuePreparation();
+      const pending = await issuedToken(session.deps);
+      queuePreparation();
+      const prepareCount = vi.mocked(prepareHeal).mock.calls.length;
+      await expect(session.deps.healPreview({}, noProgress)).resolves.toEqual({
+        kind: 'error', code: 'HEAL_PROPOSAL_CAPACITY',
+        message: 'too many heal proposals are retained; answer pending confirmations, or retry after up to 10 minutes',
+      });
+      expect(prepareHeal).toHaveBeenCalledTimes(prepareCount);
+      expect(await session.deps.applyHeal!(pending, 'authorized')).toMatchObject({ kind: 'report' });
+      expect(settle).toHaveBeenCalledExactlyOnceWith('authorized');
+    } finally {
+      await session.close();
+    }
+  });
+
   it('issues a 32-character lowercase hex token whenever preparation has commits (TEST-D1)', async () => {
     clockFake.elapsed = 100;
     const session = await proposalSession();
@@ -1404,10 +2098,11 @@ describe('runtime/mcp-command', () => {
         settle: vi.fn(async () => healOutput()),
       });
       const unchanged = await session.deps.healPreview({}, noProgress);
-      expect(unchanged.applyToken).toBeUndefined();
+      expect('applyToken' in unchanged ? unchanged.applyToken : undefined).toBeUndefined();
       queuePreparation(vi.fn(async () => healOutput()), healOutput(2, [{ code: 'PREVIEW_FAILED' }]));
       const failed = await session.deps.healPreview({}, noProgress);
-      expect(failed.applyToken).toMatch(/^[0-9a-f]{32}$/);
+      const failedToken = 'applyToken' in failed ? failed.applyToken : undefined;
+      expect(failedToken).toMatch(/^[0-9a-f]{32}$/);
       vi.mocked(prepareHeal).mockResolvedValueOnce({
         hasCommits: true, cases: [],
         preview: () => { throw new Error('preview rendering crashed'); },
@@ -1417,7 +2112,7 @@ describe('runtime/mcp-command', () => {
       vi.mocked(prepareHeal).mockRejectedValueOnce(new Error('preview crashed'));
       await expect(session.deps.healPreview({}, noProgress)).rejects.toThrow('preview crashed');
       expectTokenError(await session.deps.applyHeal!(token, 'declined'), 'superseded');
-      expect(await session.deps.applyHeal!(failed.applyToken!, 'declined')).toMatchObject({ kind: 'report' });
+      expect(await session.deps.applyHeal!(failedToken!, 'declined')).toMatchObject({ kind: 'report' });
     } finally {
       await session.close();
     }
@@ -1663,7 +2358,7 @@ describe('runtime/mcp-command', () => {
     }
   });
 
-  it('replaces a settled report if response rendering fails, then replays that error (TEST-D4, TEST-D6)', async () => {
+  it('publishes a render failure and returns the public error on subsequent settlement calls (TEST-448-D4)', async () => {
     const session = await proposalSession();
     try {
       queuePreparation();
@@ -1675,27 +2370,95 @@ describe('runtime/mcp-command', () => {
         kind: 'error', code: 'HEAL_APPLY_FAILED', message: 'the apply crashed unexpectedly (SyntaxError)',
       });
       expect(await session.deps.beginHealApply!(token)).toEqual({ proceed: false, outcome: failure });
+      expect(await session.deps.settleHealApply!(token, 'authorized')).toEqual(failure);
       expect(await session.deps.failHealApply!(token, new TypeError('later failure'))).toEqual(failure);
     } finally {
       await session.close();
     }
   });
 
-  it('holds concurrent replay after settlement until the response renders (TEST-D6)', async () => {
+  it.each([false, true])('holds concurrent replay past expiry until rendering finishes (E5, render failure: %s)', async (renderFails) => {
+    clockFake.elapsed = 0;
     const session = await proposalSession();
     try {
-      queuePreparation();
+      const { settle } = queuePreparation();
       const token = await issuedToken(session.deps);
       expect((await session.deps.beginHealApply!(token)).proceed).toBe(true);
       const report = await session.deps.settleHealApply!(token, 'authorized');
+      clockFake.elapsed += 600_001;
       let replayReturned = false;
       const replay = session.deps.beginHealApply!(token).then((value) => { replayReturned = true; return value; });
-      await Promise.resolve();
+      await new Promise<void>((resolve) => setImmediate(resolve));
       expect(replayReturned).toBe(false);
-      session.deps.finalizeHealApply!(token);
-      expect(await replay).toEqual({ proceed: false, outcome: report });
+      let published = report;
+      if (renderFails) {
+        published = await session.deps.failHealApply!(token, new SyntaxError('private'));
+        expect(published).toEqual({ kind: 'error', code: 'HEAL_APPLY_FAILED', message: 'the apply crashed unexpectedly (SyntaxError)' });
+      } else {
+        await session.deps.finalizeHealApply!(token);
+      }
+      expect(await replay).toEqual({ proceed: false, outcome: published });
+      expectTokenError(await session.deps.applyHeal!(token, 'authorized'), 'expired');
+      expect(settle).toHaveBeenCalledOnce();
     } finally {
       await session.close();
+    }
+  });
+
+  it.each([false, true])('replies identically to duplicate MCP callers after delayed publication (E5, render failure: %s)', async (fails) => {
+    serverFake.useReal = true;
+    clockFake.elapsed = 0;
+    const io = streams();
+    const running = runMcpCommand({ dir: await fixtureDirectory(), syncWaitMs: 45_000, ...io });
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const rendered = healOutput();
+    if (fails) Object.defineProperty(rendered.envelope, 'toJSON', {
+      value: () => { throw new SyntaxError('private rendering details'); },
+    });
+    const { settle } = queuePreparation(vi.fn(async () => rendered));
+    try {
+      await initialize(io);
+      const deps = serverFake.deps!;
+      const finalize = deps.finalizeHealApply!;
+      const fail = deps.failHealApply!;
+      const begin = vi.spyOn(deps, 'beginHealApply');
+      const publish = vi.spyOn(deps, fails ? 'failHealApply' : 'finalizeHealApply');
+      if (fails) {
+        vi.spyOn(deps, 'failHealApply').mockImplementation(async (token, error) => {
+          await gate;
+          return fail(token, error);
+        });
+      } else {
+        vi.spyOn(deps, 'finalizeHealApply').mockImplementation(async (token) => {
+          await gate;
+          await finalize(token);
+        });
+      }
+      sendRequest(io, 1, 'ambercast_heal', { dryRun: true });
+      const preview = (await response(io, 1)).result as { _meta: { applyToken: string } };
+      const args = { dryRun: false, applyToken: preview._meta.applyToken };
+      expect(args.applyToken).toMatch(/^[0-9a-f]{32}$/);
+      sendRequest(io, 2, 'ambercast_heal', args);
+      await vi.waitFor(() => expect(publish).toHaveBeenCalledOnce());
+      clockFake.elapsed = 600_001;
+      sendRequest(io, 3, 'ambercast_heal', args);
+      await vi.waitFor(() => expect(begin).toHaveBeenCalledTimes(2));
+      expect(io.output().split('\n').filter(Boolean).map((line) => JSON.parse(line))).not.toContainEqual(
+        expect.objectContaining({ id: 3 }),
+      );
+      release();
+      const first = (await response(io, 2)).result;
+      expect(first).toMatchObject(fails
+        ? { isError: true, content: [{ type: 'text', text: 'HEAL_APPLY_FAILED: the apply crashed unexpectedly (SyntaxError)' }] }
+        : { isError: false, structuredContent: rendered.envelope });
+      expect((await response(io, 3)).result).toEqual(first);
+      expect(settle).toHaveBeenCalledOnce();
+      expect(publish).toHaveBeenCalledOnce();
+    } finally {
+      release();
+      io.stdin.end();
+      expect(await running).toBe(0);
     }
   });
 

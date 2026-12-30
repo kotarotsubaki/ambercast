@@ -61,7 +61,7 @@ Start the client from a project where ambercast is installed, so `npx --no-insta
 | Report `outputSchema` published | `outputSchema` omitted |
 | Heal preview only | Two-stage heal uses `applyToken` |
 | Synchronous calls only | Long calls return jobs; status without ID lists jobs |
-| MCP errors unspecified | `HEAL_APPLY_TOKEN_INVALID`, `HEAL_APPLY_FAILED`, `JOB_NOT_FOUND`, and `JOB_FAILED` have a separate error response |
+| MCP errors unspecified | `HEAL_APPLY_TOKEN_INVALID`, `HEAL_APPLY_FAILED`, `HEAL_PROPOSAL_CAPACITY`, `JOB_NOT_FOUND`, and `JOB_FAILED` have a separate error response |
 | CLI input flags unspecified | Tool inputs exclude `headed`, `list`, `stale`, `json`, `yes`, and `configPath` |
 | Exit code inferred from report | `_meta.exitCode` carries it explicitly |
 

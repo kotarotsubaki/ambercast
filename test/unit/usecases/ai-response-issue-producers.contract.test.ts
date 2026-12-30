@@ -3,36 +3,8 @@ import { fileURLToPath } from 'node:url';
 import * as ts from 'typescript';
 import { describe, expect, test } from 'vitest';
 
-/**
- * Source-contract check per #492: confirms, by parsing the producer source
- * files themselves rather than importing their types, that each actual
- * producer's AI-response-issue vocabulary carries both halves of the
- * independent subset proof the design comment requires — a central reverse
- * tripwire (`Record<Exclude<ProducerUnion, AiResponseIssueCode>, never>`)
- * and every one of that producer's own `code`-typed construction sites bound
- * to its own union rather than derived from `AiResponseIssueCode`. A type
- * test alone cannot distinguish "the guard exists" from "the guard exists
- * but nothing real is bound to it": a binding derived from the report
- * vocabulary itself, such as `Extract<AiResponseIssueCode, '...'>`, stays
- * vacuously well-typed next to an intact guard, because it is defined *in
- * terms of* the very vocabulary the guard is supposed to check it against
- * (#492). Each producer therefore
- * gets two independent presence checks below, each proven sensitive by its
- * own in-memory mutation (never a rewrite of the file on disk): removing the
- * guard's text must make the guard check report absent, and reverting one
- * binding's text back to `AiResponseIssueCode` must make the binding check
- * report absent for that producer — independently of each other, since a
- * single combined check could not tell which half had regressed.
- */
-
-type ProducerSpec = {
-  readonly name: string;
-  readonly filePath: string;
-  readonly producerUnion: string;
-  readonly expectedBindingCount: number;
-  readonly findCodeTypeNodes: (sourceFile: ts.SourceFile) => ts.TypeNode[];
-};
-
+// The reverse guard proves vocabulary membership only when the vocabulary is
+// independent and the construction sites use the issue types it constrains.
 function repoPath(relativePath: string): string {
   return fileURLToPath(new URL(`../../../${relativePath}`, import.meta.url));
 }
@@ -43,6 +15,10 @@ function readSource(relativePath: string): string {
 
 function parseSource(source: string, fileName: string): ts.SourceFile {
   return ts.createSourceFile(fileName, source, ts.ScriptTarget.ES2023, true);
+}
+
+function matchesTypeText(node: ts.TypeNode | undefined, expected: string): boolean {
+  return node?.getText().replace(/\s/g, '') === expected.replace(/\s/g, '');
 }
 
 function isReverseGuardType(typeNode: ts.TypeNode, producerUnion: string): boolean {
@@ -59,7 +35,7 @@ function isReverseGuardType(typeNode: ts.TypeNode, producerUnion: string): boole
   const excludeFirst = excludeArgs[0];
   const excludeSecond = excludeArgs[1];
   if (excludeFirst === undefined || excludeSecond === undefined) return false;
-  return excludeFirst.getText() === producerUnion && excludeSecond.getText() === 'AiResponseIssueCode';
+  return matchesTypeText(excludeFirst, producerUnion) && matchesTypeText(excludeSecond, 'AiResponseIssueCode');
 }
 
 function hasEmptyObjectInitializer(declaration: ts.VariableDeclaration): boolean {
@@ -92,141 +68,186 @@ function findReverseGuardNode(sourceFile: ts.SourceFile, producerUnion: string):
   return found;
 }
 
-function isOwnBindingType(typeNode: ts.TypeNode, producerUnion: string): boolean {
-  if (typeNode.getText() === producerUnion) return true;
-  if (ts.isTypeReferenceNode(typeNode) && typeNode.typeName.getText() === 'Extract') {
-    const args = typeNode.typeArguments;
-    return args !== undefined && args.length >= 1 && args[0]!.getText() === producerUnion;
-  }
-  return false;
-}
 
-function findPropertySignatureType(
-  sourceFile: ts.SourceFile,
-  isOwner: (node: ts.Node) => node is ts.InterfaceDeclaration | ts.TypeAliasDeclaration,
-  propertyName: string,
-): ts.TypeNode[] {
-  const results: ts.TypeNode[] = [];
-  const membersOf = (owner: ts.InterfaceDeclaration | ts.TypeAliasDeclaration): readonly ts.TypeElement[] => (
-    ts.isInterfaceDeclaration(owner) ? owner.members : (ts.isTypeLiteralNode(owner.type) ? owner.type.members : [])
-  );
-  const visit = (node: ts.Node): void => {
-    if (isOwner(node)) {
-      for (const member of membersOf(node)) {
-        if (ts.isPropertySignature(member) && member.type !== undefined && member.name.getText() === propertyName) {
-          results.push(member.type);
-        }
-      }
-    }
+function findNodes<T extends ts.Node>(
+  root: ts.Node,
+  matches: (node: ts.Node) => node is T,
+): T[] {
+  const nodes: T[] = [];
+  function visit(node: ts.Node): void {
+    if (matches(node)) nodes.push(node);
     ts.forEachChild(node, visit);
-  };
-  visit(sourceFile);
-  return results;
+  }
+  visit(root);
+  return nodes;
 }
 
-const elementIntentSpec: ProducerSpec = {
-  name: 'element-intent-policy.ts (ElementIntentIssueCode)',
-  filePath: 'src/usecases/element-intent-policy.ts',
-  producerUnion: 'ElementIntentIssueCode',
-  expectedBindingCount: 1,
-  findCodeTypeNodes: (sourceFile) => findPropertySignatureType(
-    sourceFile,
-    (node): node is ts.InterfaceDeclaration => ts.isInterfaceDeclaration(node) && node.name.text === 'ElementIntentIssue',
-    'code',
-  ),
-};
-
-const secretNamingSpec: ProducerSpec = {
-  name: 'secret-naming.ts (SecretNamingIssueCode)',
-  filePath: 'src/usecases/secret-naming.ts',
-  producerUnion: 'SecretNamingIssueCode',
-  expectedBindingCount: 2,
-  findCodeTypeNodes: (sourceFile) => {
-    const results: ts.TypeNode[] = [];
-    const visit = (node: ts.Node): void => {
-      if (
-        ts.isVariableDeclaration(node)
-        && (node.name.getText() === 'invalidIssues' || node.name.getText() === 'targetIssues')
-        && node.type !== undefined
-        && ts.isArrayTypeNode(node.type)
-        && ts.isTypeLiteralNode(node.type.elementType)
-      ) {
-        for (const member of node.type.elementType.members) {
-          if (ts.isPropertySignature(member) && member.type !== undefined && member.name.getText() === 'code') {
-            results.push(member.type);
-          }
-        }
-      }
-      ts.forEachChild(node, visit);
-    };
-    visit(sourceFile);
-    return results;
+const producers = [
+  {
+    file: 'element-intent-policy',
+    union: 'ElementIntentIssueCode',
+    issues: [['ElementIntentIssue', 'ElementIntentIssueCode']],
+    arrays: [],
   },
+  {
+    file: 'secret-naming',
+    union: 'SecretNamingIssueCode',
+    issues: [
+      ['SecretNotProjectedIssue', "Extract<SecretNamingIssueCode, 'secret-allowed-name-not-projected'>"],
+      ['SecretTargetConflictIssue', "Extract<SecretNamingIssueCode, 'secret-conflicting-target-names'>"],
+    ],
+    arrays: [
+      ['invalidIssues', 'SecretNotProjectedIssue'],
+      ['targetIssues', 'SecretTargetConflictIssue'],
+    ],
+  },
+  {
+    file: 'generate',
+    union: 'TextEqualsSelfQuoteIssueCode',
+    issues: [['TextEqualsSelfQuoteIssue', 'TextEqualsSelfQuoteIssueCode']],
+    arrays: [],
+  },
+] as const;
+
+function replaceNode(node: ts.Node, replacement: string): string {
+  const source = node.getSourceFile().text;
+  const mutated = source.slice(0, node.getStart()) + replacement + source.slice(node.getEnd());
+  expect(mutated).not.toBe(source);
+  return mutated;
+}
+
+function isStringLiteralType(node: ts.TypeNode): boolean {
+  return ts.isLiteralTypeNode(node) && ts.isStringLiteral(node.literal);
+}
+
+type Rule = {
+  name: string;
+  node: ts.Node | undefined;
+  accepts: boolean;
+  replacements: string[];
 };
 
-const selfQuoteSpec: ProducerSpec = {
-  name: 'generate.ts (TextEqualsSelfQuoteIssueCode)',
-  filePath: 'src/usecases/generate.ts',
-  producerUnion: 'TextEqualsSelfQuoteIssueCode',
-  expectedBindingCount: 1,
-  findCodeTypeNodes: (sourceFile) => findPropertySignatureType(
-    sourceFile,
-    (node): node is ts.TypeAliasDeclaration => (
-      ts.isTypeAliasDeclaration(node) && node.name.text === 'TextEqualsSelfQuoteIssue' && ts.isTypeLiteralNode(node.type)
-    ),
-    'code',
-  ),
-};
+describe.each(producers)('$file ($union)', ({ file, union, issues, arrays }) => {
+  const path = `src/usecases/${file}.ts`;
+  const parse = (source: string) => parseSource(source, path);
+  const constructorName = 'ElementIntentAttributionError';
 
-describe.each([elementIntentSpec, secretNamingSpec, selfQuoteSpec])('$name', (spec: ProducerSpec) => {
-  test('declares an independent reverse subset guard', () => {
-    const sourceFile = parseSource(readSource(spec.filePath), spec.filePath);
-    expect(findReverseGuardNode(sourceFile, spec.producerUnion)).toBeDefined();
-  });
+  function rules(source: ts.SourceFile) {
+    const aliases = findNodes(source, ts.isTypeAliasDeclaration);
+    const unionType = aliases.find((alias) => alias.name.text === union)?.type;
+    const entries: Rule[] = [{
+      name: 'producer union',
+      node: unionType,
+      accepts: unionType !== undefined && (ts.isUnionTypeNode(unionType)
+        ? unionType.types.every(isStringLiteralType)
+        : isStringLiteralType(unionType)),
+      replacements: [`Extract<AiResponseIssueCode, ${unionType?.getText()}>`],
+    }];
 
-  test('binds every one of its own issue-code construction sites to the producer-owned union', () => {
-    const sourceFile = parseSource(readSource(spec.filePath), spec.filePath);
-    const codeTypeNodes = spec.findCodeTypeNodes(sourceFile);
-    expect(codeTypeNodes.length).toBe(spec.expectedBindingCount);
-    for (const typeNode of codeTypeNodes) {
-      expect(isOwnBindingType(typeNode, spec.producerUnion)).toBe(true);
+    for (const [name, expected] of issues) {
+      const owners = [...aliases, ...findNodes(source, ts.isInterfaceDeclaration)]
+        .filter((owner) => owner.name.text === name);
+      const members = owners.flatMap((owner) => ts.isInterfaceDeclaration(owner)
+        ? [...owner.members]
+        : ts.isTypeLiteralNode(owner.type) ? [...owner.type.members] : []);
+      const codes = members.filter(ts.isPropertySignature).filter((member) => member.name.getText() === 'code');
+      const node = codes[0]?.type;
+      entries.push({
+        name: `${name}.code`,
+        node,
+        accepts: codes.length === 1 && matchesTypeText(node, expected),
+        replacements: ['AiResponseIssueCode', ...(expected.startsWith('Extract<') ? [union] : [])],
+      });
     }
+
+    function binding(root: ts.Node | undefined, name: string, expected: string, replacements: string[]): void {
+      const declarations = (root ? findNodes(root, ts.isVariableDeclaration) : [])
+        .filter((declaration) => declaration.name.getText() === name);
+      const node = declarations[0]?.type;
+      entries.push({
+        name,
+        node,
+        accepts: declarations.length === 1 && matchesTypeText(node, expected),
+        replacements,
+      });
+    }
+
+    for (const [name, issue] of arrays) {
+      const other = arrays.find(([otherName]) => name !== otherName)![1];
+      binding(source, name, `${issue}[]`, [
+        'AiResponseIssueCode[]',
+        `${other}[]`,
+        '{ code: SecretNamingIssueCode; path: AiResponseIssuePath; stepId: StepId }[]',
+      ]);
+    }
+
+    if (file === 'generate') {
+      const functions = findNodes(source, ts.isFunctionDeclaration)
+        .filter((declaration) => declaration.name?.text === 'rejectTextEqualsSelfQuote');
+      const scope = functions[0];
+      binding(scope, 'issue', 'TextEqualsSelfQuoteIssue', [
+        'AiResponseIssueCode',
+        'ElementIntentIssue',
+        '{ code: AiResponseIssueCode; path: string[]; message: string }',
+      ]);
+      const calls = (scope ? findNodes(scope, ts.isNewExpression) : [])
+        .filter((call) => call.expression.getText() === constructorName);
+      const node = calls[0]?.arguments?.[0];
+      entries.push({
+        name: 'constructor argument',
+        node,
+        accepts: functions.length === 1 && calls.length === 1 && node !== undefined
+          && ts.isArrayLiteralExpression(node) && node.elements.length === 1
+          && ts.isIdentifier(node.elements[0]!) && node.elements[0]!.text === 'issue',
+        replacements: ["[{ code: 'text-equals-self-quote', path: [], message: 'Self quote' }]"],
+      });
+    }
+    return entries;
+  }
+
+  test('declares an independent reverse subset guard', () => {
+    expect(findReverseGuardNode(parse(readSource(path)), union)).toBeDefined();
   });
 
-  test('reports the guard absent, but leaves binding detection unaffected, once the guard text is removed from an in-memory copy', () => {
-    const source = readSource(spec.filePath);
-    const sourceFile = parseSource(source, spec.filePath);
-    const guardNode = findReverseGuardNode(sourceFile, spec.producerUnion);
-    expect(guardNode).toBeDefined();
-    const bindingBeforeMutation = spec.findCodeTypeNodes(sourceFile).map(
-      (node) => isOwnBindingType(node, spec.producerUnion),
-    );
-
-    const mutatedSource = source.slice(0, guardNode!.getFullStart()) + source.slice(guardNode!.getEnd());
-    const mutatedSourceFile = parseSource(mutatedSource, spec.filePath);
-    expect(findReverseGuardNode(mutatedSourceFile, spec.producerUnion)).toBeUndefined();
-
-    const bindingAfterMutation = spec.findCodeTypeNodes(mutatedSourceFile).map(
-      (node) => isOwnBindingType(node, spec.producerUnion),
-    );
-    expect(bindingAfterMutation).toEqual(bindingBeforeMutation);
+  test('binds every construction site and issue code to the producer vocabulary', () => {
+    expect(rules(parse(readSource(path))).filter((rule) => !rule.accepts).map((rule) => rule.name)).toEqual([]);
   });
 
-  test('reports the first binding site absent, but leaves the guard unaffected, once that site is reverted to AiResponseIssueCode in an in-memory copy', () => {
-    const source = readSource(spec.filePath);
-    const sourceFile = parseSource(source, spec.filePath);
-    const guardFoundBeforeMutation = findReverseGuardNode(sourceFile, spec.producerUnion) !== undefined;
-    const codeTypeNodes = spec.findCodeTypeNodes(sourceFile);
-    const target = codeTypeNodes[0]!;
-    const mutatedSource = (
-      source.slice(0, target.getStart(sourceFile)) + 'AiResponseIssueCode' + source.slice(target.getEnd())
-    );
-    const mutatedSourceFile = parseSource(mutatedSource, spec.filePath);
-    const mutatedCodeTypeNodes = spec.findCodeTypeNodes(mutatedSourceFile);
-    expect(mutatedCodeTypeNodes.length).toBe(spec.expectedBindingCount);
-    expect(isOwnBindingType(mutatedCodeTypeNodes[0]!, spec.producerUnion)).toBe(false);
+  if (file === 'secret-naming') {
+    test('accepts an equivalent multiline code annotation', () => {
+      const source = parse(readSource(path));
+      const rule = rules(source).find((entry) => entry.name === 'SecretNotProjectedIssue.code');
+      expect(rule?.node).toBeDefined();
+      const reformatted = parse(replaceNode(rule!.node!, `Extract <
+        SecretNamingIssueCode,
+        'secret-allowed-name-not-projected'
+      >`));
+      expect(rules(reformatted).filter((entry) => !entry.accepts).map((entry) => entry.name)).toEqual([]);
+    });
+  }
 
-    const guardFoundAfterMutation = findReverseGuardNode(mutatedSourceFile, spec.producerUnion) !== undefined;
-    expect(guardFoundAfterMutation).toBe(guardFoundBeforeMutation);
+  test('removing the guard leaves every binding and vocabulary check unaffected', () => {
+    const source = parse(readSource(path));
+    const guard = findReverseGuardNode(source, union);
+    expect(guard).toBeDefined();
+    const mutated = parse(replaceNode(guard!, ''));
+    expect(findReverseGuardNode(mutated, union)).toBeUndefined();
+    expect(rules(mutated).map((rule) => rule.accepts)).toEqual(rules(source).map((rule) => rule.accepts));
+  });
+
+  test('rejects each mutated binding or vocabulary rule independently', () => {
+    const source = parse(readSource(path));
+
+    expect(rules(source).every((rule) => rule.accepts)).toBe(true);
+    expect(findReverseGuardNode(source, union)).toBeDefined();
+    for (const rule of rules(source)) {
+      for (const replacement of rule.replacements) {
+        expect(rule.node).toBeDefined();
+        const mutated = parse(replaceNode(rule.node!, replacement));
+        expect(rules(mutated).filter((entry) => !entry.accepts).map((entry) => entry.name), replacement)
+          .toEqual([rule.name]);
+        expect(findReverseGuardNode(mutated, union)).toBeDefined();
+      }
+    }
   });
 });

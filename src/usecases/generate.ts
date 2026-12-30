@@ -202,8 +202,11 @@ type PrepareInstructionCoveredStepsResult =
  */
 export type TextEqualsSelfQuoteIssueCode = 'text-equals-self-quote';
 
-/** Retryable refusal when one assertion uses its target quote as its expected value. */
-type TextEqualsSelfQuoteIssue = {
+/**
+ * Rejects the assertion when the expected text and target intent quote match after name normalization,
+ * regardless of their origin. The same words cannot serve as evidence for both roles. The refusal is retryable.
+ */
+export type TextEqualsSelfQuoteIssue = {
   readonly code: TextEqualsSelfQuoteIssueCode;
   readonly path: readonly (string | number)[];
   readonly message: string;
@@ -246,11 +249,8 @@ class ElementIntentAttributionError extends Error {
  */
 function rejectTextEqualsSelfQuote(text: string, quoteText: string, stepId: string): void {
   if (normalizeName(text) === normalizeName(quoteText)) {
-    throw new ElementIntentAttributionError([{
-      code: 'text-equals-self-quote',
-      path: ['text'],
-      message: 'Expected text must differ from the target intent quote.',
-    }], stepId);
+    const issue: TextEqualsSelfQuoteIssue = { code: 'text-equals-self-quote', path: ['text'], message: 'Expected text must differ from the target intent quote.' };
+    throw new ElementIntentAttributionError([issue], stepId);
   }
 }
 

@@ -102,3 +102,24 @@
 .ac-flow .ac-flow-cond{font-size:13px;color:var(--ac-flow-muted)}
 .ac-flow .ac-flow-cond b{color:var(--ac-flow-text);font-weight:700}
 @media (max-width:420px){.ac-flow .ac-flow-meter{grid-template-columns:1fr;gap:6px}}
+/* ::backdrop needs its own rule because Starlight defines the overlay variable on the pseudo-element itself.
+ * Nested rows change background on hover and focus, so their excerpts need the stronger gray
+ * to maintain 4.5:1 contrast. Top-level excerpts keep the design's quieter gray because their
+ * background stays the same. Hover must never override the keyboard focus appearance.
+ * The full-screen dialog already offers a Cancel button, so it needs no ESC hint. */
+site-search dialog::backdrop{background-color:var(--ac-scrim)}
+site-search dialog{background:var(--sl-color-black)}
+#starlight__search .pagefind-ui__search-input{height:56px;font-size:var(--sl-text-lg)}
+#starlight__search .pagefind-ui__form::before{top:calc(28px - 9px * var(--pagefind-ui-scale))}
+#starlight__search .pagefind-ui__search-clear{height:50px}
+#starlight__search .pagefind-ui__message{font:500 var(--sl-text-xs)/1.2 var(--sl-font-mono);letter-spacing:.12em;text-transform:uppercase;color:var(--sl-color-gray-3)}
+#starlight__search .pagefind-ui__result-excerpt{font-size:var(--sl-text-sm);color:var(--sl-color-gray-3)}
+#starlight__search .pagefind-ui__result-nested:is(:hover,:focus-within) .pagefind-ui__result-excerpt{color:var(--sl-color-gray-2)}
+#starlight__search .pagefind-ui__result-inner>.pagefind-ui__result-excerpt{margin:0;padding:var(--sl-search-result-nested-pad-block) var(--sl-search-result-pad-inline-end);padding-inline-start:var(--sl-search-result-pad-inline-start);background:var(--sl-color-black)}
+#starlight__search .pagefind-ui__result-title:not(:where(.pagefind-ui__result-nested *)):hover:not(:focus-within),#starlight__search .pagefind-ui__result-nested:hover:not(:focus-within){background:var(--sl-color-gray-6)}
+#starlight__search mark{color:var(--sl-color-white);text-decoration:underline;text-decoration-color:var(--sl-color-gray-4);text-underline-offset:3px}
+@media (min-width:50rem){
+  site-search dialog{border-radius:14px}
+  #starlight__search{--sl-search-cancel-space:3.5rem}
+  #starlight__search .pagefind-ui__form::after{content:"ESC" / "";position:absolute;inset-inline-end:0;top:28px;transform:translateY(-50%);border:1px solid var(--sl-color-hairline);border-radius:6px;padding:.25rem .5rem;color:var(--sl-color-gray-3);font:500 var(--sl-text-xs)/1 var(--sl-font-mono);pointer-events:none}
+}

@@ -203,6 +203,7 @@ describe('buildRunReport', () => {
         caseId: 'login.test.md',
         message: error.message,
         ...(_errorKind === 'browser-launch-failed' ? { hint: 'Install Chromium by running `npx playwright install chromium`, then retry.' } : {}),
+        ...(code === 'AI_RESPONSE_INVALID' ? { hint: "The AI provider returned a response that ambercast could not use. Run the command again. If it keeps failing, check the error details if present, and try another AI provider if you have one." } : {}),
         ...(_errorKind === 'unexpected-crash' ? { details: { cause: { name: 'Error' } } } : {}),
       }]);
       expect(output.envelope.reportPersistence).toBe('not-attempted');

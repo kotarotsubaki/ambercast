@@ -2142,6 +2142,7 @@ describe('generate', () => {
       details: code === 'AI_RESPONSE_INVALID'
         ? { issues: [], attempts: expectedAttempts }
         : { attempts: expectedAttempts },
+      ...(code === 'AI_RESPONSE_INVALID' ? { hint: "The AI provider returned a response that ambercast could not use. Run the command again. If it keeps failing, check the error details if present, and try another AI provider if you have one." } : {}),
     }]);
     expect(envelope.summary).toEqual({ total: 2, passed: 1, failed: 0, errored: 1, skipped: 0 });
     assertDiagnosable(envelope);

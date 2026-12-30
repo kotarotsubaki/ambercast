@@ -67,8 +67,7 @@ export function renderLlmsTxt(pages, siteDescription) {
  * internal whitespace; the page separators and trailing newline are byte-stable.
  *
  * @param {Array<{ title: string, status: 'available' | 'planned', url: string, body: string }>} pages
- * Ordered locale page records, with any page-specific inflation, such as the how-it-works cycle
- * figure, already applied.
+ * Ordered locale page records with bodies assembled by {@link buildLlmsBody}.
  * @returns {string} `llms-full.txt` content with byte-stable page separators.
  */
 export function renderLlmsFullTxt(pages) {
@@ -178,7 +177,84 @@ export function inflateHowItWorks(mdxSource, figureJson) {
   }).join('');
 }
 
+/**
+ * Converts the supported MDX forms in an LF-normalized body. The site uses a small set of
+ * whole-line forms, so line-based rules preserve the surrounding Markdown without adding an
+ * MDX parser. Fenced examples stay verbatim because they may intentionally show MDX syntax.
+ * Exact whole-line rules define which declarations and components the converter accepts.
+ * The residue check catches unsupported forms before they reach the published corpus. It
+ * skips inline code and checks for leading import/export declarations and unescaped
+ * braces ({) or tag openers (< followed by an ASCII letter, /, or >). A preceding
+ * backslash escapes the opener or brace. Heading anchors are restored after validation.
+ *
+ * @param {string} body LF-normalized MDX body.
+ * @param {string} sourceName Source path to identify in diagnostics.
+ * @returns {string} Converted Markdown body.
+ * @throws {Error} If unsupported MDX remains, identifying the source and offending line.
+ */
+function convertMdxBody(body, sourceName) {
+  return splitFencedCodeRegions(body).map((region) => {
+    if (region.isCode) return region.text;
+
+    return region.text.split('\n').map((sourceLine, index, lines) => {
+      if (/^(?:import .* from '[^']*';|export const [A-Za-z_]\w* = .*;|<\/?Steps>)$/s.test(sourceLine)) return '';
+
+      const line = sourceLine.replace(
+        /^<LinkCard title="([^"\[\]]*)" href="([^"\s()<>]*)" description="([^"]*)" \/>$/,
+        (_match, title, href, description) => `- [${title}](${href}): ${description}`
+      );
+      const hasMdxSyntax = splitByCodeRegions(line).some((part) =>
+        !part.isCode && /(^|[^\\])(?:<(?=[a-zA-Z\/>])|\{)/.test(part.text)
+      );
+      if (hasMdxSyntax || line.startsWith('import ') || line.startsWith('export ')) {
+        throw new Error(`Unsupported MDX in ${sourceName}: ${line}. Add a conversion rule in website/scripts/lib/llms.mjs.`);
+      }
+      const heading = line.replace(
+        /^( {0,3}(?:\d+\. )?#{1,6} .*?)\\\{(#[a-z0-9-]+)\}[ \t]*$/s,
+        '$1{$2}'
+      );
+      return heading + (index < lines.length - 1 ? '\n' : '');
+    }).join('');
+  }).join('');
+}
+
+/**
+ * Assembles a page body for the full llms corpus. Markdown sources pass through unchanged,
+ * including a Markdown source with the `how-it-works` slug. MDX sources are converted to Markdown,
+ * with the locale's cycle figure expanded on the `how-it-works` page.
+ *
+ * @remarks
+ * Normalize CRLF in MDX before either transform so both can recognize closing fences and keep
+ * code examples out of prose conversion. Expand the cycle figure before general conversion so
+ * its dedicated validation still sees the imports and component tag.
+ *
+ * @param {object} options - Page source and locale figure data.
+ * @param {string} options.slug - Canonical locale-free page slug.
+ * @param {string} options.sourceName - Source file path, including its extension, used to select
+ * conversion and identify the page in conversion errors.
+ * @param {string} options.body - Page body with frontmatter removed.
+ * @param {Parameters<typeof inflateHowItWorks>[1]} options.figureJson - Locale-specific cycle
+ * data used only for the `how-it-works` MDX page.
+ * @returns {string} Markdown body ready for full-corpus rendering.
+ * @throws {Error} If unsupported MDX remains or the cycle figure source or data fails validation.
+ * @example
+ * buildLlmsBody({ slug: 'guide', sourceName: 'guide.mdx', body: '<Steps>\n1. Start\n</Steps>' });
+ */
+export function buildLlmsBody({ slug, sourceName, body, figureJson }) {
+  if (!sourceName.endsWith('.mdx')) {
+    return body;
+  }
+
+  let converted = body.replace(/\r\n/g, '\n');
+
+  if (slug === 'how-it-works') {
+    converted = inflateHowItWorks(converted, figureJson);
+  }
+
+  return convertMdxBody(converted, sourceName);
+}
+
 function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
-import { splitByCodeRegions } from './wikilinks.mjs';
+import { splitByCodeRegions, splitFencedCodeRegions } from './wikilinks.mjs';

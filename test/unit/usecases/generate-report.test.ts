@@ -143,6 +143,7 @@ describe('buildGenerateReport', () => {
         code,
         caseId: 'login.test.md',
         message: error.message,
+        ...(code === 'AI_RESPONSE_INVALID' ? { hint: "The AI provider returned a response that ambercast could not use. Run the command again. If it keeps failing, check the error details if present, and try another AI provider if you have one." } : {}),
       }]);
       expect(output.envelope.results[0]).toEqual({
         id: 'login.test.md',

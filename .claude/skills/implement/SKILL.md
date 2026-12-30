@@ -96,3 +96,35 @@ Two situations recur often enough in this repo's CodeRabbit usage to need a fixe
 - Teammates run Codex synchronously (no `--background`): an in-process teammate cannot own background work ("a teammate's background work can't outlive the lead's process") and may never receive a completion wake-up (upstream claude-code#23415 family). Background delegation belongs to the lead session only.
 - A watchdog (`.claude/hooks/watch_progress.py`, armed automatically at every turn end as an asyncRewake Stop hook) force-wakes the lead — even from idle — when the flow makes no progress for 12 minutes. On a watchdog wake: check Codex jobs and teammate status, re-engage idle teammates by name via SendMessage (idle teammates are hidden, not stopped); if one stays unresponsive, surface it to the maintainer. Then continue the flow.
 - Escape hatches: `AMBERCAST_GUARD_STOP=0` disables the continuation guard; `AMBERCAST_WATCHDOG=0` disables the watchdog. Set both to disable the Stop-hook machinery entirely. Setting `AMBERCAST_GUARD_STOP=0` on a delegated `codex exec` run is the sanctioned use of that switch.
+
+## Delegated edit check
+
+```text
+python3 -B .claude/hooks/check_delegated_edits.py --snapshot > <file outside the repository>
+python3 -B .claude/hooks/check_delegated_edits.py --since <that file>
+python3 -B .claude/hooks/check_delegated_edits.py --base <ref>
+```
+
+For a delegation that writes without project hooks, including a local worker or a Claude-driven `codex exec`, run `--snapshot` immediately before delegating and `--since` immediately after the delegate has ended, even if it failed or timed out.
+If `--snapshot` fails, do not delegate.
+The driver changes no file or state between the two checks.
+Confirm that the delegated process has ended before checking its edits. If you cannot confirm it, treat the check as exit 1.
+Immediately before recording `step08_docs_review=done`, run `--base` against `main` or the parent layer.
+Log one line per result and keep the log write until after the check.
+The checker prints a path as a JSON string if it contains a nonprintable character or starts with a double quote.
+A native `ambercast_worker` is exempt only when a probe allows an eligible source edit and blocks a test edit for `step08_docs_review`.
+
+On a non-zero exit, leave the step incomplete and apply the first matching rule below.
+
+1. On exit 1, revert nothing. Fix the cause and rerun the check, or record `paused=true` if the cause cannot be fixed.
+2. If `.claude/impl/` or `HEAD` changed, revert nothing, record `paused=true`, and report.
+3. For `--since` path violations, revert only paths absent from the snapshot. If a violating path is in the snapshot, leave it untouched, record `paused=true`, and report.
+   Limit each revert to a single file path.
+   If the violating path or its `HEAD` entry is a directory, or a parent of the path is a symlink, leave the path untouched, record `paused=true`, and report.
+   Restore a path present in `HEAD` with `git --literal-pathspecs restore --source=HEAD --staged --worktree -- <path>`.
+   For a path absent from `HEAD`, remove it from the index if staged with `git --literal-pathspecs rm -f --cached -- <path>`, then delete it from the worktree.
+   After reverting, require `--since` to exit 0 before fixing the instruction and re-delegating.
+   A second violation on the same task counts as two worker failures and moves to the next tier.
+4. For `--base` violations, revert nothing, record `paused=true`, and report.
+
+Write `paused=true` only to a regular state file reached without following any symlink. Otherwise report and stop.

@@ -27,3 +27,35 @@
 - Step 12's reviewer receives the plan/spec, the diff, and the repository's static rule files to verify against, never the delegation prompt or implementer transcript; the review includes a plan-to-diff traceability check.
 - The implementation log records the over-reporting count (GAPs the plan/spec would have resolved) and under-reporting count (undisclosed decisions review surfaced).
 - User-facing docs are a deliverable: the plan's `## Docs impact` section and the step 12 docs-impact gate (`website/scripts/docs-impact.mjs`) decide which README, website (all locales), AGENTS.md, SKILL.md, and docs/spec passages change; a spec's hand-written doc list is an input to that section, never a substitute for it.
+
+## Delegated edit check
+
+```text
+python3 -B .claude/hooks/check_delegated_edits.py --snapshot > <file outside the repository>
+python3 -B .claude/hooks/check_delegated_edits.py --since <that file>
+python3 -B .claude/hooks/check_delegated_edits.py --base <ref>
+```
+
+For a delegation that writes without project hooks, including a local worker or a Claude-driven `codex exec`, run `--snapshot` immediately before delegating and `--since` immediately after the delegate has ended, even if it failed or timed out.
+If `--snapshot` fails, do not delegate.
+The driver changes no file or state between the two checks.
+Confirm that the delegated process has ended before checking its edits. If you cannot confirm it, treat the check as exit 1.
+Immediately before recording `step08_docs_review=done`, run `--base` against `main` or the parent layer.
+Log one line per result and keep the log write until after the check.
+The checker prints a path as a JSON string if it contains a nonprintable character or starts with a double quote.
+A native `ambercast_worker` is exempt only when a probe allows an eligible source edit and blocks a test edit for `step08_docs_review`.
+
+On a non-zero exit, leave the step incomplete and apply the first matching rule below.
+
+1. On exit 1, revert nothing. Fix the cause and rerun the check, or record `paused=true` if the cause cannot be fixed.
+2. If `.claude/impl/` or `HEAD` changed, revert nothing, record `paused=true`, and report.
+3. For `--since` path violations, revert only paths absent from the snapshot. If a violating path is in the snapshot, leave it untouched, record `paused=true`, and report.
+   Limit each revert to a single file path.
+   If the violating path or its `HEAD` entry is a directory, or a parent of the path is a symlink, leave the path untouched, record `paused=true`, and report.
+   Restore a path present in `HEAD` with `git --literal-pathspecs restore --source=HEAD --staged --worktree -- <path>`.
+   For a path absent from `HEAD`, remove it from the index if staged with `git --literal-pathspecs rm -f --cached -- <path>`, then delete it from the worktree.
+   After reverting, require `--since` to exit 0 before fixing the instruction and re-delegating.
+   A second violation on the same task counts as two worker failures and moves to the next tier.
+4. For `--base` violations, revert nothing, record `paused=true`, and report.
+
+Write `paused=true` only to a regular state file reached without following any symlink. Otherwise report and stop.

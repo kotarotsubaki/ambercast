@@ -2753,7 +2753,7 @@ Report 3.15 adds optional `suggestedFix` to `GROUNDING_UNRESOLVED` details. ambe
 
 ## Repair proposals (unreleased) {#repair-proposals}
 
-Report 3.15 → 3.16 requires `repairProposal` on completed `heal` rows. Interactive `heal` shows the proposed changes before asking for approval.
+Report 3.15 → 3.16 requires `repairProposal` on completed `heal` rows. Interactive `heal` shows the proposed changes before asking for approval. If it cannot build the change summary, it asks for approval without them.
 
 ---
 

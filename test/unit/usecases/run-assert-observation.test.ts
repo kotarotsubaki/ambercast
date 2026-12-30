@@ -20,7 +20,7 @@ import { createFakeUiExecutor } from '../../doubles/fake-ui-executor.js';
 import { createFakeSecretsProvider } from '../../doubles/fake-secrets-provider.js';
 import { createFixedClock } from '../../doubles/create-fixed-clock.js';
 import { assertDiagnosable, assertNoSecretDisclosure, assertZeroAiCalls, collectStorageArtifacts } from '../../support/report-assertions.js';
-import { createScenario as healScenario, OPTIONS as HEAL_OPTIONS } from '../../support/heal-scenario.js';
+import { createScenario as healScenario, stage2Frontier, OPTIONS as HEAL_OPTIONS } from '../../support/heal-scenario.js';
 import {
   aiStep, createFakeBrowserSession, createScenario, DEFAULT_OPTIONS,
   liveEntries, RESOLVED_TARGETS, RUNS_DIR, seedFreshArtifacts, TARGETS,
@@ -534,7 +534,7 @@ describe('assertion observations', () => {
   it('TEST-WARN-6 preserves generator assumptions on a healed row', async () => {
     const candidate = { steps: [{ id: 'regenerated', kind: 'action', target: 'web', action: 'navigate', url: '/dashboard' }], ambiguities: [], assumptions: ['The dashboard remains available.'] };
     const executor = createFakeAiExecutor({ execute: async (request) => {
-      const frontier = (request.context as { trustedInputs?: { frontier?: unknown } } | undefined)?.trustedInputs?.frontier;
+      const frontier = stage2Frontier(request);
       const data = frontier === undefined ? candidate : { steps: [{ id: 'wrong-id', kind: 'action', target: 'web', action: 'navigate', url: '/ignored' }], ambiguities: [] };
       return { data, raw: JSON.stringify(data) };
     } });

@@ -274,3 +274,7 @@ ambercast 无法读取定位缓存 v2 或 v3。按 schema 验证报告的消费�
 报告 3.14 新增 `STORAGE_STATE_INVALID` 和带有 `{target}` 的 run 警告 `storage-state-unverified`。当用例为 failed 或 error 时，已获取且应用保存状态的每个目标会按目标名称顺序获得一条警告。passed、未获取的会话及 heal 结果不产生此警告。警告不改变状态、汇总或退出码。
 
 加载状态不代表验证了身份。若需要登录，请重新创建状态文件并重新运行用例。仅 Cookie 过期不会触发警告。
+
+## 定位提示（未发布） {#grounding-hints}
+
+报告 3.15 在 `GROUNDING_UNRESOLVED` 详情中新增可选字段 `suggestedFix`。ambercast 为每个用例选择提示。报告使用方须支持 3.15。

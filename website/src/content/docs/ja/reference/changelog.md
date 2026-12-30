@@ -276,3 +276,7 @@ description: ambercast の各リリースにおける、ユーザーから見え
 レポート 3.14 は `STORAGE_STATE_INVALID` と、`{target}` を持つ run の警告 `storage-state-unverified` を追加する。ケースが failed または error の場合、保存状態を適用した取得済みセッションごとに一件をターゲット名順で付ける。passed、未取得のセッション、heal の結果には付けない。警告はステータス、集計、終了コードを変えない。
 
 状態の読み込みは認証の確認ではない。サインインが必要なら状態ファイルを作り直してケースを再実行する。Cookie の期限切れだけでは警告を出さない。
+
+## グラウンディングのヒント（未リリース） {#grounding-hints}
+
+レポート 3.15 では、`GROUNDING_UNRESOLVED` の詳細に任意項目 `suggestedFix` が加わる。ambercast はケースごとにヒントを選ぶ。レポートの利用側は 3.15 に対応する。

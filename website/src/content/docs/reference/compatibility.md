@@ -64,3 +64,9 @@ Grounding freshness is a direct equality check between its recorded `planDigest`
 | `0.12.0` | `5` | `5` | `3.14` |
 
 `targets.<name>.storageState` starts `run` and non-list `heal` contexts with saved cookies and localStorage. See [Configuration](/ambercast/reference/configuration/#saved-browser-state) for file validation and command scope. Loading state does not verify authentication.
+
+## Grounding hints {#grounding-hints}
+
+| package | Plan | Grounding | report |
+| --- | --- | --- | --- |
+| unreleased | `5` | `5` | `3.15` |

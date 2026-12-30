@@ -91,6 +91,7 @@ import {
 import { createFakeSecretsProvider } from '../../doubles/fake-secrets-provider.js';
 import { createFakeAiExecutor } from '../../doubles/fake-ai-executor.js';
 import { assertDiagnosable, assertNoSecretDisclosure, assertZeroAiCalls, collectStorageArtifacts } from '../../support/report-assertions.js';
+import { groundingHints } from '../../support/grounding-hints.js';
 import { savedState, STATE_PATH, stateStorage } from '../../support/storage-state-scenario.js';
 import { TEST_DIR, RUNS_DIR, TARGETS, RESOLVED_TARGETS, PROMPT, DEFAULT_INSTRUCTION_COVERAGE, FINGERPRINT, EMAIL, PASSWORD, SUBMIT, DEFAULT_OPTIONS, createFakeBrowserSession, createScenario, elementGrounding, intentDigestsFor, liveEntries, writePrompt, createFreshPlan, seedFreshArtifacts, aiStep, expectStopgapOutcome, type TestStep } from '../../support/run-scenario.js';
 
@@ -440,8 +441,8 @@ describe('TEST-R11 report and event vocabulary', () => {
   const stepEvents = (events: ReturnType<typeof createRecordingEventSink>) =>
     events.emitted().filter((event): event is Extract<RunEvent, { type: 'step-result' }> => event.type === 'step-result');
 
-  it('accepts report 3.14 bindings and all four new unresolved reasons', () => {
-    expect(REPORT_SCHEMA_VERSION).toBe('3.14');
+  it('accepts report 3.15 bindings and all four new unresolved reasons', () => {
+    expect(REPORT_SCHEMA_VERSION).toBe('3.15');
     expect(StepResult.parse({
       id: 'click-submit', type: 'action', target: 'web', status: 'passed',
       binding: { provenance: 'grounding', confirmed: true },
@@ -454,18 +455,21 @@ describe('TEST-R11 report and event vocabulary', () => {
   it('advances grounding to v5 while preserving plan and report versions', () => {
     expect(PLAN_SCHEMA_VERSION).toBe(5);
     expect(GROUNDING_SCHEMA_VERSION).toBe(5);
-    expect(REPORT_SCHEMA_VERSION).toBe('3.14');
+    expect(REPORT_SCHEMA_VERSION).toBe('3.15');
   });
 
-  it.each(['no-candidate', 'ambiguous', 'proposal-rejected', 'candidate-changed'] as const)(
-    'recommends quoting UI text or heal for %s without a --resolve retry', (reason) => {
+  it.each([
+    ['no-candidate', groundingHints.identify],
+    ['ambiguous', groundingHints.identify],
+    ['proposal-rejected', groundingHints.fallback],
+    ['candidate-changed', groundingHints.fallback],
+  ] as const)(
+    'reports the hint for %s without additional evidence', (reason, expected) => {
       const error = new GroundingUnresolvedError('No trusted candidate.', {
-        stepId: 'click-submit', reason: reason as ConstructorParameters<typeof GroundingUnresolvedError>[1]['reason'],
+        stepId: 'click-submit', reason,
       });
       const hint = reportError(error, { scope: 'case', caseId: 'login' }).hint;
-      expect(hint).toMatch(/quot|引用/i);
-      expect(hint).toContain('ambercast heal');
-      expect(hint).not.toContain('--resolve');
+      expect(hint).toBe(expected);
     },
   );
 

@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { escapeHtml, renderRunDetail } from '../../../src/adapters/http/render.js';
 import { REPORT_SCHEMA_VERSION } from '#report/schema.js';
+import { GroundingUnresolvedError } from '#core/errors/grounding-unresolved-error.js';
+import { reportError } from '#report/error-mapping.js';
+import { groundingHints } from '../../support/grounding-hints.js';
+import { getRunReport, getRunReportBytes } from '#usecases/get-run-report.js';
+import { createInMemoryStorage } from '../../doubles/create-in-memory-storage.js';
 import { STORAGE_STATE_DIAGNOSTICS, STORAGE_STATE_WARNING_TEXT } from '../../support/storage-state-report-contract.js';
 
 function listing(errors: unknown[], warnings?: unknown[]) {
@@ -41,4 +46,36 @@ describe('issue 754 viewer diagnostics', () => {
   it('omits the warning when no saved state was used', () => {
     expect(renderRunDetail(listing([]) as never)).not.toContain('authentication was not verified');
   });
+});
+
+it('TEST-621-6 renders the mapped hint and puts the suggested fix last', () => {
+  const error = reportError(new GroundingUnresolvedError('Binding stopped.', {
+    suggestedFix: 'check-page-state', proposalMatchCount: 0, rejection: 'not-unique',
+    reason: 'proposal-rejected', stepId: 'submit', proposalOutcome: 'found',
+  } as ConstructorParameters<typeof GroundingUnresolvedError>[1]), { scope: 'case', caseId: 'case-a' });
+  const html = renderRunDetail(listing([error]) as never);
+  expect.soft(html).toContain(escapeHtml(groundingHints.zero));
+  expect(html).toContain('<li>stepId: submit</li><li>reason: proposal-rejected</li><li>proposalOutcome: found</li><li>proposalMatchCount: 0</li><li>rejection: not-unique</li><li>suggestedFix: check-page-state</li>');
+});
+
+it('TEST-621-6 opens a saved report from 3.14 without adding a suggested fix', async () => {
+  const storage = createInMemoryStorage();
+  const projectRoot = '/project';
+  const runsDir = '/project/.runs';
+  const runId = '20261220T000000Z-older';
+  const hint = 'Quote the UI text in the prompt or run `ambercast heal` to update the binding.';
+  const error = { scope: 'case', caseId: 'case-a', kind: 'usage', code: 'GROUNDING_UNRESOLVED',
+    message: 'Binding stopped.', hint, details: { stepId: 'submit', reason: 'no-candidate' } };
+  const envelope = { ...listing([error]).envelope, schemaVersion: '3.14' };
+  const original = JSON.stringify(envelope);
+  await storage.writeText(`${runsDir}/${runId}/report.json`, original);
+  const deps = { storage, projectRoot, runsDir };
+  const saved = await getRunReport(deps, runId);
+  expect(saved).toMatchObject({ kind: 'readable', schemaVersion: '3.14', envelope: { errors: [error] } });
+  if (saved.kind !== 'readable') throw new Error('The saved run was not readable.');
+  expect.soft(saved.exact).toBe(false);
+  const html = renderRunDetail(saved);
+  expect(html).toContain(escapeHtml(hint));
+  expect(html).not.toContain('suggestedFix');
+  expect(await getRunReportBytes(deps, runId)).toEqual({ kind: 'found', bytes: new TextEncoder().encode(original) });
 });

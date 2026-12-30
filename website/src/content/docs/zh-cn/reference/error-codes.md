@@ -67,7 +67,15 @@ ambercast 用一组固定的错误代码报告运行级和用例级的失败。�
 | `UNEXPECTED_CRASH` | 白名单内的原因名称。 |
 | `EXECUTOR_UNSUPPORTED` | 目标、执行器、原因（`surface-mismatch` 或 `capability-missing`）、缺少的能力，以及可选的界面。 |
 | `PROMPT_PATH_INVALID` | 路径和原因（`outside-test-dir`、`not-test-md` 或 `no-name`）。 |
-| `GROUNDING_UNRESOLVED` | 步骤 ID 和原因（`missing`、`recoverable-miss`、`no-candidate`、`ambiguous`、`proposal-rejected` 或 `candidate-changed`）。首次确定目标失败时，还会包含适用的可选字段：`proposalOutcome`、`proposalRole`、`proposalName`、`proposalMatchCount`、`rejection` 和 `verification`。各字段的出现条件见[报告](/ambercast/zh-cn/reference/reports/#errors)。 可恢复的指纹不匹配还可包含 `difference`；`difference` 为 `neighbor-names` 时，还包含 `changedNames`。 |
+| `GROUNDING_UNRESOLVED` | 步骤 ID 和原因（`missing`、`recoverable-miss`、`no-candidate`、`ambiguous`、`proposal-rejected` 或 `candidate-changed`）。首次确定目标失败时，还会包含适用的可选字段：`proposalOutcome`、`proposalRole`、`proposalName`、`proposalMatchCount`、`rejection`、`verification` 和 `suggestedFix`。各字段的出现条件见[报告](/ambercast/zh-cn/reference/reports/#errors)。 可恢复的指纹不匹配还可包含 `difference`；`difference` 为 `neighbor-names` 时，还包含 `changedNames`。 |
+
+遇到 `GROUNDING_UNRESOLVED` 时，先查看用例提示，再决定要检查或修改什么。
+
+| `suggestedFix` | 处理方法 |
+| --- | --- |
+| `make-target-unique` | 调整步骤，让页面只显示预期的匹配项，或在应用中为匹配项设置不同的无障碍名称。 |
+| `specify-element-kind` | 在提示词中写明预期的元素类型，例如按钮或链接。运行 `ambercast generate <file>`，然后运行 `ambercast run --resolve <file>`。 |
+| `check-page-state` | 检查页面是否处于测试预期的状态。根据用例提示决定是否重试或修改提示词。 |
 
 当前版本的 ambercast 为每个 `AI_RESPONSE_INVALID` 错误提供以下英文 `hint`。早期版本保存的报告可能没有这条 `hint`。
 

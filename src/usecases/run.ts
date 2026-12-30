@@ -2230,11 +2230,9 @@ function redactedError(
   }
 
   if (error instanceof GroundingUnresolvedError) {
-    // Reconstruction preserves verification, difference, and changedNames
-    // as closed diagnostic values, without redacting enum spellings into
-    // invalid evidence. Inapplicable keys remain absent. Together with report
-    // error mapping, this boundary must retain the original miss distinction;
-    // candidate-changed receives no new diagnostic fields.
+    // Preserve the fixed suggestedFix key and value so materialized text
+    // cannot corrupt the report vocabulary. A collision in the redacted
+    // reason can still cause report validation to drop the details.
     const original = error.details as ConstructorParameters<typeof GroundingUnresolvedError>[1];
     const redacted = redactJsonStrings(original, resolvedSecrets, runState) as Record<string, unknown>;
     return new GroundingUnresolvedError(message, {
@@ -2248,6 +2246,7 @@ function redactedError(
       ...(original.verification === undefined ? {} : { verification: original.verification }),
       ...(original.difference === undefined ? {} : { difference: original.difference }),
       ...(original.changedNames === undefined ? {} : { changedNames: original.changedNames }),
+      ...(original.suggestedFix === undefined ? {} : { suggestedFix: original.suggestedFix }),
     });
   }
 
@@ -3133,6 +3132,12 @@ export function buildProposalDiagnostics(
   };
 }
 
+/** Uses the observed roles to distinguish name collisions from a missing role constraint. */
+function suggestedFixForMatches(matches: readonly { role: string }[]): NonNullable<ConstructorParameters<typeof GroundingUnresolvedError>[1]['suggestedFix']> {
+  if (matches.length < 2) return 'check-page-state';
+  return new Set(matches.map(({ role }) => role)).size === 1 ? 'make-target-unique' : 'specify-element-kind';
+}
+
 async function groundedTarget(
   context: DispatchContext,
   step: ElementBindingStep,
@@ -3230,12 +3235,33 @@ async function groundedTarget(
     // plan-producer bundle, so changes to these strings keep existing plans fresh.
     const request = { prompt: buildGeneratorTask(BINDING_PROPOSAL_BASE_INSTRUCTION + (context.labelDriftHint && intent.quote === undefined ? LABEL_DRIFT_SENTENCE : '')), responseSchema: typedJsonSchema(ElementBindingProposalResponse), context: proposalContext as JsonValueT, signal: aiDeadline.signal };
     const result = await callAiExecutor(context, step.id, aiDeadline, () => executor.execute(request), (durationMs) => { aiProposalMs = durationMs; });
-    // Outcome evidence preserves the provider's distinction between absence
-    // and ambiguity without changing failure classification or guidance.
-    if (result.data.proposal.outcome !== 'found') throw new GroundingUnresolvedError('No unique element binding proposal was returned.', { stepId: step.id, reason: result.data.proposal.outcome === 'none' ? 'no-candidate' : 'ambiguous', proposalOutcome: result.data.proposal.outcome });
+    // Reuse the binding observation so the advice reflects the page that
+    // led to the failure.
+    if (result.data.proposal.outcome !== 'found') {
+      let suggestedFix: ReturnType<typeof suggestedFixForMatches> | undefined;
+      try {
+        const matches = intent.quote === undefined ? [] : matchQuotedCandidates(lastValidCapture.tree as AccessibilityNode, { text: intent.quote.text, ...(intent.roleHint === undefined ? {} : { roleHint: intent.roleHint }) });
+        if (Array.isArray(matches)) suggestedFix = suggestedFixForMatches(matches);
+      } catch {
+        // Keep the original binding failure authoritative.
+      }
+      throw new GroundingUnresolvedError('No unique element binding proposal was returned.', {
+        stepId: step.id,
+        reason: result.data.proposal.outcome === 'none' ? 'no-candidate' : 'ambiguous',
+        proposalOutcome: result.data.proposal.outcome,
+        ...(suggestedFix === undefined ? {} : { suggestedFix }),
+      });
+    }
     proposal = result.data.proposal;
     const matches = matchQuotedCandidates(lastValidCapture.tree as AccessibilityNode, { text: proposal.name, roleHint: proposal.role });
-    if (!Array.isArray(matches) || matches.length !== 1) throw new GroundingUnresolvedError('The proposed element was not uniquely present in the selected snapshot.', { stepId: step.id, reason: 'proposal-rejected', ...buildProposalDiagnostics(proposal, matches) });
+    // Reuse the proposal re-match as evidence so the advice describes the
+    // observation that rejected it.
+    if (!Array.isArray(matches) || matches.length !== 1) throw new GroundingUnresolvedError('The proposed element was not uniquely present in the selected snapshot.', {
+      stepId: step.id,
+      reason: 'proposal-rejected',
+      ...buildProposalDiagnostics(proposal, matches),
+      ...(Array.isArray(matches) ? { suggestedFix: suggestedFixForMatches(matches) } : {}),
+    });
     candidate = matches[0];
     provenance = 'ai-proposed';
   }
@@ -3245,7 +3271,12 @@ async function groundedTarget(
   if (fingerprint.kind === 'snapshot-invalid' || fingerprint.kind === 'secret-contaminated') throw groundingClassificationAbort(fingerprint.kind, lastValidCapture.tree);
   // An unavailable fingerprint takes precedence because role agreement alone
   // cannot establish that the candidate is safe to use.
-  if (fingerprint.kind !== 'ok' || (intent.roleHint !== undefined && locator.role !== intent.roleHint)) throw new GroundingUnresolvedError('The selected element could not be verified locally.', { stepId: step.id, reason: 'proposal-rejected', rejection: fingerprint.kind !== 'ok' ? 'fingerprint-unavailable' : 'role-mismatch', ...(proposal === undefined ? {} : buildProposalDiagnostics(proposal)) });
+  if (fingerprint.kind !== 'ok' || (intent.roleHint !== undefined && locator.role !== intent.roleHint)) throw new GroundingUnresolvedError('The selected element could not be verified locally.', {
+    stepId: step.id,
+    reason: 'proposal-rejected',
+    ...(fingerprint.kind !== 'ok' ? { rejection: 'fingerprint-unavailable' } : { rejection: 'role-mismatch', suggestedFix: 'check-page-state' }),
+    ...(proposal === undefined ? {} : buildProposalDiagnostics(proposal)),
+  });
   // Only the replacement observation justifies new exclusions: an earlier
   // transient mismatch must not weaken evidence that is stable at rebinding.
   // Changed identity, structure, or absent component evidence starts strict.
@@ -3263,7 +3294,8 @@ async function groundedTarget(
   }
   context.bindingStates.set(step.id, { stage: 'candidate', locator, fingerprint: fingerprint.fingerprint, components: fingerprint.components, ...(ignoredNames === undefined ? {} : { ignoredNames }), addedIgnoredNames, provenance, quoteWaitMs, ...(aiProposalMs === undefined ? {} : { aiProposalMs }) });
   const verified = await session.resolveGrounded(locator, { mode: 'verify', fingerprint: fingerprint.fingerprint });
-  // The last observation explains why an initially selected candidate is unsafe.
+  // Keep verification as the guidance evidence here. A changed candidate
+  // says what happened before the action without establishing a prompt fix.
   if (verified.kind === 'miss') throw new GroundingUnresolvedError('The selected element changed before the operation.', { stepId: step.id, reason: 'candidate-changed', verification: verified.reason, ...(proposal === undefined ? {} : buildProposalDiagnostics(proposal)) });
   context.resolvedVias.set(step.id, provenance);
   return verified.element;

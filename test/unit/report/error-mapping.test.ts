@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { StorageStateInvalidError } from '#core/errors/storage-state-invalid-error.js';
 import { STORAGE_STATE_DIAGNOSTICS, STORAGE_STATE_MARKERS } from '../../support/storage-state-report-contract.js';
 import { assertNoSecretDisclosure } from '../../support/report-assertions.js';
+import { groundingHints } from '../../support/grounding-hints.js';
 
 describe('issue 754 safe storage-state diagnostics', () => {
   it('preserves replacement tokens in the error message and hint', () => {
@@ -85,7 +86,7 @@ describe('grounding diagnostics mapping', () => {
     const error = new GroundingUnresolvedError('The proposed target cannot be used.', details);
     const mapped = errorMapping.reportError(error, { scope: 'case', caseId: 'login' });
     expect(mapped).toEqual({ scope: 'case', kind: 'usage', code: 'GROUNDING_UNRESOLVED', caseId: 'login', message: error.message,
-      hint: 'Quote the UI text in the prompt or run `ambercast heal` to update the binding.', details });
+      hint: 'rejection' in optional && 'proposalMatchCount' in optional ? groundingHints.zero : groundingHints.fallback, details });
     expect(ReportError.parse(mapped)).toEqual(mapped);
   });
   it.each(['missing', 'recoverable-miss', 'no-candidate', 'ambiguous', 'proposal-rejected', 'candidate-changed'] as const)(
@@ -96,10 +97,68 @@ describe('grounding diagnostics mapping', () => {
         details: { stepId: 'submit', reason },
         hint: reason === 'missing' || reason === 'recoverable-miss'
           ? 'Run `ambercast run --resolve` to allow AI resolution for grounding misses.'
-          : 'Quote the UI text in the prompt or run `ambercast heal` to update the binding.',
+          : reason === 'no-candidate' || reason === 'ambiguous' ? groundingHints.identify : groundingHints.fallback,
       });
     },
   );
+});
+
+describe('TEST-621-1 / TEST-637-1 grounding hint precedence', () => {
+  const reasons = ['missing', 'recoverable-miss', 'no-candidate', 'ambiguous', 'proposal-rejected', 'candidate-changed'] as const;
+  const rejections = [undefined, 'not-unique', 'role-mismatch', 'fingerprint-unavailable', 'snapshot-invalid'] as const;
+  const counts = [undefined, 0, 1, 2];
+  const verifications = [undefined, 'fingerprint-mismatch', 'element-not-found', 'ambiguous-match', 'snapshot-invalid', 'secret-contaminated'] as const;
+
+  describe.each(reasons)('%s', (reason) => {
+    const cases = rejections.flatMap(rejection => counts.flatMap(proposalMatchCount =>
+      verifications.map(verification => ({ rejection, proposalMatchCount, verification }))));
+    it.each(cases)('selects the first applicable hint for %j', (evidence) => {
+      const details = { stepId: 'submit', reason, ...Object.fromEntries(Object.entries(evidence).filter(([, value]) => value !== undefined)) };
+      const { rejection, proposalMatchCount, verification } = evidence;
+      const expected = {
+        missing: groundingHints.resolve,
+        'recoverable-miss': groundingHints.resolve,
+        'no-candidate': groundingHints.identify,
+        ambiguous: groundingHints.identify,
+        'candidate-changed': ['fingerprint-mismatch', 'element-not-found'].includes(verification ?? '')
+          ? groundingHints.candidateChanged : groundingHints.fallback,
+        'proposal-rejected': rejection === 'role-mismatch' ? groundingHints.role
+          : rejection === 'not-unique' && proposalMatchCount === 0 ? groundingHints.zero : groundingHints.fallback,
+      };
+      const error = new ClassifiedError('grounding-unresolved', 'Binding stopped.', details);
+      expect(errorMapping.reportError(error, { scope: 'case', caseId: 'login' })).toMatchObject({ hint: expected[reason] });
+    });
+  });
+
+  it.each([
+    [{ reason: 'no-candidate', suggestedFix: 'make-target-unique' }, groundingHints.unique],
+    [{ reason: 'ambiguous', suggestedFix: 'specify-element-kind' }, groundingHints.kind],
+    [{ reason: 'no-candidate', suggestedFix: 'check-page-state' }, groundingHints.identify],
+    [{ reason: 'ambiguous', suggestedFix: 'check-page-state' }, groundingHints.identify],
+    [{ reason: 'missing', suggestedFix: 'make-target-unique' }, groundingHints.resolve],
+    [{ reason: 'recoverable-miss', suggestedFix: 'specify-element-kind' }, groundingHints.resolve],
+    [{ reason: 'candidate-changed', verification: 'fingerprint-mismatch', suggestedFix: 'make-target-unique' }, groundingHints.candidateChanged],
+    [{ reason: 'candidate-changed', suggestedFix: 'specify-element-kind' }, groundingHints.fallback],
+    [{ reason: 'proposal-rejected', rejection: 'role-mismatch', proposalMatchCount: 2, suggestedFix: 'specify-element-kind' }, groundingHints.role],
+    [{ reason: 'proposal-rejected', rejection: 'not-unique', suggestedFix: 'make-target-unique' }, groundingHints.fallback],
+    [{ reason: 'proposal-rejected', rejection: 'not-unique', proposalMatchCount: 0, suggestedFix: 'make-target-unique' }, groundingHints.zero],
+    [{ reason: 'proposal-rejected', rejection: 'not-unique', proposalMatchCount: 1, suggestedFix: 'specify-element-kind' }, groundingHints.fallback],
+    [{ reason: 'proposal-rejected', rejection: 'not-unique', proposalMatchCount: 2, suggestedFix: 'make-target-unique' }, groundingHints.unique],
+    [{ reason: 'proposal-rejected', rejection: 'not-unique', proposalMatchCount: 2, suggestedFix: 'specify-element-kind' }, groundingHints.kind],
+    [{ reason: 'proposal-rejected', rejection: 'not-unique', proposalMatchCount: 2, suggestedFix: 'check-page-state' }, groundingHints.fallback],
+  ] as const)('applies suggestedFix precedence for %j', (evidence, hint) => {
+    const error = new ClassifiedError('grounding-unresolved', 'Binding stopped.', { stepId: 'submit', ...evidence });
+    expect(errorMapping.reportError(error, { scope: 'case', caseId: 'login' })).toMatchObject({ hint });
+  });
+
+  it('keeps the table default when an invalid recommendation drops the details', () => {
+    const error = new ClassifiedError('grounding-unresolved', 'Binding stopped.', {
+      stepId: 'submit', reason: 'no-candidate', suggestedFix: 'unknown-remedy',
+    });
+    const mapped = errorMapping.reportError(error, { scope: 'case', caseId: 'login' });
+    expect(mapped.hint).toBe(groundingHints.resolve);
+    expect(mapped).not.toHaveProperty('details');
+  });
 });
 
 const INVALID_RESPONSE_HINT = "The AI provider returned a response that ambercast could not use. Run the command again. If it keeps failing, check the error details if present, and try another AI provider if you have one.";

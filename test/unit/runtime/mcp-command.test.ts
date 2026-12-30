@@ -12,6 +12,13 @@ import * as mcpCommand from '#runtime/mcp-command.js';
 import { runRunCommand, type RunCommandOutput } from '#runtime/run-command.js';
 import { runCheckCommand } from '#runtime/check-command.js';
 import { prepareHeal, type HealCommandOutput, type HealPreparation } from '#runtime/heal-command.js';
+import { run } from '#usecases/run.js';
+import { buildRunReport } from '#usecases/run-report.js';
+import { createFakeAiExecutor } from '../../doubles/fake-ai-executor.js';
+import { createFakeUiExecutor } from '../../doubles/fake-ui-executor.js';
+import { createFakeBrowserSession, createScenario, DEFAULT_OPTIONS, seedFreshArtifacts, writePrompt } from '../../support/run-scenario.js';
+import { groundingHints } from '../../support/grounding-hints.js';
+import { assertDiagnosable } from '../../support/report-assertions.js';
 
 const serverFake = vi.hoisted(() => ({ connected: vi.fn(), called: vi.fn(), connectFailure: null as unknown, useReal: false, deps: undefined as McpServerDeps | undefined }));
 const clockFake = vi.hoisted(() => ({ elapsed: undefined as number | undefined }));
@@ -967,6 +974,59 @@ describe('runtime/mcp-command', () => {
     expect(process.listenerCount('SIGTERM')).toBe(sigtermListeners);
     expect(process.listenerCount('SIGINT')).toBe(sigintListeners);
     expect(serverFake.connected).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['candidate-changed', groundingHints.candidateChanged],
+    ['proposal-rejected', groundingHints.zero],
+  ] as const)('TEST-637-2 returns the mapped %s hint and exit code over MCP', async (reason, hint) => {
+    const session = createFakeBrowserSession(new Map());
+    const children = reason === 'candidate-changed' ? [{ role: 'button', name: 'Submit', children: [] }] : [];
+    vi.spyOn(session, 'accessibilitySnapshot').mockResolvedValue({
+      tree: { role: 'root', name: '', children }, rawYaml: '', scalarValues: [],
+    });
+    vi.spyOn(session, 'resolveGrounded').mockResolvedValue({ kind: 'miss', reason: 'element-not-found' });
+    const executor = createFakeAiExecutor({ execute: () => ({
+      data: { proposal: { outcome: 'found', role: 'button', name: 'Submit' } }, raw: '',
+    }) });
+    const scenario = createScenario({
+      uiExecutor: () => createFakeUiExecutor(() => session),
+      resolveAiExecutor: async () => executor,
+    });
+    const storage = scenario.recordingStorage.storage;
+    const file = await writePrompt(storage);
+    await seedFreshArtifacts(storage, file, [{
+      id: 'submit', kind: 'action', action: 'click',
+      intent: { description: 'Submit control', roleHint: 'button',
+        sourceSpan: { startLine: 3, startColumn: 1, endLine: 3, endColumn: 56 } },
+    }], {});
+    vi.mocked(runRunCommand).mockImplementationOnce(async () => buildRunReport({
+      startedAt: '2026-11-20T00:00:00Z', durationMs: 0, options: { allowEmpty: false, list: false },
+      outcome: await run(scenario.deps, DEFAULT_OPTIONS),
+    }) as RunCommandOutput);
+
+    serverFake.useReal = true;
+    const io = streams();
+    const directory = await fixtureDirectory();
+    const running = runMcpCommand({ dir: directory, syncWaitMs: 1000, ...io });
+    try {
+      await initialize(io);
+      sendRequest(io, 1, 'ambercast_run', { resolve: true });
+      const result = (await response(io, 1)).result as { structuredContent: RunCommandOutput['envelope'] };
+      assertDiagnosable(result.structuredContent);
+      expect(result).toMatchObject({
+        _meta: { exitCode: 4 },
+        structuredContent: { errors: [{ code: 'GROUNDING_UNRESOLVED', hint, details: {
+          reason,
+          ...(reason === 'proposal-rejected'
+            ? { proposalMatchCount: 0, rejection: 'not-unique', suggestedFix: 'check-page-state' }
+            : { verification: 'element-not-found' }),
+        } }] },
+      });
+    } finally {
+      io.stdin.end();
+      expect(await running).toBe(0);
+    }
   });
 
   it('returns a non-terminal job handle, then the terminal run response with job metadata (TEST-C1, TEST-C2)', async () => {

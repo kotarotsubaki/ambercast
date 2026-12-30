@@ -21,9 +21,9 @@ export const ERROR_DETAILS_KEY_ORDER: Readonly<Record<string, readonly string[]>
   AI_EXECUTOR_UNAVAILABLE: ['attempts'],
   UNEXPECTED_CRASH: ['cause'],
   FS_IO_ERROR: ['partiallyWritten'],
-  // A shared projection keeps binding diagnostics in the same reading order
-  // in the CLI and viewer while each consumer owns its output escaping.
-  GROUNDING_UNRESOLVED: ['stepId', 'reason', 'proposalOutcome', 'proposalRole', 'proposalName', 'proposalMatchCount', 'rejection', 'verification'],
+  // Put the suggested fix after the evidence so readers see what failed
+  // before the recommendation. This shared order serves the CLI and viewer.
+  GROUNDING_UNRESOLVED: ['stepId', 'reason', 'proposalOutcome', 'proposalRole', 'proposalName', 'proposalMatchCount', 'rejection', 'verification', 'suggestedFix'],
   CASE_ABORTED: ['reason', 'stepId'],
   PROMPT_AMBIGUOUS: ['ambiguities'],
   STORAGE_STATE_INVALID: ['target', 'reason'],

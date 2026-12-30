@@ -52,11 +52,11 @@ const UiCapability = z.enum([
 /**
  * Version shared by every structured report envelope.
  *
+ * The optional `suggestedFix` field is a minor report contract addition.
  * New report emission and the public JSON Schema accept only this version.
- * Persisted older reports remain reader concerns: the lenient
- * run-report path preserves their evidence without inventing missing fields.
+ * The lenient reader preserves older reports without inventing missing fields.
  */
-export const REPORT_SCHEMA_VERSION = '3.14' as const;
+export const REPORT_SCHEMA_VERSION = '3.15' as const;
 /**
  * Fixed disclaimer required on accessibility evidence in a structured report.
  *
@@ -315,7 +315,9 @@ export interface IgnoredNamesBindingFields {
  * evidence applies. This boundary validates individual values rather than
  * duplicating execution policy. Inapplicable keys are absent,
  * never placeholders. New diagnostics contain only enumerated values and step
- * identifiers, never screen text or secrets.
+ * identifiers, never screen text or secrets. The optional suggestedFix gives
+ * consumers a closed set of remediation categories without requiring them to
+ * parse hint prose. Omission keeps older saved reports readable in the viewer.
  */
 export const GroundingUnresolvedDetails = z.strictObject({
   stepId: z.string(),
@@ -328,6 +330,7 @@ export const GroundingUnresolvedDetails = z.strictObject({
   verification: z.enum(['fingerprint-mismatch', 'element-not-found', 'ambiguous-match', 'snapshot-invalid', 'secret-contaminated']).optional(),
   difference: z.enum(['neighbor-names', 'structure']).optional(),
   changedNames: NeighborNameSlots.optional(),
+  suggestedFix: z.enum(['make-target-unique', 'specify-element-kind', 'check-page-state']).optional(),
 });
 /** Type-only parity keeps report validation aligned without importing core runtime values. */
 type GroundingMissReason = import('#core/errors/grounding-miss-reason.js').GroundingMissReason;

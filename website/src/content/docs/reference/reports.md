@@ -11,7 +11,7 @@ All objects in the public report schemas are strict and reject unknown fields. T
 
 | field | type and contract |
 | --- | --- |
-| `schemaVersion` | literal `3.14` |
+| `schemaVersion` | literal `3.15` |
 | `command` | `generate`, `run`, `check`, `heal`, or `review` |
 | `startedAt` | UTC string shaped `YYYY-MM-DDTHH:mm:ssZ` |
 | `durationMs` | non-negative integer |
@@ -201,7 +201,7 @@ Where `attempts` appears, it is `Array<{ attempt: integer 1–5, code: ReportErr
 | `FS_IO_ERROR` | `{ partiallyWritten: Array<"plan" \| "grounding"> }` Case scope only. |
 | `STORAGE_STATE_INVALID` | `{ target: non-whitespace string, reason: "missing" \| "unreadable" \| "invalid-json" \| "invalid-shape" \| "unsupported-content" \| "apply-failed" }` Case scope only. Required. |
 | `PROMPT_PATH_INVALID` | `{ path: non-whitespace string, reason: "outside-test-dir" \| "not-test-md" \| "no-name" }` |
-| `GROUNDING_UNRESOLVED` | `{ stepId: string, reason: "missing" \| "recoverable-miss" \| "no-candidate" \| "ambiguous" \| "proposal-rejected" \| "candidate-changed", proposalOutcome?: "none" \| "ambiguous" \| "found", proposalRole?: string, proposalName?: string, proposalMatchCount?: non-negative integer, rejection?: "not-unique" \| "snapshot-invalid" \| "fingerprint-unavailable" \| "role-mismatch", difference?: "neighbor-names" \| "structure", changedNames?: FingerprintNameSlot[], verification?: "fingerprint-mismatch" \| "element-not-found" \| "ambiguous-match" \| "snapshot-invalid" \| "secret-contaminated" }` For an element step, `missing` means no grounding entry exists, and `recoverable-miss` means an existing entry does not match the current page. See the tables below for the additional optional fields. |
+| `GROUNDING_UNRESOLVED` | `{ stepId: string, reason: "missing" \| "recoverable-miss" \| "no-candidate" \| "ambiguous" \| "proposal-rejected" \| "candidate-changed", proposalOutcome?: "none" \| "ambiguous" \| "found", proposalRole?: string, proposalName?: string, proposalMatchCount?: non-negative integer, rejection?: "not-unique" \| "snapshot-invalid" \| "fingerprint-unavailable" \| "role-mismatch", difference?: "neighbor-names" \| "structure", changedNames?: FingerprintNameSlot[], verification?: "fingerprint-mismatch" \| "element-not-found" \| "ambiguous-match" \| "snapshot-invalid" \| "secret-contaminated", suggestedFix?: "make-target-unique" \| "specify-element-kind" \| "check-page-state" }` For an element step, `missing` means no grounding entry exists, and `recoverable-miss` means an existing entry does not match the current page. See the tables below for the additional optional fields. |
 
 The additional `GROUNDING_UNRESOLVED` diagnostics appear only when initial target selection fails. At this stage, AI can propose an element, or a quotation can uniquely identify a candidate without an AI call.
 
@@ -212,20 +212,37 @@ The additional `GROUNDING_UNRESOLVED` diagnostics appear only when initial targe
 | `proposalMatchCount` | The number of page matches for the proposal, as a non-negative integer including 0. |
 | `rejection` | Why ambercast rejected the proposal: `not-unique` means no unique match; `snapshot-invalid` means an invalid page snapshot. `fingerprint-unavailable` means no candidate fingerprint; `role-mismatch` means the role does not fit the intent. |
 | `verification` | The re-observation result when the target changes immediately before the action. Values match grounding refresh reasons: `fingerprint-mismatch`, `element-not-found`, `ambiguous-match`, `snapshot-invalid`, or `secret-contaminated`. |
+| `suggestedFix` | A recommended next action based on the page ambercast observed. |
 
 In the next table, “proposal fields” means `proposalOutcome: "found"`, `proposalRole`, and `proposalName`.
 
 | Stop point | Additional fields |
 | --- | --- |
-| AI returns no candidate or an ambiguous response | Only `proposalOutcome`, set to `none` or `ambiguous`. |
-| The AI proposal has no unique page match | Proposal fields, `rejection: "not-unique"`, and `proposalMatchCount`. |
+| AI returns no candidate or an ambiguous response | `proposalOutcome` set to `none` or `ambiguous`. Includes `suggestedFix` when ambercast can evaluate matches. |
+| The AI proposal has no unique page match | Proposal fields, `rejection: "not-unique"`, `proposalMatchCount`, and `suggestedFix`. |
 | The page snapshot is invalid when matching the AI proposal | Proposal fields and `rejection: "snapshot-invalid"`. |
-| The candidate fingerprint is unavailable or its role does not fit the intent | `rejection: "fingerprint-unavailable"` or `rejection: "role-mismatch"`. Proposal fields also appear if AI proposed the candidate. |
+| The candidate fingerprint is unavailable or its role does not fit the intent | `rejection: "fingerprint-unavailable"` or `rejection: "role-mismatch"`. Proposal fields also appear if AI proposed the candidate. A role mismatch adds `suggestedFix: "check-page-state"`. |
 | The target changes during re-observation immediately before the action | `verification`. Proposal fields also appear if AI proposed the candidate. |
 
-Candidates selected uniquely from a quotation have no proposal fields. Human-readable CLI output and viewer errors display existing fields after `stepId` and `reason` in this order: `proposalOutcome`, `proposalRole`, `proposalName`, `proposalMatchCount`, `rejection`, `verification`.
+Candidates selected uniquely from a quotation have no proposal fields. Human-readable CLI output and viewer errors display existing fields after `stepId` and `reason` in this order: `proposalOutcome`, `proposalRole`, `proposalName`, `proposalMatchCount`, `rejection`, `verification`, and `suggestedFix`.
 
-These diagnostics distinguish failure causes. They do not fix variation in initial target selection between runs.
+ambercast selects the hint for each case from the reason and available details. After an AI response of `none` or `ambiguous`, ambercast checks the quoted text on the last valid observation used to select the target.
+
+It narrows matches by the requested role when the intent specifies one. Without a quote, the match count is zero.
+
+For `not-unique`, ambercast uses the matches for the proposed name and role.
+
+Two or more matches with the same role give `make-target-unique`. Matches across roles give `specify-element-kind`.
+
+An AI answer of `none` or `ambiguous` with fewer than two matches gives `check-page-state`. An AI proposal with zero matches also gives `check-page-state`.
+
+The field is absent for `missing`, `recoverable-miss`, and `candidate-changed`.
+
+For `candidate-changed`, a `verification` of `fingerprint-mismatch` or `element-not-found` suggests retrying with `ambercast run --resolve` from the case's first step. With any other value or no `verification`, the hint asks you to check the error details and quote the text as shown on the page if the failure repeats.
+
+If quote matching fails, ambercast keeps `details` and the hint for the reason. It omits only `suggestedFix`. If `details` fail validation, ambercast omits the entire `details` object and uses the default `ambercast run --resolve` hint.
+
+`heal` reports can also carry these details and hints.
 
 The `reason` vocabulary and exit codes stay the same; recoverable fingerprint differences have the messages and hints below. Other `GROUNDING_UNRESOLVED` details, such as those for `missing`, also stay the same.
 
@@ -287,16 +304,16 @@ The `reportPersistence` property records the write outcome:
 Only the writer is pinned to the current schema version. The viewer reads any 3.x report leniently. The examples below show one envelope per command.
 
 ```json
-{"schemaVersion":"3.14","command":"generate","startedAt":"2026-09-06T00:00:00Z","durationMs":120,"summary":{"total":1,"passed":1,"failed":0,"errored":0,"skipped":0},"results":[{"id":"checkout.test.md","file":"checkout.test.md","planFile":"checkout.ambercast.plan.json","status":"generated","dryRun":false,"ambiguities":[],"secrets":[{"name":"LOGIN_PASSWORD","stepId":"fill-password","envVar":"AMBERCAST_SECRET_LOGIN_PASSWORD","allowed":true,"selectionSource":"target-slug"}],"durationMs":120,"aiCalls":1}],"errors":[]}
+{"schemaVersion":"3.15","command":"generate","startedAt":"2026-09-06T00:00:00Z","durationMs":120,"summary":{"total":1,"passed":1,"failed":0,"errored":0,"skipped":0},"results":[{"id":"checkout.test.md","file":"checkout.test.md","planFile":"checkout.ambercast.plan.json","status":"generated","dryRun":false,"ambiguities":[],"secrets":[{"name":"LOGIN_PASSWORD","stepId":"fill-password","envVar":"AMBERCAST_SECRET_LOGIN_PASSWORD","allowed":true,"selectionSource":"target-slug"}],"durationMs":120,"aiCalls":1}],"errors":[]}
 ```
 ```json
-{"schemaVersion":"3.14","command":"run","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[],"reportPersistence":"not-attempted"}
+{"schemaVersion":"3.15","command":"run","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[],"reportPersistence":"not-attempted"}
 ```
 ```json
-{"schemaVersion":"3.14","command":"check","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
+{"schemaVersion":"3.15","command":"check","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
 ```
 ```json
-{"schemaVersion":"3.14","command":"heal","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
+{"schemaVersion":"3.15","command":"heal","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
 ```
 
 ## Persistence compatibility anchor {#report-persistence}
@@ -338,7 +355,7 @@ If `saved` is false, the same line ends with `; this was not saved, so the next 
 | `siblingBefore` | `the element before it` |
 | `siblingAfter` | `the element after it` |
 
-The human output does not print `binding.ignoredNames` separately. Stored reports from 3.12 and earlier remain readable without synthesizing new fields. Newly emitted reports and the published report schema accept only 3.14.
+The human output does not print `binding.ignoredNames` separately. Stored reports from 3.12 and earlier remain readable without synthesizing new fields. Newly emitted reports and the published report schema accept only 3.15.
 
 ## Recoverable fingerprint differences {#recoverable-differences}
 

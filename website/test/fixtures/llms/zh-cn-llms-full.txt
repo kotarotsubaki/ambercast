@@ -1621,7 +1621,7 @@ Source: https://kotarotsubaki.github.io/ambercast/zh-cn/reference/reports/
 
 | 字段 | 类型与约定 |
 | --- | --- |
-| `schemaVersion` | 字面量 `3.14` |
+| `schemaVersion` | 字面量 `3.15` |
 | `command` | `generate`、`run`、`check`、`heal` 或 `review` |
 | `startedAt` | 格式为 `YYYY-MM-DDTHH:mm:ssZ` 的 UTC 字符串 |
 | `durationMs` | 非负整数 |
@@ -1823,7 +1823,7 @@ schema 将 `warnings` 定义为可选字段。不含此字段的旧版报告仍�
 | `FS_IO_ERROR` | `{ partiallyWritten: Array<"plan" \| "grounding"> }` 仅用例作用域。 |
 | `STORAGE_STATE_INVALID` | `{ target: 非空白字符串, reason: "missing" \| "unreadable" \| "invalid-json" \| "invalid-shape" \| "unsupported-content" \| "apply-failed" }` 仅用例作用域。必填。 |
 | `PROMPT_PATH_INVALID` | `{ path: non-whitespace string, reason: "outside-test-dir" \| "not-test-md" \| "no-name" }` |
-| `GROUNDING_UNRESOLVED` | `{ stepId: string, reason: "missing" \| "recoverable-miss" \| "no-candidate" \| "ambiguous" \| "proposal-rejected" \| "candidate-changed", proposalOutcome?: "none" \| "ambiguous" \| "found", proposalRole?: string, proposalName?: string, proposalMatchCount?: non-negative integer, rejection?: "not-unique" \| "snapshot-invalid" \| "fingerprint-unavailable" \| "role-mismatch", difference?: "neighbor-names" \| "structure", changedNames?: FingerprintNameSlot[], verification?: "fingerprint-mismatch" \| "element-not-found" \| "ambiguous-match" \| "snapshot-invalid" \| "secret-contaminated" }` 对于元素步骤，`missing` 表示不存在定位条目，`recoverable-miss` 表示已有条目与当前页面不匹配。新增可选字段见下表。 |
+| `GROUNDING_UNRESOLVED` | `{ stepId: string, reason: "missing" \| "recoverable-miss" \| "no-candidate" \| "ambiguous" \| "proposal-rejected" \| "candidate-changed", proposalOutcome?: "none" \| "ambiguous" \| "found", proposalRole?: string, proposalName?: string, proposalMatchCount?: non-negative integer, rejection?: "not-unique" \| "snapshot-invalid" \| "fingerprint-unavailable" \| "role-mismatch", difference?: "neighbor-names" \| "structure", changedNames?: FingerprintNameSlot[], verification?: "fingerprint-mismatch" \| "element-not-found" \| "ambiguous-match" \| "snapshot-invalid" \| "secret-contaminated", suggestedFix?: "make-target-unique" \| "specify-element-kind" \| "check-page-state" }` 对于元素步骤，`missing` 表示不存在定位条目，`recoverable-miss` 表示已有条目与当前页面不匹配。新增可选字段见下表。 |
 
 `GROUNDING_UNRESOLVED` 的新增诊断仅在首次确定目标失败时出现。在这一阶段，AI 可以提出元素候选，也可能由引文唯一确定候选而无需调用 AI。
 
@@ -1834,20 +1834,37 @@ schema 将 `warnings` 定义为可选字段。不含此字段的旧版报告仍�
 | `proposalMatchCount` | 提议在页面上的匹配数量，为包含 0 的非负整数。 |
 | `rejection` | ambercast 未采纳提议的原因。`not-unique` 表示无法唯一匹配，`snapshot-invalid` 表示页面快照无效。`fingerprint-unavailable` 表示无法获取候选指纹，`role-mismatch` 表示 role 与意图不符。 |
 | `verification` | 操作前再次观察时目标发生变化的结果。取值与重新定位的原因相同：`fingerprint-mismatch`、`element-not-found`、`ambiguous-match`、`snapshot-invalid` 或 `secret-contaminated`。 |
+| `suggestedFix` | ambercast 根据观测到的页面给出的后续操作建议。 |
 
 下表中的提议的三个字段指 `proposalOutcome: "found"`、`proposalRole` 和 `proposalName`。
 
 | 停止时的情况 | 新增字段 |
 | --- | --- |
-| AI 回答没有候选或有歧义 | 仅有 `proposalOutcome`，值为 `none` 或 `ambiguous`。 |
-| AI 的提议在页面上无法唯一匹配 | 提议的三个字段、`rejection: "not-unique"` 和 `proposalMatchCount`。 |
+| AI 回答没有候选或有歧义 | `proposalOutcome` 的值为 `none` 或 `ambiguous`。ambercast 能判定匹配结果时也会提供 `suggestedFix`。 |
+| AI 的提议在页面上无法唯一匹配 | 提议的三个字段、`rejection: "not-unique"`、`proposalMatchCount` 和 `suggestedFix`。 |
 | 匹配 AI 提议时页面快照无效 | 提议的三个字段和 `rejection: "snapshot-invalid"`。 |
-| 无法获取候选指纹，或 role 与意图不符 | `rejection: "fingerprint-unavailable"` 或 `rejection: "role-mismatch"`。若候选来自 AI 提议，还会输出提议的三个字段。 |
+| 无法获取候选指纹，或 role 与意图不符 | `rejection: "fingerprint-unavailable"` 或 `rejection: "role-mismatch"`。若候选来自 AI 提议，还会输出提议的三个字段。 role 不符时还会提供 `suggestedFix: "check-page-state"`。 |
 | 操作前再次观察时目标发生变化 | `verification`。若候选来自 AI 提议，还会输出提议的三个字段。 |
 
-通过引文唯一确定的候选不带提议的三个字段。CLI 的人类可读输出和查看器的错误显示采用相同顺序。在 `stepId`、`reason` 之后，依次显示存在的 `proposalOutcome`、`proposalRole`、`proposalName`、`proposalMatchCount`、`rejection`、`verification`。
+通过引文唯一确定的候选不带提议的三个字段。CLI 的人类可读输出和查看器的错误显示采用相同顺序。在 `stepId`、`reason` 之后，依次显示存在的 `proposalOutcome`、`proposalRole`、`proposalName`、`proposalMatchCount`、`rejection`、`verification`、`suggestedFix`。
 
-这些诊断用于区分失败原因。它们不会解决首次确定目标在不同运行之间波动的问题。
+ambercast 根据停止原因和现有详情为每个用例选择提示。AI 回复 `none` 或 `ambiguous` 时，ambercast 在用于确定目标的最后一次有效观测中匹配引文。
+
+如果意图指定了 role，ambercast 会据此缩小范围。没有引文时，匹配数为 0。
+
+对于 `not-unique`，ambercast 使用提议名称和 role 的匹配结果。
+
+至少两个匹配项且 role 相同，则给出 `make-target-unique`。匹配项的 role 不同时，给出 `specify-element-kind`。
+
+AI 回复 `none` 或 `ambiguous` 且匹配数少于两个时，给出 `check-page-state`。AI 提议的匹配数为零时也会给出该值。
+
+`missing`、`recoverable-miss` 和 `candidate-changed` 不带此字段。
+
+对于 `candidate-changed`，如果 `verification` 为 `fingerprint-mismatch` 或 `element-not-found`，提示会建议用 `ambercast run --resolve` 从用例的第一步重试。如果该字段缺失或为其他值，提示会请你查看错误详情。如果问题反复出现，提示也会请你按页面上的原文引用文本。
+
+如果引文匹配失败，ambercast 只省略 `suggestedFix`，保留 `details` 和对应停止原因的提示。如果 `details` 未通过验证，ambercast 会省略整个 `details` 对象，并使用默认的 `ambercast run --resolve` 提示。
+
+`heal` 报告也可能包含这些详情和提示。
 
 `reason` 的取值和退出码保持不变。可恢复的指纹差异使用下述提示。`missing` 等其他 `GROUNDING_UNRESOLVED` 的 `details` 也保持不变。
 
@@ -1909,16 +1926,16 @@ schema 将 `warnings` 定义为可选字段。不含此字段的旧版报告仍�
 只有写入方固定在当前的 schema 版本，查看器会宽松地读取任何 3.x 报告。下面的示例各展示一个命令的信封。
 
 ```json
-{"schemaVersion":"3.14","command":"generate","startedAt":"2026-09-06T00:00:00Z","durationMs":120,"summary":{"total":1,"passed":1,"failed":0,"errored":0,"skipped":0},"results":[{"id":"checkout.test.md","file":"checkout.test.md","planFile":"checkout.ambercast.plan.json","status":"generated","dryRun":false,"ambiguities":[],"secrets":[{"name":"LOGIN_PASSWORD","stepId":"fill-password","envVar":"AMBERCAST_SECRET_LOGIN_PASSWORD","allowed":true,"selectionSource":"target-slug"}],"durationMs":120,"aiCalls":1}],"errors":[]}
+{"schemaVersion":"3.15","command":"generate","startedAt":"2026-09-06T00:00:00Z","durationMs":120,"summary":{"total":1,"passed":1,"failed":0,"errored":0,"skipped":0},"results":[{"id":"checkout.test.md","file":"checkout.test.md","planFile":"checkout.ambercast.plan.json","status":"generated","dryRun":false,"ambiguities":[],"secrets":[{"name":"LOGIN_PASSWORD","stepId":"fill-password","envVar":"AMBERCAST_SECRET_LOGIN_PASSWORD","allowed":true,"selectionSource":"target-slug"}],"durationMs":120,"aiCalls":1}],"errors":[]}
 ```
 ```json
-{"schemaVersion":"3.14","command":"run","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[],"reportPersistence":"not-attempted"}
+{"schemaVersion":"3.15","command":"run","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[],"reportPersistence":"not-attempted"}
 ```
 ```json
-{"schemaVersion":"3.14","command":"check","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
+{"schemaVersion":"3.15","command":"check","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
 ```
 ```json
-{"schemaVersion":"3.14","command":"heal","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
+{"schemaVersion":"3.15","command":"heal","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
 ```
 
 ## 持久化兼容锚点 {#report-persistence}
@@ -1960,7 +1977,7 @@ run 的 `{ kind: 'neighbor-name-ignored', stepId, names, saved }` 表示本次�
 | `siblingBefore` | `the element before it` |
 | `siblingAfter` | `the element after it` |
 
-面向人的输出不单独显示 `binding.ignoredNames`。已保存的 3.12 及更早报告仍可读取，不补充新字段。新输出和公开 Schema 只接受 3.14。
+面向人的输出不单独显示 `binding.ignoredNames`。已保存的 3.12 及更早报告仍可读取，不补充新字段。新输出和公开 Schema 只接受 3.15。
 
 ## 可恢复的指纹差异 {#recoverable-differences}
 
@@ -2066,7 +2083,15 @@ ambercast 用一组固定的错误代码报告运行级和用例级的失败。�
 | `UNEXPECTED_CRASH` | 白名单内的原因名称。 |
 | `EXECUTOR_UNSUPPORTED` | 目标、执行器、原因（`surface-mismatch` 或 `capability-missing`）、缺少的能力，以及可选的界面。 |
 | `PROMPT_PATH_INVALID` | 路径和原因（`outside-test-dir`、`not-test-md` 或 `no-name`）。 |
-| `GROUNDING_UNRESOLVED` | 步骤 ID 和原因（`missing`、`recoverable-miss`、`no-candidate`、`ambiguous`、`proposal-rejected` 或 `candidate-changed`）。首次确定目标失败时，还会包含适用的可选字段：`proposalOutcome`、`proposalRole`、`proposalName`、`proposalMatchCount`、`rejection` 和 `verification`。各字段的出现条件见[报告](/ambercast/zh-cn/reference/reports/#errors)。 可恢复的指纹不匹配还可包含 `difference`；`difference` 为 `neighbor-names` 时，还包含 `changedNames`。 |
+| `GROUNDING_UNRESOLVED` | 步骤 ID 和原因（`missing`、`recoverable-miss`、`no-candidate`、`ambiguous`、`proposal-rejected` 或 `candidate-changed`）。首次确定目标失败时，还会包含适用的可选字段：`proposalOutcome`、`proposalRole`、`proposalName`、`proposalMatchCount`、`rejection`、`verification` 和 `suggestedFix`。各字段的出现条件见[报告](/ambercast/zh-cn/reference/reports/#errors)。 可恢复的指纹不匹配还可包含 `difference`；`difference` 为 `neighbor-names` 时，还包含 `changedNames`。 |
+
+遇到 `GROUNDING_UNRESOLVED` 时，先查看用例提示，再决定要检查或修改什么。
+
+| `suggestedFix` | 处理方法 |
+| --- | --- |
+| `make-target-unique` | 调整步骤，让页面只显示预期的匹配项，或在应用中为匹配项设置不同的无障碍名称。 |
+| `specify-element-kind` | 在提示词中写明预期的元素类型，例如按钮或链接。运行 `ambercast generate <file>`，然后运行 `ambercast run --resolve <file>`。 |
+| `check-page-state` | 检查页面是否处于测试预期的状态。根据用例提示决定是否重试或修改提示词。 |
 
 当前版本的 ambercast 为每个 `AI_RESPONSE_INVALID` 错误提供以下英文 `hint`。早期版本保存的报告可能没有这条 `hint`。
 
@@ -2250,7 +2275,7 @@ Ambercast 发布 JSON Schema draft 2020-12 文件，用来验证配置文件、�
 | config | `https://kotarotsubaki.github.io/ambercast/schemas/config.schema.json` | 未指定版本；config 无 `schemaVersion` | `ambercast config schema` | `Validates the parsed contents of a present Ambercast configuration file.` | 当前存在的配置文档。 | 可用 |
 | plan | `https://kotarotsubaki.github.io/ambercast/schemas/plan.v5.schema.json` | 5 | `ambercast plan schema v5` | `Validates the complete generated plan document that is reviewed and committed beside its source test prompt.` | 当前完整的 `PlanDocument`，包含目标（targets）与步骤（steps）。 | 可用 |
 | grounding | `https://kotarotsubaki.github.io/ambercast/schemas/grounding.v5.schema.json` | 5 | `ambercast grounding schema v5` | `Validates the committed grounding cache associated with one plan digest.` | 包含 `planDigest` 及以步骤为键的记录项的 `GroundingDocument`。 | 可用 |
-| report | `https://kotarotsubaki.github.io/ambercast/schemas/report.v3.schema.json` | 3 (`schemaVersion: "3.14"`) | `ambercast report schema v3.0` | `Zod schema for the complete versioned output of a reporting command.` | 结构化报告信封（envelope）及其命令专属结果。 | 可用 |
+| report | `https://kotarotsubaki.github.io/ambercast/schemas/report.v3.schema.json` | 3 (`schemaVersion: "3.15"`) | `ambercast report schema v3.0` | `Zod schema for the complete versioned output of a reporting command.` | 结构化报告信封（envelope）及其命令专属结果。 | 可用 |
 
 另有 6 个冻结快照，保留旧契约；定位缓存 v4 仍可读取。站点从已提交的文件发布这些快照，npm 软件包不导出它们。
 
@@ -2274,7 +2299,7 @@ Ambercast 发布 JSON Schema draft 2020-12 文件，用来验证配置文件、�
 | `plan.schema.json` | 执行计划 `schemaVersion` 为 5，并包含来源出处（provenance source）、目标（targets）与步骤（steps）的当前完整 `PlanDocument`。 | 转换为 JSON Schema 2020-12 的 Zod `PlanDocument`。 | `ambercast/schema/plan.json` → `./dist/schema/plan.schema.json` |
 | `grounding.schema.json` | 定位缓存 `schemaVersion` 为 5，并包含 `planDigest` 及以步骤为键的记录项的 `GroundingDocument`。 | 转换为 JSON Schema 2020-12 的 Zod `GroundingDocument`。 | `ambercast/schema/grounding.json` → `./dist/schema/grounding.schema.json` |
 | `config.schema.json` | `$schema` 为必填项，其余声明的设置项均为可选项的当前配置文档。 | 转换为 JSON Schema 2020-12 的 Zod `RawConfig`。 | `ambercast/schema/config.json` → `./dist/schema/config.schema.json` |
-| `report.schema.json` | Report `schemaVersion` 为 3.14 的结构化报告信封（envelope）及其命令专属结果。 | 转换为 JSON Schema 2020-12 的 Zod `ReportEnvelope`。 | `ambercast/schema/report.json` → `./dist/schema/report.schema.json` |
+| `report.schema.json` | Report `schemaVersion` 为 3.15 的结构化报告信封（envelope）及其命令专属结果。 | 转换为 JSON Schema 2020-12 的 Zod `ReportEnvelope`。 | `ambercast/schema/report.json` → `./dist/schema/report.schema.json` |
 
 `npm run build` 先编译软件包，再运行 `node dist/schema-gen.js`。该脚本递归创建 Schema 目录，并写入上述 4 个 Schema 文件。它还会在 `dist/manifest/` 下写入清单文件。
 
@@ -2290,7 +2315,7 @@ Ambercast 发布 JSON Schema draft 2020-12 文件，用来验证配置文件、�
 
 ## 报告 Schema {#report-schema}
 
-`report.schema.json` 与其他 Schema 一同生成，并导出为 `ambercast/schema/report.json` → `./dist/schema/report.schema.json`。它验证结构化报告信封及其命令专属结果。验证范围包括 Report `schemaVersion` 3.14、必需的步骤 Target 标识，以及已执行的 run 与已完成的 heal 结果中的会话清单。
+`report.schema.json` 与其他 Schema 一同生成，并导出为 `ambercast/schema/report.json` → `./dist/schema/report.schema.json`。它验证结构化报告信封及其命令专属结果。验证范围包括 Report `schemaVersion` 3.15、必需的步骤 Target 标识，以及已执行的 run 与已完成的 heal 结果中的会话清单。
 
 ## 另请参阅 {#see-also}
 
@@ -2376,6 +2401,12 @@ schema 变更都不会就地迁移。每次变更的处理方式如下。
 | `0.12.0` | `5` | `5` | `3.14` |
 
 `targets.<name>.storageState` 使用保存的 Cookie 和 localStorage 启动 `run` 及非列表模式的 `heal`。文件验证和命令范围见[配置](/ambercast/zh-cn/reference/configuration/#saved-browser-state)。加载状态不代表验证了身份。
+
+## 定位提示 {#grounding-hints}
+
+| 软件包 | 执行计划 | 定位缓存 | 报告 |
+| --- | --- | --- | --- |
+| 未发布 | `5` | `5` | `3.15` |
 
 ---
 
@@ -2653,6 +2684,10 @@ ambercast 无法读取定位缓存 v2 或 v3。按 schema 验证报告的消费�
 报告 3.14 新增 `STORAGE_STATE_INVALID` 和带有 `{target}` 的 run 警告 `storage-state-unverified`。当用例为 failed 或 error 时，已获取且应用保存状态的每个目标会按目标名称顺序获得一条警告。passed、未获取的会话及 heal 结果不产生此警告。警告不改变状态、汇总或退出码。
 
 加载状态不代表验证了身份。若需要登录，请重新创建状态文件并重新运行用例。仅 Cookie 过期不会触发警告。
+
+## 定位提示（未发布） {#grounding-hints}
+
+报告 3.15 在 `GROUNDING_UNRESOLVED` 详情中新增可选字段 `suggestedFix`。ambercast 为每个用例选择提示。报告使用方须支持 3.15。
 
 ---
 
@@ -3540,7 +3575,7 @@ Source: https://kotarotsubaki.github.io/ambercast/zh-cn/spec/overview/
 | 执行计划的 `schemaVersion` | `5` | `src/core/ir/schema.ts:62` |
 | 定位缓存的 `schemaVersion` | `5`, `4` | `src/core/ir/schema.ts:75` |
 | 指纹算法 | `a11y-neighborhood-v2` | `src/core/ir/schema.ts:307` |
-| Report `schemaVersion` | `3.14` | `src/report/schema.ts:59` |
+| Report `schemaVersion` | `3.15` | `src/report/schema.ts:59` |
 
 ## 阅读顺序 {#reading-order}
 
@@ -4465,6 +4500,7 @@ Source: https://kotarotsubaki.github.io/ambercast/zh-cn/spec/changelog/
 
 | 变更 | 证据 | 迁移义务 |
 | --- | --- | --- |
+| 报告 3.14 → 3.15 在 `GROUNDING_UNRESOLVED` 详情中新增可选字段 `suggestedFix`，并为每个用例选择提示。 | `repo:src/report/schema.ts`, `repo:src/report/error-mapping.ts` | 报告使用方须支持 3.15。 |
 | 实时 AI 步骤不再把捕获值的无效引用发送给浏览器。提供商可以修正引用；如果没有修正，步骤以 `AI_RESPONSE_INVALID` 失败，而不是 `INTEGRITY_VIOLATION`。跨来源的目的地仍以 `INTEGRITY_VIOLATION` 失败；但如果同一 URL 含有格式错误或未捕获的引用，则先被拒绝并可修正。如果已保存追踪的 navigate URL 在 `{{run.…}}` 引用之外包含 `{{`，不带 `--resolve` 的 `run` 不再回放该追踪。如果追踪通过完整性检查，`run` 以 `GROUNDING_UNRESOLVED` 停止。`replayReadiness` 将此类追踪报告为 `trace-uncovered`。执行计划、定位缓存、report 和配置的格式保持不变。 | `repo:src/usecases/run.ts`, `repo:src/adapters/ai/agentic/mcp-server.ts` | 如果 `run` 以 `GROUNDING_UNRESOLVED` 停止，运行 `ambercast run --resolve --update-cache <file>`。此方法不能修复 `INTEGRITY_VIOLATION`。在下一行的引用格式变更之后生成的执行计划无需重新生成。 |
 | 生成器指令规定使用 `{{run.<variable>}}` 引用捕获值。如果 navigate URL 在 `{{run.…}}` 引用之外包含 `{{`，`generate` 和 `heal` 的 Stage 2 会拒绝该候选。对于以 `{{run.` 开头的引用，如果格式有误，或引用的值未在前序步骤中捕获，它们也会拒绝该候选。在其他文本字段中，只有 capture 步骤使用了对应名称时，它们才会拒绝 `{{name}}`、`{{ run.name }}` 等双花括号文本，否则会原样保留。`generate` 报告 `AI_RESPONSE_INVALID`，并在重试时指出需要修正的内容。生成器指纹改变，已有执行计划过期。执行计划、定位缓存、report 和配置的格式保持不变。 | `repo:src/core/ai/prompt-envelope.ts`, `repo:src/usecases/run-reference-policy.ts` | 按[生成器变更后重新定位](/ambercast/zh-cn/how-to/upgrade/#reground-after-producer-change) 重新生成执行计划并重建定位缓存。 |
 | report 3.13 → 3.14: `STORAGE_STATE_INVALID`, `storage-state-unverified`, `targets.<name>.storageState` | `repo:src/report/schema.ts`, `repo:src/core/config/schema.ts` | 路径或内容变更无需重新生成执行计划或定位缓存。 |

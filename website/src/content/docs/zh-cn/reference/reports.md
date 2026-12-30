@@ -11,7 +11,7 @@ description: ambercast 结构化 JSON 报告的信封、各命令的结果形状
 
 | 字段 | 类型与约定 |
 | --- | --- |
-| `schemaVersion` | 字面量 `3.14` |
+| `schemaVersion` | 字面量 `3.15` |
 | `command` | `generate`、`run`、`check`、`heal` 或 `review` |
 | `startedAt` | 格式为 `YYYY-MM-DDTHH:mm:ssZ` 的 UTC 字符串 |
 | `durationMs` | 非负整数 |
@@ -213,7 +213,7 @@ schema 将 `warnings` 定义为可选字段。不含此字段的旧版报告仍�
 | `FS_IO_ERROR` | `{ partiallyWritten: Array<"plan" \| "grounding"> }` 仅用例作用域。 |
 | `STORAGE_STATE_INVALID` | `{ target: 非空白字符串, reason: "missing" \| "unreadable" \| "invalid-json" \| "invalid-shape" \| "unsupported-content" \| "apply-failed" }` 仅用例作用域。必填。 |
 | `PROMPT_PATH_INVALID` | `{ path: non-whitespace string, reason: "outside-test-dir" \| "not-test-md" \| "no-name" }` |
-| `GROUNDING_UNRESOLVED` | `{ stepId: string, reason: "missing" \| "recoverable-miss" \| "no-candidate" \| "ambiguous" \| "proposal-rejected" \| "candidate-changed", proposalOutcome?: "none" \| "ambiguous" \| "found", proposalRole?: string, proposalName?: string, proposalMatchCount?: non-negative integer, rejection?: "not-unique" \| "snapshot-invalid" \| "fingerprint-unavailable" \| "role-mismatch", difference?: "neighbor-names" \| "structure", changedNames?: FingerprintNameSlot[], verification?: "fingerprint-mismatch" \| "element-not-found" \| "ambiguous-match" \| "snapshot-invalid" \| "secret-contaminated" }` 对于元素步骤，`missing` 表示不存在定位条目，`recoverable-miss` 表示已有条目与当前页面不匹配。新增可选字段见下表。 |
+| `GROUNDING_UNRESOLVED` | `{ stepId: string, reason: "missing" \| "recoverable-miss" \| "no-candidate" \| "ambiguous" \| "proposal-rejected" \| "candidate-changed", proposalOutcome?: "none" \| "ambiguous" \| "found", proposalRole?: string, proposalName?: string, proposalMatchCount?: non-negative integer, rejection?: "not-unique" \| "snapshot-invalid" \| "fingerprint-unavailable" \| "role-mismatch", difference?: "neighbor-names" \| "structure", changedNames?: FingerprintNameSlot[], verification?: "fingerprint-mismatch" \| "element-not-found" \| "ambiguous-match" \| "snapshot-invalid" \| "secret-contaminated", suggestedFix?: "make-target-unique" \| "specify-element-kind" \| "check-page-state" }` 对于元素步骤，`missing` 表示不存在定位条目，`recoverable-miss` 表示已有条目与当前页面不匹配。新增可选字段见下表。 |
 
 `GROUNDING_UNRESOLVED` 的新增诊断仅在首次确定目标失败时出现。在这一阶段，AI 可以提出元素候选，也可能由引文唯一确定候选而无需调用 AI。
 
@@ -224,20 +224,37 @@ schema 将 `warnings` 定义为可选字段。不含此字段的旧版报告仍�
 | `proposalMatchCount` | 提议在页面上的匹配数量，为包含 0 的非负整数。 |
 | `rejection` | ambercast 未采纳提议的原因。`not-unique` 表示无法唯一匹配，`snapshot-invalid` 表示页面快照无效。`fingerprint-unavailable` 表示无法获取候选指纹，`role-mismatch` 表示 role 与意图不符。 |
 | `verification` | 操作前再次观察时目标发生变化的结果。取值与重新定位的原因相同：`fingerprint-mismatch`、`element-not-found`、`ambiguous-match`、`snapshot-invalid` 或 `secret-contaminated`。 |
+| `suggestedFix` | ambercast 根据观测到的页面给出的后续操作建议。 |
 
 下表中的提议的三个字段指 `proposalOutcome: "found"`、`proposalRole` 和 `proposalName`。
 
 | 停止时的情况 | 新增字段 |
 | --- | --- |
-| AI 回答没有候选或有歧义 | 仅有 `proposalOutcome`，值为 `none` 或 `ambiguous`。 |
-| AI 的提议在页面上无法唯一匹配 | 提议的三个字段、`rejection: "not-unique"` 和 `proposalMatchCount`。 |
+| AI 回答没有候选或有歧义 | `proposalOutcome` 的值为 `none` 或 `ambiguous`。ambercast 能判定匹配结果时也会提供 `suggestedFix`。 |
+| AI 的提议在页面上无法唯一匹配 | 提议的三个字段、`rejection: "not-unique"`、`proposalMatchCount` 和 `suggestedFix`。 |
 | 匹配 AI 提议时页面快照无效 | 提议的三个字段和 `rejection: "snapshot-invalid"`。 |
-| 无法获取候选指纹，或 role 与意图不符 | `rejection: "fingerprint-unavailable"` 或 `rejection: "role-mismatch"`。若候选来自 AI 提议，还会输出提议的三个字段。 |
+| 无法获取候选指纹，或 role 与意图不符 | `rejection: "fingerprint-unavailable"` 或 `rejection: "role-mismatch"`。若候选来自 AI 提议，还会输出提议的三个字段。 role 不符时还会提供 `suggestedFix: "check-page-state"`。 |
 | 操作前再次观察时目标发生变化 | `verification`。若候选来自 AI 提议，还会输出提议的三个字段。 |
 
-通过引文唯一确定的候选不带提议的三个字段。CLI 的人类可读输出和查看器的错误显示采用相同顺序。在 `stepId`、`reason` 之后，依次显示存在的 `proposalOutcome`、`proposalRole`、`proposalName`、`proposalMatchCount`、`rejection`、`verification`。
+通过引文唯一确定的候选不带提议的三个字段。CLI 的人类可读输出和查看器的错误显示采用相同顺序。在 `stepId`、`reason` 之后，依次显示存在的 `proposalOutcome`、`proposalRole`、`proposalName`、`proposalMatchCount`、`rejection`、`verification`、`suggestedFix`。
 
-这些诊断用于区分失败原因。它们不会解决首次确定目标在不同运行之间波动的问题。
+ambercast 根据停止原因和现有详情为每个用例选择提示。AI 回复 `none` 或 `ambiguous` 时，ambercast 在用于确定目标的最后一次有效观测中匹配引文。
+
+如果意图指定了 role，ambercast 会据此缩小范围。没有引文时，匹配数为 0。
+
+对于 `not-unique`，ambercast 使用提议名称和 role 的匹配结果。
+
+至少两个匹配项且 role 相同，则给出 `make-target-unique`。匹配项的 role 不同时，给出 `specify-element-kind`。
+
+AI 回复 `none` 或 `ambiguous` 且匹配数少于两个时，给出 `check-page-state`。AI 提议的匹配数为零时也会给出该值。
+
+`missing`、`recoverable-miss` 和 `candidate-changed` 不带此字段。
+
+对于 `candidate-changed`，如果 `verification` 为 `fingerprint-mismatch` 或 `element-not-found`，提示会建议用 `ambercast run --resolve` 从用例的第一步重试。如果该字段缺失或为其他值，提示会请你查看错误详情。如果问题反复出现，提示也会请你按页面上的原文引用文本。
+
+如果引文匹配失败，ambercast 只省略 `suggestedFix`，保留 `details` 和对应停止原因的提示。如果 `details` 未通过验证，ambercast 会省略整个 `details` 对象，并使用默认的 `ambercast run --resolve` 提示。
+
+`heal` 报告也可能包含这些详情和提示。
 
 `reason` 的取值和退出码保持不变。可恢复的指纹差异使用下述提示。`missing` 等其他 `GROUNDING_UNRESOLVED` 的 `details` 也保持不变。
 
@@ -299,16 +316,16 @@ schema 将 `warnings` 定义为可选字段。不含此字段的旧版报告仍�
 只有写入方固定在当前的 schema 版本，查看器会宽松地读取任何 3.x 报告。下面的示例各展示一个命令的信封。
 
 ```json
-{"schemaVersion":"3.14","command":"generate","startedAt":"2026-09-06T00:00:00Z","durationMs":120,"summary":{"total":1,"passed":1,"failed":0,"errored":0,"skipped":0},"results":[{"id":"checkout.test.md","file":"checkout.test.md","planFile":"checkout.ambercast.plan.json","status":"generated","dryRun":false,"ambiguities":[],"secrets":[{"name":"LOGIN_PASSWORD","stepId":"fill-password","envVar":"AMBERCAST_SECRET_LOGIN_PASSWORD","allowed":true,"selectionSource":"target-slug"}],"durationMs":120,"aiCalls":1}],"errors":[]}
+{"schemaVersion":"3.15","command":"generate","startedAt":"2026-09-06T00:00:00Z","durationMs":120,"summary":{"total":1,"passed":1,"failed":0,"errored":0,"skipped":0},"results":[{"id":"checkout.test.md","file":"checkout.test.md","planFile":"checkout.ambercast.plan.json","status":"generated","dryRun":false,"ambiguities":[],"secrets":[{"name":"LOGIN_PASSWORD","stepId":"fill-password","envVar":"AMBERCAST_SECRET_LOGIN_PASSWORD","allowed":true,"selectionSource":"target-slug"}],"durationMs":120,"aiCalls":1}],"errors":[]}
 ```
 ```json
-{"schemaVersion":"3.14","command":"run","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[],"reportPersistence":"not-attempted"}
+{"schemaVersion":"3.15","command":"run","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[],"reportPersistence":"not-attempted"}
 ```
 ```json
-{"schemaVersion":"3.14","command":"check","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
+{"schemaVersion":"3.15","command":"check","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
 ```
 ```json
-{"schemaVersion":"3.14","command":"heal","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
+{"schemaVersion":"3.15","command":"heal","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
 ```
 
 ## 持久化兼容锚点 {#report-persistence}
@@ -350,7 +367,7 @@ run 的 `{ kind: 'neighbor-name-ignored', stepId, names, saved }` 表示本次�
 | `siblingBefore` | `the element before it` |
 | `siblingAfter` | `the element after it` |
 
-面向人的输出不单独显示 `binding.ignoredNames`。已保存的 3.12 及更早报告仍可读取，不补充新字段。新输出和公开 Schema 只接受 3.14。
+面向人的输出不单独显示 `binding.ignoredNames`。已保存的 3.12 及更早报告仍可读取，不补充新字段。新输出和公开 Schema 只接受 3.15。
 
 ## 可恢复的指纹差异 {#recoverable-differences}
 

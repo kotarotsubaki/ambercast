@@ -67,7 +67,15 @@ Only the codes below carry `details`. See [Reports](/ambercast/reference/reports
 | `UNEXPECTED_CRASH` | An allowlisted cause name. |
 | `EXECUTOR_UNSUPPORTED` | The target, the executor, the reason (`surface-mismatch` or `capability-missing`), the missing capabilities, and optionally the surface. |
 | `PROMPT_PATH_INVALID` | The path and the reason (`outside-test-dir`, `not-test-md`, or `no-name`). |
-| `GROUNDING_UNRESOLVED` | The step ID and the reason (`missing`, `recoverable-miss`, `no-candidate`, `ambiguous`, `proposal-rejected`, or `candidate-changed`). Initial target-selection failures also include applicable optional fields: `proposalOutcome`, `proposalRole`, `proposalName`, `proposalMatchCount`, `rejection`, and `verification`. See [Reports](/ambercast/reference/reports/#errors) for each field's conditions. Recoverable fingerprint misses can also include `difference`, and `changedNames` when the difference is `neighbor-names`. |
+| `GROUNDING_UNRESOLVED` | The step ID and the reason (`missing`, `recoverable-miss`, `no-candidate`, `ambiguous`, `proposal-rejected`, or `candidate-changed`). Initial target-selection failures also include applicable optional fields: `proposalOutcome`, `proposalRole`, `proposalName`, `proposalMatchCount`, `rejection`, `verification`, and `suggestedFix`. See [Reports](/ambercast/reference/reports/#errors) for each field's conditions. Recoverable fingerprint misses can also include `difference`, and `changedNames` when the difference is `neighbor-names`. |
+
+For `GROUNDING_UNRESOLVED`, use the case hint to decide what to check or change.
+
+| `suggestedFix` | What to do |
+| --- | --- |
+| `make-target-unique` | Change the steps so only the intended match is shown, or give the matching elements distinct accessible names in the app. |
+| `specify-element-kind` | Name the intended kind, such as button or link, in the prompt. Run `ambercast generate <file>` and then `ambercast run --resolve <file>`. |
+| `check-page-state` | Check that the page is in the state the test expects. Follow the case hint to decide whether to retry or update the prompt. |
 
 Every `AI_RESPONSE_INVALID` error that ambercast now produces carries the same `hint`. Reports saved by earlier versions can lack it.
 

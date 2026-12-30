@@ -47,8 +47,8 @@ function report(input: { readonly outcome?: SettledHealOutcome; readonly error?:
 }
 
 describe('buildHealReport', () => {
-  it('emits the shared 3.14 schema version', () => {
-    expect(report({ outcome: outcome() }).envelope.schemaVersion).toBe('3.14');
+  it('emits the shared 3.15 schema version', () => {
+    expect(report({ outcome: outcome() }).envelope.schemaVersion).toBe('3.15');
   });
 
   it.each([
@@ -162,6 +162,21 @@ describe('buildHealReport', () => {
       details: { stepId: 'submit', reason: 'missing' },
     })]);
     assertDiagnosable(output.envelope);
+  });
+
+  it('reports a suggested fix and the mapped hint for a heal replay failure', () => {
+    const details = { stepId: 'submit', reason: 'proposal-rejected', rejection: 'not-unique',
+      proposalMatchCount: 0, suggestedFix: 'check-page-state' } as const;
+    const output = report({ outcome: outcome({ results: [{
+      ...healed('unresolved'),
+      finalReplayError: new GroundingUnresolvedError('The proposed element was not uniquely present in the selected snapshot.', details),
+    }] }) });
+    assertDiagnosable(output.envelope);
+    expect(output.exitCode).toBe(4);
+    expect(output.envelope.errors).toEqual([expect.objectContaining({
+      code: 'GROUNDING_UNRESOLVED', details,
+      hint: "The AI's answer did not match the page. Running `ambercast run --resolve` again may succeed; it restarts the case from its first step. If it keeps failing, check that the page is what this test expects, then quote the text in the prompt and run `ambercast generate <file>`.",
+    })]);
   });
 
   it.each([

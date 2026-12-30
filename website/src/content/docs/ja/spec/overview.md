@@ -38,7 +38,7 @@ description: "本仕様は、ambercast 0.12.0 が受け付けるアーティフ�
 | 計画の `schemaVersion` | `5` | `src/core/ir/schema.ts:62` |
 | グラウンディングの `schemaVersion` | `5`, `4` | `src/core/ir/schema.ts:75` |
 | フィンガープリントのアルゴリズム | `a11y-neighborhood-v2` | `src/core/ir/schema.ts:307` |
-| Report `schemaVersion` | `3.14` | `src/report/schema.ts:59` |
+| Report `schemaVersion` | `3.15` | `src/report/schema.ts:59` |
 
 ## 読解順序 {#reading-order}
 

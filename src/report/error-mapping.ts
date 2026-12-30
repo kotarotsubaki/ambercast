@@ -132,37 +132,49 @@ export const REPORT_ERROR_DETAILS = {
   readonly hint?: string;
 }>;
 
+type GroundingDetails = z.infer<typeof GroundingUnresolvedDetails>;
+
 /**
- * Selects the CLI hint text for a grounding-unresolved failure reason.
- *
- * @remarks `missing` and `recoverable-miss` keep pointing callers at
- * `--resolve`. The four reasons introduced by the first-binding sequence
- * (`no-candidate`, `ambiguous`, `proposal-rejected`, `candidate-changed`)
- * instead point at quoting the UI text in the prompt or running `ambercast
- * heal`, since re-running with `--resolve` alone cannot fix a binding the
- * first-binding sequence already attempted and could not complete.
- *
- * @param reason - The grounding-unresolved reason this run ended with.
- * @param difference - The known stored fingerprint difference, when available.
- * @returns The hint string to attach as `error.details.hint`.
- * @remarks Neighbor-name guidance explains the consequence of resolving again
- * so users can distinguish changing display text from an unexpected record.
+ * Fixed guidance keeps page and provider content out of hints across report consumers.
  */
-export function groundingUnresolvedHint(reason: 'missing' | 'recoverable-miss' | 'no-candidate' |
-  'ambiguous' | 'proposal-rejected' | 'candidate-changed', difference?: 'neighbor-names' | 'structure'): string {
+export function groundingUnresolvedHint(
+  reason: GroundingDetails['reason'],
+  difference?: GroundingDetails['difference'],
+  evidence: Pick<GroundingDetails, 'suggestedFix' | 'rejection' | 'proposalMatchCount' | 'verification'> = {},
+): string {
   if (reason === 'recoverable-miss' && difference === 'neighbor-names') {
     return 'If that text changes on every run, such as a date or a counter, run `ambercast run --resolve` again; ambercast then stops comparing it for this step. If it should not have changed, check that the page shows the record you expect.';
   }
-  switch (reason) {
-    case 'missing':
-    case 'recoverable-miss':
-      return 'Run `ambercast run --resolve` to allow AI resolution for grounding misses.';
-    case 'no-candidate':
-    case 'ambiguous':
-    case 'proposal-rejected':
-    case 'candidate-changed':
-      return 'Quote the UI text in the prompt or run `ambercast heal` to update the binding.';
+  if (reason === 'missing' || reason === 'recoverable-miss') {
+    return REPORT_ERROR_DETAILS['grounding-unresolved'].hint;
   }
+  const { suggestedFix, rejection, proposalMatchCount, verification } = evidence;
+  if (reason === 'candidate-changed' && (verification === 'fingerprint-mismatch' || verification === 'element-not-found')) {
+    return 'The element changed before ambercast could act on it. Running `ambercast run --resolve` again may succeed; it restarts the case from its first step. If it keeps failing, add a check in the prompt for what must be visible before this step.';
+  }
+  const unidentified = reason === 'no-candidate' || reason === 'ambiguous';
+  const nonUniqueProposal = reason === 'proposal-rejected' && rejection === 'not-unique';
+  if (unidentified || (nonUniqueProposal && (proposalMatchCount ?? 0) >= 2)) {
+    if (suggestedFix === 'make-target-unique') {
+      return 'Several elements on the page have the same role and name, so rewording the prompt alone cannot pick one. Change the steps so that only the intended element is shown, or give the elements different accessible names in the app.';
+    }
+    if (suggestedFix === 'specify-element-kind') {
+      return 'Elements of different kinds match this text. Say which kind you mean (for example button or link) in the prompt, then run `ambercast generate <file>` and `ambercast run --resolve <file>`.';
+    }
+  }
+  if (nonUniqueProposal && proposalMatchCount === 0) {
+    return "The AI's answer did not match the page. Running `ambercast run --resolve` again may succeed; it restarts the case from its first step. If it keeps failing, check that the page is what this test expects, then quote the text in the prompt and run `ambercast generate <file>`.";
+  }
+  if (unidentified) {
+    return 'ambercast could not identify the element. First check that the page is what this test expects. If it is, amend the prompt: add the step that opens the dialog or menu that holds the element, or quote its text and say what kind of element it is. Then run `ambercast generate <file>` and `ambercast run --resolve <file>`.';
+  }
+  if (
+    (reason === 'proposal-rejected' && rejection === 'role-mismatch') ||
+    (nonUniqueProposal && (proposalMatchCount ?? 0) >= 2 && suggestedFix === 'check-page-state')
+  ) {
+    return 'The element ambercast found is a different kind than the prompt says. First check that the page is what this test expects. Correct the kind in the prompt only if the page is right, then run `ambercast generate <file>` and `ambercast run --resolve <file>`.';
+  }
+  return 'ambercast could not verify the selected element. Check the details of this error. If it repeats, quote the text as the page shows it.';
 }
 
 /**
@@ -225,11 +237,8 @@ export function projectReportErrorDetails(
       parsed = SecretSyntaxRejectedDetails.safeParse({ occurrences: readRecordField(sourceDetails, 'occurrences') });
       break;
     case 'grounding-unresolved': {
-      // An empty proposal name and a zero match count remain evidence. The
-      // reconstruction retains difference and changedNames when
-      // present, alongside verification, so this boundary does not erase the
-      // distinction established by run. Absent fields remain absent. Guidance
-      // receives the validated difference without changing error policy.
+      // Fixed keys constrain the public vocabulary. Reason-specific guidance
+      // relies on validated evidence.
       const candidate = GroundingUnresolvedDetails.safeParse({
         stepId: readRecordField(sourceDetails, 'stepId'), reason: readRecordField(sourceDetails, 'reason'),
         ...(readRecordField(sourceDetails, 'proposalOutcome') === undefined ? {} : { proposalOutcome: readRecordField(sourceDetails, 'proposalOutcome') }),
@@ -240,9 +249,10 @@ export function projectReportErrorDetails(
         ...(readRecordField(sourceDetails, 'verification') === undefined ? {} : { verification: readRecordField(sourceDetails, 'verification') }),
         ...(readRecordField(sourceDetails, 'difference') === undefined ? {} : { difference: readRecordField(sourceDetails, 'difference') }),
         ...(readRecordField(sourceDetails, 'changedNames') === undefined ? {} : { changedNames: readRecordField(sourceDetails, 'changedNames') }),
+        ...(readRecordField(sourceDetails, 'suggestedFix') === undefined ? {} : { suggestedFix: readRecordField(sourceDetails, 'suggestedFix') }),
       });
       parsed = candidate;
-      if (candidate.success) groundingHint = groundingUnresolvedHint(candidate.data.reason, candidate.data.difference);
+      if (candidate.success) groundingHint = groundingUnresolvedHint(candidate.data.reason, candidate.data.difference, candidate.data);
       break;
     }
     case 'ai-executor-unavailable':

@@ -11,7 +11,7 @@ description: ambercast の構造化 JSON レポートのエンベロープ、コ
 
 | フィールド | 型と規則 |
 | --- | --- |
-| `schemaVersion` | リテラル `3.14` |
+| `schemaVersion` | リテラル `3.15` |
 | `command` | `generate`、`run`、`check`、`heal`、`review` のいずれか |
 | `startedAt` | `YYYY-MM-DDTHH:mm:ssZ` 形式の UTC 文字列 |
 | `durationMs` | 非負の整数 |
@@ -213,7 +213,7 @@ Stage 3 が、論理的なシークレット名の集合が変わったことを
 | `FS_IO_ERROR` | `{ partiallyWritten: Array<"plan" \| "grounding"> }` ケースの範囲のみ。 |
 | `STORAGE_STATE_INVALID` | `{ target: 空白だけではない文字列, reason: "missing" \| "unreadable" \| "invalid-json" \| "invalid-shape" \| "unsupported-content" \| "apply-failed" }` ケースの範囲のみ。必須。 |
 | `PROMPT_PATH_INVALID` | `{ path: non-whitespace string, reason: "outside-test-dir" \| "not-test-md" \| "no-name" }` |
-| `GROUNDING_UNRESOLVED` | `{ stepId: string, reason: "missing" \| "recoverable-miss" \| "no-candidate" \| "ambiguous" \| "proposal-rejected" \| "candidate-changed", proposalOutcome?: "none" \| "ambiguous" \| "found", proposalRole?: string, proposalName?: string, proposalMatchCount?: non-negative integer, rejection?: "not-unique" \| "snapshot-invalid" \| "fingerprint-unavailable" \| "role-mismatch", difference?: "neighbor-names" \| "structure", changedNames?: FingerprintNameSlot[], verification?: "fingerprint-mismatch" \| "element-not-found" \| "ambiguous-match" \| "snapshot-invalid" \| "secret-contaminated" }` 要素ステップでは、`missing` はグラウンディングの項目が存在しないことを、`recoverable-miss` は既存の項目が現在のページと合わないことを示す。追加の任意項目は下表を参照する。 |
+| `GROUNDING_UNRESOLVED` | `{ stepId: string, reason: "missing" \| "recoverable-miss" \| "no-candidate" \| "ambiguous" \| "proposal-rejected" \| "candidate-changed", proposalOutcome?: "none" \| "ambiguous" \| "found", proposalRole?: string, proposalName?: string, proposalMatchCount?: non-negative integer, rejection?: "not-unique" \| "snapshot-invalid" \| "fingerprint-unavailable" \| "role-mismatch", difference?: "neighbor-names" \| "structure", changedNames?: FingerprintNameSlot[], verification?: "fingerprint-mismatch" \| "element-not-found" \| "ambiguous-match" \| "snapshot-invalid" \| "secret-contaminated", suggestedFix?: "make-target-unique" \| "specify-element-kind" \| "check-page-state" }` 要素ステップでは、`missing` はグラウンディングの項目が存在しないことを、`recoverable-miss` は既存の項目が現在のページと合わないことを示す。追加の任意項目は下表を参照する。 |
 
 `GROUNDING_UNRESOLVED` の追加診断は、初回の対象特定で失敗した場合だけに付く。この段階では、AI が要素を提案する場合と、AI を呼ばずに引用から候補が一意に決まる場合がある。
 
@@ -224,20 +224,41 @@ Stage 3 が、論理的なシークレット名の集合が変わったことを
 | `proposalMatchCount` | 提案がページ上で一致した件数。0 を含む非負の整数である。 |
 | `rejection` | 提案を採らなかった理由。`not-unique` は一意に定まらない、`snapshot-invalid` は画面の取得が不正、`fingerprint-unavailable` は候補の指紋が取れない、`role-mismatch` は role が意図と合わないことを示す。 |
 | `verification` | 操作直前の再観測で対象が変わったときの結果。値はグラウンディングの取り直し理由と同じで、`fingerprint-mismatch`、`element-not-found`、`ambiguous-match`、`snapshot-invalid`、`secret-contaminated` のいずれかである。 |
+| `suggestedFix` | ambercast が観測した画面に基づく対処の目安。 |
 
 次の表の「提案の3項目」は `proposalOutcome: "found"`、`proposalRole`、`proposalName` を指す。
 
 | 止まった時点 | 追加する項目 |
 | --- | --- |
-| AI が候補なし・曖昧と答えた | `proposalOutcome` のみ。値は `none` または `ambiguous`。 |
-| AI の提案がページ上で一意に定まらない | 提案の3項目、`rejection: "not-unique"`、`proposalMatchCount`。 |
+| AI が候補なし・曖昧と答えた | 値が `none` または `ambiguous` の `proposalOutcome`。照合結果を判定できた場合は `suggestedFix` も付く。 |
+| AI の提案がページ上で一意に定まらない | 提案の3項目、`rejection: "not-unique"`、`proposalMatchCount`、`suggestedFix`。 |
 | AI の提案を照合する際の画面の取得が不正 | 提案の3項目、`rejection: "snapshot-invalid"`。 |
-| 候補の指紋が取れない、または role が意図と合わない | `rejection: "fingerprint-unavailable"` または `rejection: "role-mismatch"`。AI が提案した候補なら提案の3項目も出力する。 |
+| 候補の指紋が取れない、または role が意図と合わない | `rejection: "fingerprint-unavailable"` または `rejection: "role-mismatch"`。AI が提案した候補なら提案の3項目も出力する。role が合わない場合は `suggestedFix: "check-page-state"` も付く。 |
 | 操作直前の再観測で対象が変わった | `verification`。AI が提案した候補なら提案の3項目も出力する。 |
 
-引用から一意に決まった候補には、提案の3項目は付かない。CLI の人向け出力とビューアーは、`stepId`、`reason` の後に `proposalOutcome`、`proposalRole`、`proposalName`、`proposalMatchCount`、`rejection`、`verification` の順で、存在する項目を表示する。
+引用から一意に決まった候補には、提案の3項目は付かない。CLI の人向け出力とビューアーは、`stepId`、`reason` の後に `proposalOutcome`、`proposalRole`、`proposalName`、`proposalMatchCount`、`rejection`、`verification`、`suggestedFix` の順で、存在する項目を表示する。
 
-この診断は失敗の原因を見分けるためのものである。初回の対象特定が実行ごとに揺れる問題そのものは解消しない。
+ambercast はケースごとに、理由と得られた詳細からヒントを選ぶ。AI の応答が `none` または `ambiguous` なら、対象の特定に使った最後の有効な画面で引用を照合する。
+
+意図に role の指定があれば一致する要素を絞る。引用がなければ一致件数は0である。
+
+`not-unique` では、提案された名前と role で照合した結果を使う。
+
+同じ role の要素だけに2件以上一致した場合は `make-target-unique` になる。複数の role にまたがる場合は `specify-element-kind` になる。
+
+ただし、AI の提案の role が意図の指定と違う場合は、2件以上一致しても `check-page-state` になる。このときのヒントは、role が合わない場合と同じ文である。
+
+AI の応答が `none` または `ambiguous` の場合、一致件数2件未満で `check-page-state` になる。AI の提案に一致する要素が0件の場合も同じである。
+
+`missing`、`recoverable-miss`、`candidate-changed` にはこの項目が付かない。
+
+`candidate-changed` で `verification` が `fingerprint-mismatch` か `element-not-found` なら、ヒントは `ambercast run --resolve` の再実行を案内する。再実行はケースの最初の手順から始まる。
+
+それ以外の値や、項目のない場合、ヒントはエラー詳細の確認を促す。失敗が続くなら、画面の表示どおりのテキスト引用を案内する。
+
+引用を照合できなかった場合、ambercast は `suggestedFix` だけを省く。`details` と理由に応じたヒントは残る。`details` が検証に通らなかった場合は、`details` 全体を省き、既定の `ambercast run --resolve` ヒントを使う。
+
+これらの詳細とヒントは、`heal` のレポートにも含まれる場合がある。
 
 `reason` の語彙と終了コードは変わらない。回復可能な指紋の違いの案内は後述する。`missing` など、ほかの `GROUNDING_UNRESOLVED` の `details` も変わらない。
 
@@ -299,16 +320,16 @@ Stage 3 が、論理的なシークレット名の集合が変わったことを
 現在のスキーマのバージョンに固定されるのは、書き込み側だけである。ビューアーは、3.x のレポートであれば寛容に読む。次の例は、コマンドごとのエンベロープを 1 つずつ示す。
 
 ```json
-{"schemaVersion":"3.14","command":"generate","startedAt":"2026-09-06T00:00:00Z","durationMs":120,"summary":{"total":1,"passed":1,"failed":0,"errored":0,"skipped":0},"results":[{"id":"checkout.test.md","file":"checkout.test.md","planFile":"checkout.ambercast.plan.json","status":"generated","dryRun":false,"ambiguities":[],"secrets":[{"name":"LOGIN_PASSWORD","stepId":"fill-password","envVar":"AMBERCAST_SECRET_LOGIN_PASSWORD","allowed":true,"selectionSource":"target-slug"}],"durationMs":120,"aiCalls":1}],"errors":[]}
+{"schemaVersion":"3.15","command":"generate","startedAt":"2026-09-06T00:00:00Z","durationMs":120,"summary":{"total":1,"passed":1,"failed":0,"errored":0,"skipped":0},"results":[{"id":"checkout.test.md","file":"checkout.test.md","planFile":"checkout.ambercast.plan.json","status":"generated","dryRun":false,"ambiguities":[],"secrets":[{"name":"LOGIN_PASSWORD","stepId":"fill-password","envVar":"AMBERCAST_SECRET_LOGIN_PASSWORD","allowed":true,"selectionSource":"target-slug"}],"durationMs":120,"aiCalls":1}],"errors":[]}
 ```
 ```json
-{"schemaVersion":"3.14","command":"run","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[],"reportPersistence":"not-attempted"}
+{"schemaVersion":"3.15","command":"run","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[],"reportPersistence":"not-attempted"}
 ```
 ```json
-{"schemaVersion":"3.14","command":"check","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
+{"schemaVersion":"3.15","command":"check","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
 ```
 ```json
-{"schemaVersion":"3.14","command":"heal","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
+{"schemaVersion":"3.15","command":"heal","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
 ```
 
 ## 永続化の互換アンカー {#report-persistence}
@@ -350,7 +371,7 @@ runの `{ kind: 'neighbor-name-ignored', stepId, names, saved }` は、この実
 | `siblingBefore` | `the element before it` |
 | `siblingAfter` | `the element after it` |
 
-人向けの出力は `binding.ignoredNames` を別途表示しない。保存済みの3.12以前のレポートは、新項目を補わずに読める。新しい出力と公開スキーマは3.14だけを受け入れる。
+人向けの出力は `binding.ignoredNames` を別途表示しない。保存済みの3.12以前のレポートは、新項目を補わずに読める。新しい出力と公開スキーマは3.15だけを受け入れる。
 
 ## 回復可能な指紋の違い {#recoverable-differences}
 

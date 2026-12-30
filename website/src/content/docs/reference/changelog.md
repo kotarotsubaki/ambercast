@@ -275,3 +275,7 @@ Release date: 2026-09-03.
 Report 3.14 adds `STORAGE_STATE_INVALID` and the run warning `storage-state-unverified` with `{target}`. A failed or error case receives one warning per acquired target session that applied saved state, ordered by target name. Passing cases, unacquired sessions, and heal results do not receive this warning. The warning does not change the status, summary, or exit code.
 
 Loading state does not verify authentication. If sign-in is required, recreate the state file and rerun the case. An expired cookie alone does not trigger the warning.
+
+## Grounding hints (unreleased) {#grounding-hints}
+
+Report 3.15 adds optional `suggestedFix` to `GROUNDING_UNRESOLVED` details. ambercast selects a hint for each case. Report consumers must accept 3.15.

@@ -1661,7 +1661,7 @@ All objects in the public report schemas are strict and reject unknown fields. T
 
 | field | type and contract |
 | --- | --- |
-| `schemaVersion` | literal `3.14` |
+| `schemaVersion` | literal `3.15` |
 | `command` | `generate`, `run`, `check`, `heal`, or `review` |
 | `startedAt` | UTC string shaped `YYYY-MM-DDTHH:mm:ssZ` |
 | `durationMs` | non-negative integer |
@@ -1859,7 +1859,7 @@ Where `attempts` appears, it is `Array<{ attempt: integer 1–5, code: ReportErr
 | `FS_IO_ERROR` | `{ partiallyWritten: Array<"plan" \| "grounding"> }` Case scope only. |
 | `STORAGE_STATE_INVALID` | `{ target: non-whitespace string, reason: "missing" \| "unreadable" \| "invalid-json" \| "invalid-shape" \| "unsupported-content" \| "apply-failed" }` Case scope only. Required. |
 | `PROMPT_PATH_INVALID` | `{ path: non-whitespace string, reason: "outside-test-dir" \| "not-test-md" \| "no-name" }` |
-| `GROUNDING_UNRESOLVED` | `{ stepId: string, reason: "missing" \| "recoverable-miss" \| "no-candidate" \| "ambiguous" \| "proposal-rejected" \| "candidate-changed", proposalOutcome?: "none" \| "ambiguous" \| "found", proposalRole?: string, proposalName?: string, proposalMatchCount?: non-negative integer, rejection?: "not-unique" \| "snapshot-invalid" \| "fingerprint-unavailable" \| "role-mismatch", difference?: "neighbor-names" \| "structure", changedNames?: FingerprintNameSlot[], verification?: "fingerprint-mismatch" \| "element-not-found" \| "ambiguous-match" \| "snapshot-invalid" \| "secret-contaminated" }` For an element step, `missing` means no grounding entry exists, and `recoverable-miss` means an existing entry does not match the current page. See the tables below for the additional optional fields. |
+| `GROUNDING_UNRESOLVED` | `{ stepId: string, reason: "missing" \| "recoverable-miss" \| "no-candidate" \| "ambiguous" \| "proposal-rejected" \| "candidate-changed", proposalOutcome?: "none" \| "ambiguous" \| "found", proposalRole?: string, proposalName?: string, proposalMatchCount?: non-negative integer, rejection?: "not-unique" \| "snapshot-invalid" \| "fingerprint-unavailable" \| "role-mismatch", difference?: "neighbor-names" \| "structure", changedNames?: FingerprintNameSlot[], verification?: "fingerprint-mismatch" \| "element-not-found" \| "ambiguous-match" \| "snapshot-invalid" \| "secret-contaminated", suggestedFix?: "make-target-unique" \| "specify-element-kind" \| "check-page-state" }` For an element step, `missing` means no grounding entry exists, and `recoverable-miss` means an existing entry does not match the current page. See the tables below for the additional optional fields. |
 
 The additional `GROUNDING_UNRESOLVED` diagnostics appear only when initial target selection fails. At this stage, AI can propose an element, or a quotation can uniquely identify a candidate without an AI call.
 
@@ -1870,20 +1870,39 @@ The additional `GROUNDING_UNRESOLVED` diagnostics appear only when initial targe
 | `proposalMatchCount` | The number of page matches for the proposal, as a non-negative integer including 0. |
 | `rejection` | Why ambercast rejected the proposal: `not-unique` means no unique match; `snapshot-invalid` means an invalid page snapshot. `fingerprint-unavailable` means no candidate fingerprint; `role-mismatch` means the role does not fit the intent. |
 | `verification` | The re-observation result when the target changes immediately before the action. Values match grounding refresh reasons: `fingerprint-mismatch`, `element-not-found`, `ambiguous-match`, `snapshot-invalid`, or `secret-contaminated`. |
+| `suggestedFix` | A recommended next action based on the page ambercast observed. |
 
 In the next table, “proposal fields” means `proposalOutcome: "found"`, `proposalRole`, and `proposalName`.
 
 | Stop point | Additional fields |
 | --- | --- |
-| AI returns no candidate or an ambiguous response | Only `proposalOutcome`, set to `none` or `ambiguous`. |
-| The AI proposal has no unique page match | Proposal fields, `rejection: "not-unique"`, and `proposalMatchCount`. |
+| AI returns no candidate or an ambiguous response | `proposalOutcome` set to `none` or `ambiguous`. Includes `suggestedFix` when ambercast can evaluate matches. |
+| The AI proposal has no unique page match | Proposal fields, `rejection: "not-unique"`, `proposalMatchCount`, and `suggestedFix`. |
 | The page snapshot is invalid when matching the AI proposal | Proposal fields and `rejection: "snapshot-invalid"`. |
-| The candidate fingerprint is unavailable or its role does not fit the intent | `rejection: "fingerprint-unavailable"` or `rejection: "role-mismatch"`. Proposal fields also appear if AI proposed the candidate. |
+| The candidate fingerprint is unavailable or its role does not fit the intent | `rejection: "fingerprint-unavailable"` or `rejection: "role-mismatch"`. Proposal fields also appear if AI proposed the candidate. A role mismatch adds `suggestedFix: "check-page-state"`. |
 | The target changes during re-observation immediately before the action | `verification`. Proposal fields also appear if AI proposed the candidate. |
 
-Candidates selected uniquely from a quotation have no proposal fields. Human-readable CLI output and viewer errors display existing fields after `stepId` and `reason` in this order: `proposalOutcome`, `proposalRole`, `proposalName`, `proposalMatchCount`, `rejection`, `verification`.
+Candidates selected uniquely from a quotation have no proposal fields. Human-readable CLI output and viewer errors display existing fields after `stepId` and `reason` in this order: `proposalOutcome`, `proposalRole`, `proposalName`, `proposalMatchCount`, `rejection`, `verification`, and `suggestedFix`.
 
-These diagnostics distinguish failure causes. They do not fix variation in initial target selection between runs.
+ambercast selects the hint for each case from the reason and available details. After an AI response of `none` or `ambiguous`, ambercast checks the quoted text on the last valid observation used to select the target.
+
+It narrows matches by the requested role when the intent specifies one. Without a quote, the match count is zero.
+
+For `not-unique`, ambercast uses the matches for the proposed name and role.
+
+Two or more matches with the same role give `make-target-unique`. Matches across roles give `specify-element-kind`.
+
+When the role of an AI proposal differs from the role the intent asks for, two or more matches give `check-page-state` instead. The hint is then the one for a role mismatch.
+
+An AI answer of `none` or `ambiguous` with fewer than two matches gives `check-page-state`. An AI proposal with zero matches also gives `check-page-state`.
+
+The field is absent for `missing`, `recoverable-miss`, and `candidate-changed`.
+
+For `candidate-changed`, a `verification` of `fingerprint-mismatch` or `element-not-found` suggests retrying with `ambercast run --resolve` from the case's first step. With any other value or no `verification`, the hint asks you to check the error details and quote the text as shown on the page if the failure repeats.
+
+If quote matching fails, ambercast keeps `details` and the hint for the reason. It omits only `suggestedFix`. If `details` fail validation, ambercast omits the entire `details` object and uses the default `ambercast run --resolve` hint.
+
+`heal` reports can also carry these details and hints.
 
 The `reason` vocabulary and exit codes stay the same; recoverable fingerprint differences have the messages and hints below. Other `GROUNDING_UNRESOLVED` details, such as those for `missing`, also stay the same.
 
@@ -1945,16 +1964,16 @@ The `reportPersistence` property records the write outcome:
 Only the writer is pinned to the current schema version. The viewer reads any 3.x report leniently. The examples below show one envelope per command.
 
 ```json
-{"schemaVersion":"3.14","command":"generate","startedAt":"2026-09-06T00:00:00Z","durationMs":120,"summary":{"total":1,"passed":1,"failed":0,"errored":0,"skipped":0},"results":[{"id":"checkout.test.md","file":"checkout.test.md","planFile":"checkout.ambercast.plan.json","status":"generated","dryRun":false,"ambiguities":[],"secrets":[{"name":"LOGIN_PASSWORD","stepId":"fill-password","envVar":"AMBERCAST_SECRET_LOGIN_PASSWORD","allowed":true,"selectionSource":"target-slug"}],"durationMs":120,"aiCalls":1}],"errors":[]}
+{"schemaVersion":"3.15","command":"generate","startedAt":"2026-09-06T00:00:00Z","durationMs":120,"summary":{"total":1,"passed":1,"failed":0,"errored":0,"skipped":0},"results":[{"id":"checkout.test.md","file":"checkout.test.md","planFile":"checkout.ambercast.plan.json","status":"generated","dryRun":false,"ambiguities":[],"secrets":[{"name":"LOGIN_PASSWORD","stepId":"fill-password","envVar":"AMBERCAST_SECRET_LOGIN_PASSWORD","allowed":true,"selectionSource":"target-slug"}],"durationMs":120,"aiCalls":1}],"errors":[]}
 ```
 ```json
-{"schemaVersion":"3.14","command":"run","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[],"reportPersistence":"not-attempted"}
+{"schemaVersion":"3.15","command":"run","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[],"reportPersistence":"not-attempted"}
 ```
 ```json
-{"schemaVersion":"3.14","command":"check","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
+{"schemaVersion":"3.15","command":"check","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
 ```
 ```json
-{"schemaVersion":"3.14","command":"heal","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
+{"schemaVersion":"3.15","command":"heal","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
 ```
 
 ## Persistence compatibility anchor {#report-persistence}
@@ -1996,7 +2015,7 @@ If `saved` is false, the same line ends with `; this was not saved, so the next 
 | `siblingBefore` | `the element before it` |
 | `siblingAfter` | `the element after it` |
 
-The human output does not print `binding.ignoredNames` separately. Stored reports from 3.12 and earlier remain readable without synthesizing new fields. Newly emitted reports and the published report schema accept only 3.14.
+The human output does not print `binding.ignoredNames` separately. Stored reports from 3.12 and earlier remain readable without synthesizing new fields. Newly emitted reports and the published report schema accept only 3.15.
 
 ## Recoverable fingerprint differences {#recoverable-differences}
 
@@ -2104,7 +2123,15 @@ Only the codes below carry `details`. See [Reports](/ambercast/reference/reports
 | `UNEXPECTED_CRASH` | An allowlisted cause name. |
 | `EXECUTOR_UNSUPPORTED` | The target, the executor, the reason (`surface-mismatch` or `capability-missing`), the missing capabilities, and optionally the surface. |
 | `PROMPT_PATH_INVALID` | The path and the reason (`outside-test-dir`, `not-test-md`, or `no-name`). |
-| `GROUNDING_UNRESOLVED` | The step ID and the reason (`missing`, `recoverable-miss`, `no-candidate`, `ambiguous`, `proposal-rejected`, or `candidate-changed`). Initial target-selection failures also include applicable optional fields: `proposalOutcome`, `proposalRole`, `proposalName`, `proposalMatchCount`, `rejection`, and `verification`. See [Reports](/ambercast/reference/reports/#errors) for each field's conditions. Recoverable fingerprint misses can also include `difference`, and `changedNames` when the difference is `neighbor-names`. |
+| `GROUNDING_UNRESOLVED` | The step ID and the reason (`missing`, `recoverable-miss`, `no-candidate`, `ambiguous`, `proposal-rejected`, or `candidate-changed`). Initial target-selection failures also include applicable optional fields: `proposalOutcome`, `proposalRole`, `proposalName`, `proposalMatchCount`, `rejection`, `verification`, and `suggestedFix`. See [Reports](/ambercast/reference/reports/#errors) for each field's conditions. Recoverable fingerprint misses can also include `difference`, and `changedNames` when the difference is `neighbor-names`. |
+
+For `GROUNDING_UNRESOLVED`, use the case hint to decide what to check or change.
+
+| `suggestedFix` | What to do |
+| --- | --- |
+| `make-target-unique` | Change the steps so only the intended match is shown, or give the matching elements distinct accessible names in the app. |
+| `specify-element-kind` | Name the intended kind, such as button or link, in the prompt. Run `ambercast generate <file>` and then `ambercast run --resolve <file>`. |
+| `check-page-state` | Check that the page is in the state the test expects. Follow the case hint to decide whether to retry or update the prompt. |
 
 Every `AI_RESPONSE_INVALID` error that ambercast now produces carries the same `hint`. Reports saved by earlier versions can lack it.
 
@@ -2288,7 +2315,7 @@ Four schemas describe the current contracts on `main`. A schema version newer th
 | config | `https://kotarotsubaki.github.io/ambercast/schemas/config.schema.json` | unversioned; config has no `schemaVersion` | `ambercast config schema` | `Validates the parsed contents of a present Ambercast configuration file.` | A present configuration document. | available |
 | plan | `https://kotarotsubaki.github.io/ambercast/schemas/plan.v5.schema.json` | 5 | `ambercast plan schema v5` | `Validates the complete generated plan document that is reviewed and committed beside its source test prompt.` | A completed current `PlanDocument`, including targets and steps. | available |
 | grounding | `https://kotarotsubaki.github.io/ambercast/schemas/grounding.v5.schema.json` | 5 | `ambercast grounding schema v5` | `Validates the committed grounding cache associated with one plan digest.` | A `GroundingDocument` with `planDigest` and step-keyed entries. | available |
-| report | `https://kotarotsubaki.github.io/ambercast/schemas/report.v3.schema.json` | 3 (`schemaVersion: "3.14"`) | `ambercast report schema v3.0` | `Zod schema for the complete versioned output of a reporting command.` | A structured report envelope and its command-specific results. | available |
+| report | `https://kotarotsubaki.github.io/ambercast/schemas/report.v3.schema.json` | 3 (`schemaVersion: "3.15"`) | `ambercast report schema v3.0` | `Zod schema for the complete versioned output of a reporting command.` | A structured report envelope and its command-specific results. | available |
 
 Six frozen snapshots preserve older contracts; Grounding v4 remains readable. The site publishes them from committed files, and the npm package does not export them.
 
@@ -2312,7 +2339,7 @@ The site configuration sets `site` to the `https://kotarotsubaki.github.io` host
 | `plan.schema.json` | A completed current `PlanDocument` with Plan `schemaVersion` 5, provenance source, targets, and steps. | Zod `PlanDocument` converted as JSON Schema 2020-12. | `ambercast/schema/plan.json` → `./dist/schema/plan.schema.json` |
 | `grounding.schema.json` | A `GroundingDocument` with Grounding `schemaVersion` 5, `planDigest`, and step-keyed entries. | Zod `GroundingDocument` converted as JSON Schema 2020-12. | `ambercast/schema/grounding.json` → `./dist/schema/grounding.schema.json` |
 | `config.schema.json` | A present configuration document whose `$schema` is required and whose declared settings are otherwise optional. | Zod `RawConfig` converted as JSON Schema 2020-12. | `ambercast/schema/config.json` → `./dist/schema/config.schema.json` |
-| `report.schema.json` | A structured report envelope and its command-specific results with Report `schemaVersion` 3.14. | Zod `ReportEnvelope` converted as JSON Schema 2020-12. | `ambercast/schema/report.json` → `./dist/schema/report.schema.json` |
+| `report.schema.json` | A structured report envelope and its command-specific results with Report `schemaVersion` 3.15. | Zod `ReportEnvelope` converted as JSON Schema 2020-12. | `ambercast/schema/report.json` → `./dist/schema/report.schema.json` |
 
 `npm run build` compiles the package and then runs `node dist/schema-gen.js`. That script creates the schema directory recursively and writes the four schema files above. It also writes manifest files under `dist/manifest/`.
 
@@ -2328,7 +2355,7 @@ Validating only the generated plan JSON Schema does not establish duplicate-step
 
 ## Report schema {#report-schema}
 
-`report.schema.json` is generated alongside the other schemas and exported as `ambercast/schema/report.json` → `./dist/schema/report.schema.json`. It validates the structured report envelope and its command-specific results. That coverage includes Report `schemaVersion` 3.14, required step Target identity, and the session inventory on executed run and completed heal results.
+`report.schema.json` is generated alongside the other schemas and exported as `ambercast/schema/report.json` → `./dist/schema/report.schema.json`. It validates the structured report envelope and its command-specific results. That coverage includes Report `schemaVersion` 3.15, required step Target identity, and the session inventory on executed run and completed heal results.
 
 ## See also {#see-also}
 
@@ -2408,6 +2435,12 @@ Grounding freshness is a direct equality check between its recorded `planDigest`
 | `0.12.0` | `5` | `5` | `3.14` |
 
 `targets.<name>.storageState` starts `run` and non-list `heal` contexts with saved cookies and localStorage. See [Configuration](/ambercast/reference/configuration/#saved-browser-state) for file validation and command scope. Loading state does not verify authentication.
+
+## Grounding hints {#grounding-hints}
+
+| package | Plan | Grounding | report |
+| --- | --- | --- | --- |
+| unreleased | `5` | `5` | `3.15` |
 
 ---
 
@@ -2686,6 +2719,10 @@ Release date: 2026-09-03.
 Report 3.14 adds `STORAGE_STATE_INVALID` and the run warning `storage-state-unverified` with `{target}`. A failed or error case receives one warning per acquired target session that applied saved state, ordered by target name. Passing cases, unacquired sessions, and heal results do not receive this warning. The warning does not change the status, summary, or exit code.
 
 Loading state does not verify authentication. If sign-in is required, recreate the state file and rerun the case. An expired cookie alone does not trigger the warning.
+
+## Grounding hints (unreleased) {#grounding-hints}
+
+Report 3.15 adds optional `suggestedFix` to `GROUNDING_UNRESOLVED` details. ambercast selects a hint for each case. Report consumers must accept 3.15.
 
 ---
 
@@ -3572,7 +3609,7 @@ A Plan records its `inputsDigest`, and `planDigest` is computed from the Plan. A
 | Plan `schemaVersion` | `5` | [src/core/ir/schema.ts:62](https://github.com/kotarotsubaki/ambercast/blob/v0.12.0/src/core/ir/schema.ts#L62) |
 | Grounding `schemaVersion` | `5`, `4` | [src/core/ir/schema.ts:75](https://github.com/kotarotsubaki/ambercast/blob/v0.12.0/src/core/ir/schema.ts#L75) |
 | Fingerprint algorithm | `a11y-neighborhood-v2` | [src/core/ir/schema.ts:307](https://github.com/kotarotsubaki/ambercast/blob/v0.12.0/src/core/ir/schema.ts#L307) |
-| Report `schemaVersion` | `3.14` | [src/report/schema.ts:59](https://github.com/kotarotsubaki/ambercast/blob/v0.12.0/src/report/schema.ts#L59) |
+| Report `schemaVersion` | `3.15` | [src/report/schema.ts:59](https://github.com/kotarotsubaki/ambercast/blob/v0.12.0/src/report/schema.ts#L59) |
 
 ## Reading order {#reading-order}
 
@@ -4488,6 +4525,7 @@ Source: https://kotarotsubaki.github.io/ambercast/spec/changelog/
 
 | Change | Evidence | Migration obligation |
 | --- | --- | --- |
+| Report 3.14 → 3.15 adds optional `suggestedFix` to `GROUNDING_UNRESOLVED` details and selects the hint for each case. | `repo:src/report/schema.ts`, `repo:src/report/error-mapping.ts` | Consumers MUST accept report 3.15. |
 | Generator instructions ask for an assumption starting with `Not covered by this plan: ` when the plan does not establish a browser state the prompt requires. For an allowed target with `storageState`, `generate` tells the provider `savedBrowserState: true`. It withholds the path and contents. The producer fingerprint changes, making existing plans stale. Plan, grounding, report, and configuration formats are unchanged. | `repo:src/usecases/generate.ts`, `repo:src/core/ai/plan-producer-bundle.ts` | Regenerate plans and rebuild grounding using [Re-ground after a producer change](/ambercast/how-to/upgrade/#reground-after-producer-change). One regeneration covers both this change and the captured-value reference format change below. |
 | A live AI step no longer sends an invalid captured-value reference to the browser. The provider can correct it; if it does not, the step fails with `AI_RESPONSE_INVALID` instead of `INTEGRITY_VIOLATION`. A cross-origin destination still fails with `INTEGRITY_VIOLATION`, unless the same URL has a malformed or uncaptured reference, which is rejected for correction first. `run` without `--resolve` no longer replays a stored trace with a navigate URL that has `{{` outside a `{{run.…}}` reference. If the trace passes the integrity checks, `run` stops with `GROUNDING_UNRESOLVED`. `replayReadiness` reports such a trace as `trace-uncovered`. Plan, grounding, report, and configuration formats are unchanged. | `repo:src/usecases/run.ts`, `repo:src/adapters/ai/agentic/mcp-server.ts` | If `run` stops with `GROUNDING_UNRESOLVED`, run `ambercast run --resolve --update-cache <file>`. An `INTEGRITY_VIOLATION` is not repaired this way. Plans generated after the reference-format change in the next row need no regeneration for this replay change. |
 | Generator instructions specify `{{run.<variable>}}` for captured-value references. `generate` and Stage 2 of `heal` reject any navigate URL with `{{` outside a `{{run.…}}` reference. They also reject text starting with `{{run.` if the reference is malformed or names a value no earlier step captures. In other text fields, they reject other double-brace text such as `{{name}}` or `{{ run.name }}` only when a capture step uses that name, and otherwise keep it as literal text. `generate` reports `AI_RESPONSE_INVALID` and tells the retry what to fix. The generator fingerprints change, making existing plans stale. Plan, grounding, report, and configuration formats are unchanged. | `repo:src/core/ai/prompt-envelope.ts`, `repo:src/usecases/run-reference-policy.ts` | Regenerate plans and rebuild grounding using [Re-ground after a producer change](/ambercast/how-to/upgrade/#reground-after-producer-change). |

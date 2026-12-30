@@ -42,13 +42,13 @@ describe('neighbor-name notice public contract', () => {
     expect(ReportEnvelope.safeParse(document).success).toBe(false);
     expect(validate(document)).toBe(false);
   });
-  it.each(['3.14', '3.13', '3.12'])('accepts only the current output version: %s', (schemaVersion) => {
+  it.each(['3.15', '3.14', '3.13', '3.12'])('accepts only the current output version: %s', (schemaVersion) => {
     const document = { ...envelope(), schemaVersion };
     expect({ runtime: ReportEnvelope.safeParse(document).success, publicSchema: validate(document) })
-      .toEqual({ runtime: schemaVersion === '3.14', publicSchema: schemaVersion === '3.14' });
+      .toEqual({ runtime: schemaVersion === '3.15', publicSchema: schemaVersion === '3.15' });
   });
   it('publishes the new output version', () => {
-    expect(REPORT_SCHEMA_VERSION).toBe('3.14');
+    expect(REPORT_SCHEMA_VERSION).toBe('3.15');
   });
 });
 const currentHint = 'Run `ambercast run --resolve` to allow AI resolution for grounding misses.';
@@ -80,7 +80,7 @@ describe('grounding difference diagnostics', () => {
   it('keeps candidate-changed evidence unchanged', () => {
     const details = { stepId: 'submit', reason: 'candidate-changed' as const, verification: 'fingerprint-mismatch' as const };
     expect(reportError(new GroundingUnresolvedError('The candidate changed.', details), { scope: 'case', caseId: 'case-a' }))
-      .toMatchObject({ details, hint: 'Quote the UI text in the prompt or run `ambercast heal` to update the binding.' });
+      .toMatchObject({ details, hint: "The element changed before ambercast could act on it. Running `ambercast run --resolve` again may succeed; it restarts the case from its first step. If it keeps failing, add a check in the prompt for what must be visible before this step." });
   });
   it.each([{ difference: 'neighbor-names' }, { difference: 'structure' }, { changedNames: ['parent'] }])(
     'validates diagnostic values independently of stop-point combinations: %j', (fields) => {

@@ -67,7 +67,15 @@ ambercast は、実行単位とケース単位の失敗を、固定のエラー�
 | `UNEXPECTED_CRASH` | 許可リストに含まれる原因名。 |
 | `EXECUTOR_UNSUPPORTED` | ターゲット、実行器、理由（`surface-mismatch` または `capability-missing`）、不足している機能、任意でサーフェス。 |
 | `PROMPT_PATH_INVALID` | パスと理由（`outside-test-dir`、`not-test-md`、`no-name` のいずれか）。 |
-| `GROUNDING_UNRESOLVED` | ステップ ID と理由（`missing`、`recoverable-miss`、`no-candidate`、`ambiguous`、`proposal-rejected`、`candidate-changed` のいずれか）。初回の対象特定の失敗には、`proposalOutcome`、`proposalRole`、`proposalName`、`proposalMatchCount`、`rejection`、`verification` のうち該当する任意項目も付く。各項目の条件は[レポート](/ambercast/ja/reference/reports/#errors)を参照する。 回復可能な指紋の不一致には `difference` が付くことがあり、`difference` が `neighbor-names` のときは `changedNames` も付く。 |
+| `GROUNDING_UNRESOLVED` | ステップ ID と理由（`missing`、`recoverable-miss`、`no-candidate`、`ambiguous`、`proposal-rejected`、`candidate-changed` のいずれか）。初回の対象特定の失敗には、`proposalOutcome`、`proposalRole`、`proposalName`、`proposalMatchCount`、`rejection`、`verification`、`suggestedFix` のうち該当する任意項目も付く。各項目の条件は[レポート](/ambercast/ja/reference/reports/#errors)を参照する。 回復可能な指紋の不一致には `difference` が付くことがあり、`difference` が `neighbor-names` のときは `changedNames` も付く。 |
+
+`GROUNDING_UNRESOLVED` が出たら、ケースのヒントを読み、確認する箇所や変更する内容を決める。
+
+| `suggestedFix` | 対処 |
+| --- | --- |
+| `make-target-unique` | 意図した要素だけが表示されるように手順を変えるか、アプリで一致した要素に異なるアクセシブル名を付ける。 |
+| `specify-element-kind` | ボタンやリンクなど、意図した要素の種類をプロンプトに書く。`ambercast generate <file>` を実行し、続けて `ambercast run --resolve <file>` を実行する。 |
+| `check-page-state` | 画面がテストの想定どおりか確認する。ケースのヒントに従い、再実行するかプロンプトを直すかを判断する。 |
 
 現在の ambercast は `AI_RESPONSE_INVALID` エラーに次の英語の `hint` を付ける。以前のバージョンで保存したレポートには、この `hint` を含まないものもある。
 

@@ -114,10 +114,10 @@ async function fixture(options: {
 }
 
 describe('neighbor-name binding evidence', () => {
-  it('emits a fresh run report at version 3.14', async () => {
+  it('emits a fresh run report at version 3.15', async () => {
     const f = await fixture({ change: {} });
     const { built } = await f.execute(false);
-    expect(built.envelope.schemaVersion).toBe('3.14');
+    expect(built.envelope.schemaVersion).toBe('3.15');
   });
 
   it('projects stored exclusions on every zero-AI replay without repeating the notice', async () => {
@@ -269,7 +269,7 @@ describe('recoverable stored miss diagnostics', () => {
     const details = { stepId: 'click', reason: 'candidate-changed', verification: 'fingerprint-mismatch' };
     expect(outcome.results[0]?.error?.details).toStrictEqual(details);
     expect(built.envelope.errors[0]).toMatchObject({ message: 'The selected element changed before the operation.',
-      hint: 'Quote the UI text in the prompt or run `ambercast heal` to update the binding.', details });
+      hint: "The element changed before ambercast could act on it. Running `ambercast run --resolve` again may succeed; it restarts the case from its first step. If it keeps failing, add a check in the prompt for what must be visible before this step.", details });
     const error = built.envelope.errors[0]!;
     expect(error.code).toBe('GROUNDING_UNRESOLVED');
     if (error.code !== 'GROUNDING_UNRESOLVED') throw new Error('Expected a grounding diagnostic.');

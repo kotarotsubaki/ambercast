@@ -70,3 +70,9 @@ schema 变更都不会就地迁移。每次变更的处理方式如下。
 | `0.12.0` | `5` | `5` | `3.14` |
 
 `targets.<name>.storageState` 使用保存的 Cookie 和 localStorage 启动 `run` 及非列表模式的 `heal`。文件验证和命令范围见[配置](/ambercast/zh-cn/reference/configuration/#saved-browser-state)。加载状态不代表验证了身份。
+
+## 定位提示 {#grounding-hints}
+
+| 软件包 | 执行计划 | 定位缓存 | 报告 |
+| --- | --- | --- | --- |
+| 未发布 | `5` | `5` | `3.15` |

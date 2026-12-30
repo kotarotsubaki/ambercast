@@ -1663,7 +1663,7 @@ Source: https://kotarotsubaki.github.io/ambercast/ja/reference/reports/
 
 | フィールド | 型と規則 |
 | --- | --- |
-| `schemaVersion` | リテラル `3.14` |
+| `schemaVersion` | リテラル `3.15` |
 | `command` | `generate`、`run`、`check`、`heal`、`review` のいずれか |
 | `startedAt` | `YYYY-MM-DDTHH:mm:ssZ` 形式の UTC 文字列 |
 | `durationMs` | 非負の整数 |
@@ -1865,7 +1865,7 @@ Stage 3 が、論理的なシークレット名の集合が変わったことを
 | `FS_IO_ERROR` | `{ partiallyWritten: Array<"plan" \| "grounding"> }` ケースの範囲のみ。 |
 | `STORAGE_STATE_INVALID` | `{ target: 空白だけではない文字列, reason: "missing" \| "unreadable" \| "invalid-json" \| "invalid-shape" \| "unsupported-content" \| "apply-failed" }` ケースの範囲のみ。必須。 |
 | `PROMPT_PATH_INVALID` | `{ path: non-whitespace string, reason: "outside-test-dir" \| "not-test-md" \| "no-name" }` |
-| `GROUNDING_UNRESOLVED` | `{ stepId: string, reason: "missing" \| "recoverable-miss" \| "no-candidate" \| "ambiguous" \| "proposal-rejected" \| "candidate-changed", proposalOutcome?: "none" \| "ambiguous" \| "found", proposalRole?: string, proposalName?: string, proposalMatchCount?: non-negative integer, rejection?: "not-unique" \| "snapshot-invalid" \| "fingerprint-unavailable" \| "role-mismatch", difference?: "neighbor-names" \| "structure", changedNames?: FingerprintNameSlot[], verification?: "fingerprint-mismatch" \| "element-not-found" \| "ambiguous-match" \| "snapshot-invalid" \| "secret-contaminated" }` 要素ステップでは、`missing` はグラウンディングの項目が存在しないことを、`recoverable-miss` は既存の項目が現在のページと合わないことを示す。追加の任意項目は下表を参照する。 |
+| `GROUNDING_UNRESOLVED` | `{ stepId: string, reason: "missing" \| "recoverable-miss" \| "no-candidate" \| "ambiguous" \| "proposal-rejected" \| "candidate-changed", proposalOutcome?: "none" \| "ambiguous" \| "found", proposalRole?: string, proposalName?: string, proposalMatchCount?: non-negative integer, rejection?: "not-unique" \| "snapshot-invalid" \| "fingerprint-unavailable" \| "role-mismatch", difference?: "neighbor-names" \| "structure", changedNames?: FingerprintNameSlot[], verification?: "fingerprint-mismatch" \| "element-not-found" \| "ambiguous-match" \| "snapshot-invalid" \| "secret-contaminated", suggestedFix?: "make-target-unique" \| "specify-element-kind" \| "check-page-state" }` 要素ステップでは、`missing` はグラウンディングの項目が存在しないことを、`recoverable-miss` は既存の項目が現在のページと合わないことを示す。追加の任意項目は下表を参照する。 |
 
 `GROUNDING_UNRESOLVED` の追加診断は、初回の対象特定で失敗した場合だけに付く。この段階では、AI が要素を提案する場合と、AI を呼ばずに引用から候補が一意に決まる場合がある。
 
@@ -1876,20 +1876,41 @@ Stage 3 が、論理的なシークレット名の集合が変わったことを
 | `proposalMatchCount` | 提案がページ上で一致した件数。0 を含む非負の整数である。 |
 | `rejection` | 提案を採らなかった理由。`not-unique` は一意に定まらない、`snapshot-invalid` は画面の取得が不正、`fingerprint-unavailable` は候補の指紋が取れない、`role-mismatch` は role が意図と合わないことを示す。 |
 | `verification` | 操作直前の再観測で対象が変わったときの結果。値はグラウンディングの取り直し理由と同じで、`fingerprint-mismatch`、`element-not-found`、`ambiguous-match`、`snapshot-invalid`、`secret-contaminated` のいずれかである。 |
+| `suggestedFix` | ambercast が観測した画面に基づく対処の目安。 |
 
 次の表の「提案の3項目」は `proposalOutcome: "found"`、`proposalRole`、`proposalName` を指す。
 
 | 止まった時点 | 追加する項目 |
 | --- | --- |
-| AI が候補なし・曖昧と答えた | `proposalOutcome` のみ。値は `none` または `ambiguous`。 |
-| AI の提案がページ上で一意に定まらない | 提案の3項目、`rejection: "not-unique"`、`proposalMatchCount`。 |
+| AI が候補なし・曖昧と答えた | 値が `none` または `ambiguous` の `proposalOutcome`。照合結果を判定できた場合は `suggestedFix` も付く。 |
+| AI の提案がページ上で一意に定まらない | 提案の3項目、`rejection: "not-unique"`、`proposalMatchCount`、`suggestedFix`。 |
 | AI の提案を照合する際の画面の取得が不正 | 提案の3項目、`rejection: "snapshot-invalid"`。 |
-| 候補の指紋が取れない、または role が意図と合わない | `rejection: "fingerprint-unavailable"` または `rejection: "role-mismatch"`。AI が提案した候補なら提案の3項目も出力する。 |
+| 候補の指紋が取れない、または role が意図と合わない | `rejection: "fingerprint-unavailable"` または `rejection: "role-mismatch"`。AI が提案した候補なら提案の3項目も出力する。role が合わない場合は `suggestedFix: "check-page-state"` も付く。 |
 | 操作直前の再観測で対象が変わった | `verification`。AI が提案した候補なら提案の3項目も出力する。 |
 
-引用から一意に決まった候補には、提案の3項目は付かない。CLI の人向け出力とビューアーは、`stepId`、`reason` の後に `proposalOutcome`、`proposalRole`、`proposalName`、`proposalMatchCount`、`rejection`、`verification` の順で、存在する項目を表示する。
+引用から一意に決まった候補には、提案の3項目は付かない。CLI の人向け出力とビューアーは、`stepId`、`reason` の後に `proposalOutcome`、`proposalRole`、`proposalName`、`proposalMatchCount`、`rejection`、`verification`、`suggestedFix` の順で、存在する項目を表示する。
 
-この診断は失敗の原因を見分けるためのものである。初回の対象特定が実行ごとに揺れる問題そのものは解消しない。
+ambercast はケースごとに、理由と得られた詳細からヒントを選ぶ。AI の応答が `none` または `ambiguous` なら、対象の特定に使った最後の有効な画面で引用を照合する。
+
+意図に role の指定があれば一致する要素を絞る。引用がなければ一致件数は0である。
+
+`not-unique` では、提案された名前と role で照合した結果を使う。
+
+同じ role の要素だけに2件以上一致した場合は `make-target-unique` になる。複数の role にまたがる場合は `specify-element-kind` になる。
+
+ただし、AI の提案の role が意図の指定と違う場合は、2件以上一致しても `check-page-state` になる。このときのヒントは、role が合わない場合と同じ文である。
+
+AI の応答が `none` または `ambiguous` の場合、一致件数2件未満で `check-page-state` になる。AI の提案に一致する要素が0件の場合も同じである。
+
+`missing`、`recoverable-miss`、`candidate-changed` にはこの項目が付かない。
+
+`candidate-changed` で `verification` が `fingerprint-mismatch` か `element-not-found` なら、ヒントは `ambercast run --resolve` の再実行を案内する。再実行はケースの最初の手順から始まる。
+
+それ以外の値や、項目のない場合、ヒントはエラー詳細の確認を促す。失敗が続くなら、画面の表示どおりのテキスト引用を案内する。
+
+引用を照合できなかった場合、ambercast は `suggestedFix` だけを省く。`details` と理由に応じたヒントは残る。`details` が検証に通らなかった場合は、`details` 全体を省き、既定の `ambercast run --resolve` ヒントを使う。
+
+これらの詳細とヒントは、`heal` のレポートにも含まれる場合がある。
 
 `reason` の語彙と終了コードは変わらない。回復可能な指紋の違いの案内は後述する。`missing` など、ほかの `GROUNDING_UNRESOLVED` の `details` も変わらない。
 
@@ -1951,16 +1972,16 @@ Stage 3 が、論理的なシークレット名の集合が変わったことを
 現在のスキーマのバージョンに固定されるのは、書き込み側だけである。ビューアーは、3.x のレポートであれば寛容に読む。次の例は、コマンドごとのエンベロープを 1 つずつ示す。
 
 ```json
-{"schemaVersion":"3.14","command":"generate","startedAt":"2026-09-06T00:00:00Z","durationMs":120,"summary":{"total":1,"passed":1,"failed":0,"errored":0,"skipped":0},"results":[{"id":"checkout.test.md","file":"checkout.test.md","planFile":"checkout.ambercast.plan.json","status":"generated","dryRun":false,"ambiguities":[],"secrets":[{"name":"LOGIN_PASSWORD","stepId":"fill-password","envVar":"AMBERCAST_SECRET_LOGIN_PASSWORD","allowed":true,"selectionSource":"target-slug"}],"durationMs":120,"aiCalls":1}],"errors":[]}
+{"schemaVersion":"3.15","command":"generate","startedAt":"2026-09-06T00:00:00Z","durationMs":120,"summary":{"total":1,"passed":1,"failed":0,"errored":0,"skipped":0},"results":[{"id":"checkout.test.md","file":"checkout.test.md","planFile":"checkout.ambercast.plan.json","status":"generated","dryRun":false,"ambiguities":[],"secrets":[{"name":"LOGIN_PASSWORD","stepId":"fill-password","envVar":"AMBERCAST_SECRET_LOGIN_PASSWORD","allowed":true,"selectionSource":"target-slug"}],"durationMs":120,"aiCalls":1}],"errors":[]}
 ```
 ```json
-{"schemaVersion":"3.14","command":"run","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[],"reportPersistence":"not-attempted"}
+{"schemaVersion":"3.15","command":"run","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[],"reportPersistence":"not-attempted"}
 ```
 ```json
-{"schemaVersion":"3.14","command":"check","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
+{"schemaVersion":"3.15","command":"check","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
 ```
 ```json
-{"schemaVersion":"3.14","command":"heal","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
+{"schemaVersion":"3.15","command":"heal","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
 ```
 
 ## 永続化の互換アンカー {#report-persistence}
@@ -2002,7 +2023,7 @@ runの `{ kind: 'neighbor-name-ignored', stepId, names, saved }` は、この実
 | `siblingBefore` | `the element before it` |
 | `siblingAfter` | `the element after it` |
 
-人向けの出力は `binding.ignoredNames` を別途表示しない。保存済みの3.12以前のレポートは、新項目を補わずに読める。新しい出力と公開スキーマは3.14だけを受け入れる。
+人向けの出力は `binding.ignoredNames` を別途表示しない。保存済みの3.12以前のレポートは、新項目を補わずに読める。新しい出力と公開スキーマは3.15だけを受け入れる。
 
 ## 回復可能な指紋の違い {#recoverable-differences}
 
@@ -2108,7 +2129,15 @@ ambercast は、実行単位とケース単位の失敗を、固定のエラー�
 | `UNEXPECTED_CRASH` | 許可リストに含まれる原因名。 |
 | `EXECUTOR_UNSUPPORTED` | ターゲット、実行器、理由（`surface-mismatch` または `capability-missing`）、不足している機能、任意でサーフェス。 |
 | `PROMPT_PATH_INVALID` | パスと理由（`outside-test-dir`、`not-test-md`、`no-name` のいずれか）。 |
-| `GROUNDING_UNRESOLVED` | ステップ ID と理由（`missing`、`recoverable-miss`、`no-candidate`、`ambiguous`、`proposal-rejected`、`candidate-changed` のいずれか）。初回の対象特定の失敗には、`proposalOutcome`、`proposalRole`、`proposalName`、`proposalMatchCount`、`rejection`、`verification` のうち該当する任意項目も付く。各項目の条件は[レポート](/ambercast/ja/reference/reports/#errors)を参照する。 回復可能な指紋の不一致には `difference` が付くことがあり、`difference` が `neighbor-names` のときは `changedNames` も付く。 |
+| `GROUNDING_UNRESOLVED` | ステップ ID と理由（`missing`、`recoverable-miss`、`no-candidate`、`ambiguous`、`proposal-rejected`、`candidate-changed` のいずれか）。初回の対象特定の失敗には、`proposalOutcome`、`proposalRole`、`proposalName`、`proposalMatchCount`、`rejection`、`verification`、`suggestedFix` のうち該当する任意項目も付く。各項目の条件は[レポート](/ambercast/ja/reference/reports/#errors)を参照する。 回復可能な指紋の不一致には `difference` が付くことがあり、`difference` が `neighbor-names` のときは `changedNames` も付く。 |
+
+`GROUNDING_UNRESOLVED` が出たら、ケースのヒントを読み、確認する箇所や変更する内容を決める。
+
+| `suggestedFix` | 対処 |
+| --- | --- |
+| `make-target-unique` | 意図した要素だけが表示されるように手順を変えるか、アプリで一致した要素に異なるアクセシブル名を付ける。 |
+| `specify-element-kind` | ボタンやリンクなど、意図した要素の種類をプロンプトに書く。`ambercast generate <file>` を実行し、続けて `ambercast run --resolve <file>` を実行する。 |
+| `check-page-state` | 画面がテストの想定どおりか確認する。ケースのヒントに従い、再実行するかプロンプトを直すかを判断する。 |
 
 現在の ambercast は `AI_RESPONSE_INVALID` エラーに次の英語の `hint` を付ける。以前のバージョンで保存したレポートには、この `hint` を含まないものもある。
 
@@ -2294,7 +2323,7 @@ ambercast は JSON Schema draft 2020-12 のファイルを公開する。これ�
 | config | `https://kotarotsubaki.github.io/ambercast/schemas/config.schema.json` | バージョンなし（config には `schemaVersion` がない） | `ambercast config schema` | `Validates the parsed contents of a present Ambercast configuration file.` | 存在する設定ドキュメント。 | 利用可能 |
 | plan | `https://kotarotsubaki.github.io/ambercast/schemas/plan.v5.schema.json` | 5 | `ambercast plan schema v5` | `Validates the complete generated plan document that is reviewed and committed beside its source test prompt.` | targets と steps を含む、現在の完成した `PlanDocument`。 | 利用可能 |
 | grounding | `https://kotarotsubaki.github.io/ambercast/schemas/grounding.v5.schema.json` | 5 | `ambercast grounding schema v5` | `Validates the committed grounding cache associated with one plan digest.` | `planDigest` とステップをキーとするエントリを持つ `GroundingDocument`。 | 利用可能 |
-| report | `https://kotarotsubaki.github.io/ambercast/schemas/report.v3.schema.json` | 3 (`schemaVersion: "3.14"`) | `ambercast report schema v3.0` | `Zod schema for the complete versioned output of a reporting command.` | 構造化されたレポートエンベロープとコマンド固有の結果。 | 利用可能 |
+| report | `https://kotarotsubaki.github.io/ambercast/schemas/report.v3.schema.json` | 3 (`schemaVersion: "3.15"`) | `ambercast report schema v3.0` | `Zod schema for the complete versioned output of a reporting command.` | 構造化されたレポートエンベロープとコマンド固有の結果。 | 利用可能 |
 
 6つの凍結スナップショットが旧契約を保持する。v4のグラウンディングは引き続き読み取れる。サイトはコミット済みのファイルからこれらを公開し、npm パッケージはエクスポートしない。
 
@@ -2318,7 +2347,7 @@ ambercast は JSON Schema draft 2020-12 のファイルを公開する。これ�
 | `plan.schema.json` | 計画の `schemaVersion` が 5 であり、provenance source、targets、steps を含む現在の完成した `PlanDocument`。 | JSON Schema 2020-12 に変換した Zod の `PlanDocument`。 | `ambercast/schema/plan.json` → `./dist/schema/plan.schema.json` |
 | `grounding.schema.json` | グラウンディングの `schemaVersion` が 5 であり、`planDigest` とステップをキーとするエントリを持つ `GroundingDocument`。 | JSON Schema 2020-12 に変換した Zod の `GroundingDocument`。 | `ambercast/schema/grounding.json` → `./dist/schema/grounding.schema.json` |
 | `config.schema.json` | `$schema` が必須で、宣言される設定はそれ以外すべて任意である、存在する設定ドキュメント。 | JSON Schema 2020-12 に変換した Zod の `RawConfig`。 | `ambercast/schema/config.json` → `./dist/schema/config.schema.json` |
-| `report.schema.json` | Report の `schemaVersion` 3.14 を持つ、構造化されたレポートエンベロープとコマンド固有の結果。 | JSON Schema 2020-12 に変換した Zod の `ReportEnvelope`。 | `ambercast/schema/report.json` → `./dist/schema/report.schema.json` |
+| `report.schema.json` | Report の `schemaVersion` 3.15 を持つ、構造化されたレポートエンベロープとコマンド固有の結果。 | JSON Schema 2020-12 に変換した Zod の `ReportEnvelope`。 | `ambercast/schema/report.json` → `./dist/schema/report.schema.json` |
 
 `npm run build` はパッケージをコンパイルした後に `node dist/schema-gen.js` を実行する。このスクリプトはスキーマディレクトリを再帰的に作成し、上記 4 つのスキーマファイルを書き出す。`dist/manifest/` 配下にはマニフェストファイルも書き出す。
 
@@ -2334,7 +2363,7 @@ ambercast は JSON Schema draft 2020-12 のファイルを公開する。これ�
 
 ## レポートスキーマ {#report-schema}
 
-`report.schema.json` は他のスキーマとともに生成され、`ambercast/schema/report.json` → `./dist/schema/report.schema.json` としてエクスポートされる。このスキーマは、構造化されたレポートエンベロープとコマンド固有の結果を検証する。対象には、Report の `schemaVersion` 3.14、必須のステップ Target 識別情報、実行された run と完了した heal の結果にあるセッション一覧が含まれる。
+`report.schema.json` は他のスキーマとともに生成され、`ambercast/schema/report.json` → `./dist/schema/report.schema.json` としてエクスポートされる。このスキーマは、構造化されたレポートエンベロープとコマンド固有の結果を検証する。対象には、Report の `schemaVersion` 3.15、必須のステップ Target 識別情報、実行された run と完了した heal の結果にあるセッション一覧が含まれる。
 
 ## 関連項目 {#see-also}
 
@@ -2420,6 +2449,12 @@ Source: https://kotarotsubaki.github.io/ambercast/ja/reference/compatibility/
 | `0.12.0` | `5` | `5` | `3.14` |
 
 `targets.<name>.storageState` は保存した Cookie と localStorage から `run` と一覧表示以外の `heal` を開始する。ファイルの検証と対象コマンドは[設定](/ambercast/ja/reference/configuration/#saved-browser-state)を参照する。状態の読み込みは認証の確認ではない。
+
+## グラウンディングのヒント {#grounding-hints}
+
+| パッケージ | 計画 | グラウンディング | レポート |
+| --- | --- | --- | --- |
+| 未リリース | `5` | `5` | `3.15` |
 
 ---
 
@@ -2699,6 +2734,10 @@ Source: https://kotarotsubaki.github.io/ambercast/ja/reference/changelog/
 レポート 3.14 は `STORAGE_STATE_INVALID` と、`{target}` を持つ run の警告 `storage-state-unverified` を追加する。ケースが failed または error の場合、保存状態を適用した取得済みセッションごとに一件をターゲット名順で付ける。passed、未取得のセッション、heal の結果には付けない。警告はステータス、集計、終了コードを変えない。
 
 状態の読み込みは認証の確認ではない。サインインが必要なら状態ファイルを作り直してケースを再実行する。Cookie の期限切れだけでは警告を出さない。
+
+## グラウンディングのヒント（未リリース） {#grounding-hints}
+
+レポート 3.15 では、`GROUNDING_UNRESOLVED` の詳細に任意項目 `suggestedFix` が加わる。ambercast はケースごとにヒントを選ぶ。レポートの利用側は 3.15 に対応する。
 
 ---
 
@@ -3584,7 +3623,7 @@ Source: https://kotarotsubaki.github.io/ambercast/ja/spec/overview/
 | 計画の `schemaVersion` | `5` | `src/core/ir/schema.ts:62` |
 | グラウンディングの `schemaVersion` | `5`, `4` | `src/core/ir/schema.ts:75` |
 | フィンガープリントのアルゴリズム | `a11y-neighborhood-v2` | `src/core/ir/schema.ts:307` |
-| Report `schemaVersion` | `3.14` | `src/report/schema.ts:59` |
+| Report `schemaVersion` | `3.15` | `src/report/schema.ts:59` |
 
 ## 読解順序 {#reading-order}
 
@@ -4529,6 +4568,7 @@ Source: https://kotarotsubaki.github.io/ambercast/ja/spec/changelog/
 
 | 変更 | エビデンス | 移行義務 |
 | --- | --- | --- |
+| レポート 3.14 → 3.15 では `GROUNDING_UNRESOLVED` の詳細に任意項目 `suggestedFix` が加わり、ケースごとにヒントを選ぶ。 | `repo:src/report/schema.ts`, `repo:src/report/error-mapping.ts` | レポートの利用側は 3.15 に対応する。 |
 | 計画がプロンプトに必要なブラウザー状態を作れないとき、ジェネレーターの指示は `Not covered by this plan: ` で始まる前提を求める。許可されたターゲットに `storageState` があれば、`generate` は `savedBrowserState: true` をプロバイダーに伝える。パスや内容は送らない。プロデューサーのフィンガープリントが変わり、既存の計画は stale になる。計画、グラウンディング、report、設定の形式は変わらない。 | `repo:src/usecases/generate.ts`, `repo:src/core/ai/plan-producer-bundle.ts` | [プロデューサー変更後の再グラウンディング](/ambercast/ja/how-to/upgrade/#reground-after-producer-change) に従って計画を再生成し、グラウンディングを再構築する。今回の変更と、下にある取得値の参照書式の変更には、1 回の再生成で対応できる。 |
 | 実行中の AI ステップは、取得した値の誤った参照をブラウザーに送らない。プロバイダーは参照を直せる。直さなければ、ステップは `INTEGRITY_VIOLATION` でなく `AI_RESPONSE_INVALID` で失敗する。別オリジンの宛先は、今までどおり `INTEGRITY_VIOLATION` になる。ただし同じ URL に、形式が不正な参照か取得していない値への参照があれば、先に直せる拒否になる。`--resolve` なしの `run` は、navigate の URL に `{{run.…}}` 参照の外側の `{{` を含む保存済みのトレースを再生しない。整合性の検査を通ったトレースなら、`GROUNDING_UNRESOLVED` で止まる。`replayReadiness` は、このトレースを `trace-uncovered` と報告する。計画、グラウンディング、report、設定の形式は変わらない。 | `repo:src/usecases/run.ts`, `repo:src/adapters/ai/agentic/mcp-server.ts` | `GROUNDING_UNRESOLVED` で止まったら、`ambercast run --resolve --update-cache <file>` を実行する。`INTEGRITY_VIOLATION` はこの方法では直らない。次の行にある参照書式の変更より後に生成した計画は、この再生時の変更のために再生成しなくてよい。 |
 | ジェネレーターの指示に取得した値の参照書式 `{{run.<variable>}}` を追加する。`generate` と `heal` の Stage 2 は、navigate の URL に `{{run.…}}` 参照の外側に `{{` がある候補を拒否する。`{{run.` で始まる参照も、書式が正しくないか、それ以前のステップで取得していない値を指す場合は拒否する。他のテキスト欄では、`{{name}}` や `{{ run.name }}` などの二重波括弧で囲まれた文字列は、capture ステップがその名前を使う場合に限って拒否し、それ以外はそのまま扱う。`generate` は `AI_RESPONSE_INVALID` を報告し、再試行に修正箇所を伝える。ジェネレーターのフィンガープリントが変わり、既存の計画は stale になる。計画、グラウンディング、report、設定の形式は変わらない。 | `repo:src/core/ai/prompt-envelope.ts`, `repo:src/usecases/run-reference-policy.ts` | [プロデューサー変更後の再グラウンディング](/ambercast/ja/how-to/upgrade/#reground-after-producer-change) に従って計画を再生成し、グラウンディングを再構築する。 |

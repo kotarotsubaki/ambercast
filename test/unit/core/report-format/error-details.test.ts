@@ -22,10 +22,10 @@ const CASES = [
 
 describe('errorDetailEntries', () => {
   it('TEST-DIAG-4 projects all grounding diagnostics in the shared order', () => {
-    const expected = [['stepId', 'submit'], ['reason', 'proposal-rejected'], ['proposalOutcome', 'found'], ['proposalRole', 'button'], ['proposalName', ''], ['proposalMatchCount', '0'], ['rejection', 'not-unique'], ['verification', 'element-not-found']];
+    const expected = [['stepId', 'submit'], ['reason', 'proposal-rejected'], ['proposalOutcome', 'found'], ['proposalRole', 'button'], ['proposalName', ''], ['proposalMatchCount', '0'], ['rejection', 'not-unique'], ['verification', 'element-not-found'], ['suggestedFix', 'check-page-state']];
     expect(ERROR_DETAILS_KEY_ORDER.GROUNDING_UNRESOLVED).toEqual(expected.map(([key]) => key));
     expect(errorDetailEntries('GROUNDING_UNRESOLVED', {
-      verification: 'element-not-found', rejection: 'not-unique', proposalMatchCount: 0, proposalName: '',
+      suggestedFix: 'check-page-state', verification: 'element-not-found', rejection: 'not-unique', proposalMatchCount: 0, proposalName: '',
       proposalRole: 'button', proposalOutcome: 'found', reason: 'proposal-rejected', stepId: 'submit',
     })).toEqual(expected);
   });

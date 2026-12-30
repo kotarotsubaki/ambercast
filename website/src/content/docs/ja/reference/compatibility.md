@@ -70,3 +70,9 @@ description: パッケージのバージョンごとのアーティファクト�
 | `0.12.0` | `5` | `5` | `3.14` |
 
 `targets.<name>.storageState` は保存した Cookie と localStorage から `run` と一覧表示以外の `heal` を開始する。ファイルの検証と対象コマンドは[設定](/ambercast/ja/reference/configuration/#saved-browser-state)を参照する。状態の読み込みは認証の確認ではない。
+
+## グラウンディングのヒント {#grounding-hints}
+
+| パッケージ | 計画 | グラウンディング | レポート |
+| --- | --- | --- | --- |
+| 未リリース | `5` | `5` | `3.15` |

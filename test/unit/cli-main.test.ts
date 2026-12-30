@@ -33,6 +33,10 @@ vi.mock('#adapters/http/local-report-server.js', () => ({ startLocalReportServer
 vi.mock('#runtime/mcp-command.js', () => ({ runMcpCommand }));
 
 import { ERROR_DETAILS_KEY_ORDER, main, renderHumanReport, REPORT_PERSISTENCE_FAILED_WARNING } from '../../src/cli/main.js';
+import { GroundingUnresolvedError } from '#core/errors/grounding-unresolved-error.js';
+import { reportError } from '#report/error-mapping.js';
+import { groundingHints } from '../support/grounding-hints.js';
+import { assertDiagnosable } from '../support/report-assertions.js';
 import { ERROR_DETAILS_KEY_ORDER as SHARED_ERROR_DETAILS_KEY_ORDER } from '../../src/core/report-format/error-details.js';
 import { CAUSE_NAMES } from './report/cause-name-fixtures.js';
 import { STORAGE_STATE_DIAGNOSTICS, STORAGE_STATE_WARNING_TEXT } from '../support/storage-state-report-contract.js';
@@ -179,7 +183,7 @@ class MemoryWritable extends Writable {
 }
 
 const ENVELOPE = {
-  schemaVersion: '3.14' as const,
+  schemaVersion: '3.15' as const,
   command: 'generate' as const,
   startedAt: '2026-08-08T00:00:00Z',
   durationMs: 0,
@@ -189,7 +193,7 @@ const ENVELOPE = {
 };
 
 const RUN_ENVELOPE = {
-  schemaVersion: '3.14' as const,
+  schemaVersion: '3.15' as const,
   command: 'run' as const,
   startedAt: '2026-08-09T00:00:00Z',
   durationMs: 0,
@@ -200,7 +204,7 @@ const RUN_ENVELOPE = {
 };
 
 const CHECK_ENVELOPE = {
-  schemaVersion: '3.14' as const,
+  schemaVersion: '3.15' as const,
   command: 'check' as const,
   startedAt: '2026-08-17T00:00:00Z',
   durationMs: 0,
@@ -225,7 +229,7 @@ const CHECK_ENVELOPE = {
 };
 
 const HEAL_ENVELOPE = {
-  schemaVersion: '3.14' as const,
+  schemaVersion: '3.15' as const,
   command: 'heal' as const,
   startedAt: '2026-08-25T00:00:00Z',
   durationMs: 0,
@@ -394,7 +398,7 @@ describe('main()', () => {
     runCheckCommand.mockResolvedValue({
       exitCode: 3,
       envelope: {
-        schemaVersion: '3.14', command: 'check', startedAt: '2026-08-17T00:00:00Z', durationMs: 0,
+        schemaVersion: '3.15', command: 'check', startedAt: '2026-08-17T00:00:00Z', durationMs: 0,
         summary: { total: 1, passed: 0, failed: 0, errored: 0, skipped: 1 },
         errors: [{ scope: 'run', kind: 'environment', code: 'INTERRUPTED', message: 'The command was interrupted before all discovered cases reached a terminal state.' }],
         results: [{ id: 'pending.test.md', file: 'pending.test.md', status: 'skipped' }],
@@ -415,7 +419,7 @@ describe('main()', () => {
     runCheckCommand.mockResolvedValue({
       exitCode: 4,
       envelope: {
-        schemaVersion: '3.14', command: 'check', startedAt: '2026-08-17T00:00:00Z', durationMs: 0,
+        schemaVersion: '3.15', command: 'check', startedAt: '2026-08-17T00:00:00Z', durationMs: 0,
         summary: { total: 1, passed: 0, failed: 1, errored: 0, skipped: 0 }, errors: [],
         results: [{ id: 'deleted.test.md', file: 'deleted.test.md', planFile: 'deleted.ambercast.plan.json', groundingFile: artifactPath, status: 'orphaned-grounding', reason: 'No corresponding test file exists for this grounding artifact.' }],
       },
@@ -1268,6 +1272,29 @@ describe('main()', () => {
     expect(runtimeCommand.mock.calls[0]?.[0]?.stderr).toBe(stderr);
     expect(stdout.text).toBe(`${JSON.stringify(envelope)}\n`);
     expect(stderr.text).toBe(progress);
+  });
+
+  it('TEST-621-6 presents the same mapped hint in human output and JSON', async () => {
+    const error = reportError(new GroundingUnresolvedError('Binding stopped.', {
+      suggestedFix: 'check-page-state', stepId: 'submit', reason: 'proposal-rejected',
+      proposalOutcome: 'found', rejection: 'not-unique', proposalMatchCount: 0,
+    } as ConstructorParameters<typeof GroundingUnresolvedError>[1]), { scope: 'case', caseId: 'login' });
+    const envelope = {
+      ...RUN_ENVELOPE, errors: [error],
+      summary: { total: 1, passed: 0, failed: 0, errored: 1, skipped: 0 },
+      results: [{ id: 'login', file: 'login.test.md', planFile: 'login.ambercast.plan.json', status: 'error',
+        durationMs: 1, aiCalls: 1, steps: [], sessions: {}, explanation: 'Binding stopped.' }],
+    };
+    runRunCommand.mockResolvedValue({ exitCode: 4, envelope } as Parameters<typeof runRunCommand.mockResolvedValue>[0]);
+    const human = await run(['run', '--resolve']);
+    const json = await run(['run', '--resolve', '--json']);
+    const report = JSON.parse(json.stdout);
+    assertDiagnosable(report);
+    expect.soft(human.stdout).toContain('  hint: ' + groundingHints.zero + '\n');
+    expect.soft(human.stdout).toContain('  details: stepId=submit; reason=proposal-rejected; proposalOutcome=found; proposalMatchCount=0; rejection=not-unique; suggestedFix=check-page-state\n');
+    expect(report.errors[0].hint).toBe(groundingHints.zero);
+    expect(report.errors[0].details.suggestedFix).toBe('check-page-state');
+    expect(json.exitCode).toBe(4);
   });
 
   describe('renderHumanReport', () => {

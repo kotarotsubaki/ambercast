@@ -58,7 +58,7 @@ const REPORT_METADATA = {
 } as const;
 
 const reportEnvelopeFields = {
-  schemaVersion: '3.14',
+  schemaVersion: '3.15',
   startedAt: '2026-09-08T12:34:56Z',
   durationMs: 1,
   summary: { total: 1, passed: 1, failed: 0, errored: 0, skipped: 0 },
@@ -305,6 +305,30 @@ const reportDocuments = [
     false,
   ],
 ] as const;
+
+describe('TEST-621 report schema parity', () => {
+  const validate = new Ajv2020({ strict: true }).compile(getReportJsonSchema());
+  it.each([
+    ['3.15', undefined, true],
+    ['3.15', 'make-target-unique', true],
+    ['3.15', 'specify-element-kind', true],
+    ['3.15', 'check-page-state', true],
+    ['3.15', 'unknown-remedy', false],
+    ['3.14', undefined, false],
+  ] as const)('validates report version %s and suggestedFix %s', (schemaVersion, suggestedFix, accepted) => {
+    const value = {
+      ...reportEnvelopeFields, schemaVersion, command: 'run', reportPersistence: 'not-attempted',
+      summary: { total: 1, passed: 0, failed: 0, errored: 1, skipped: 0 },
+      errors: [{ scope: 'case', caseId: 'case-a', kind: 'usage', code: 'GROUNDING_UNRESOLVED',
+        message: 'Binding stopped.', details: { stepId: 'submit', reason: 'ambiguous',
+          ...(suggestedFix === undefined ? {} : { suggestedFix }) } }],
+      results: [{ id: 'case-a', file: 'case.test.md', planFile: 'case.ambercast.plan.json',
+        status: 'error', durationMs: 1, aiCalls: 1, steps: [], sessions: {}, explanation: 'Binding stopped.' }],
+    };
+    expect.soft(ReportEnvelope.safeParse(value).success).toBe(accepted);
+    expect.soft(validate(value), JSON.stringify(validate.errors)).toBe(accepted);
+  });
+});
 
 describe('report JSON Schema document', () => {
   it('exports exactly the Zod AI-response issue code vocabulary', () => {

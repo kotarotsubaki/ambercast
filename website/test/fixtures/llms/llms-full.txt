@@ -1479,7 +1479,7 @@ The setting stops there. It does not set the timezone, an application-side langu
 | `testMatch` | string[] | `["**/*.test.md"]` | limited `*`/`**` matcher. Every pattern must end in `.test.md`, or loading fails with `CONFIG_INVALID` | generate, run, check, heal (discovery) |
 | `testIgnore` | string[] | `["**/.runs/**","**/*.ambercast.plan.json","**/*.ambercast.grounding.json"]` | excludes after inclusion match | generate, run, check, heal (discovery) |
 | `secrets.allow` | `SecretName[] \| "*"` | `[]` | an empty array requires consent for every secret name. `"*"` allows every name without consent (not recommended). A non-empty array allows exactly those names | generate, run, heal |
-| `targets.<name>.storageState` | string | absent | non-empty path; see [saved browser state](#saved-browser-state) | run, heal |
+| `targets.<name>.storageState` | string | absent | non-empty path; see [saved browser state](#saved-browser-state) | generate, run, heal |
 | `targets.<name>.baseUrl` | string | `http://localhost:3000` on `web-user` | required in every target you write; an http(s) URL without a literal `{{secrets.`. Replaces the whole target record | generate (input); run, check, heal (plan-referenced targets) |
 | `targets.<name>.surface` | `web` | absent | only `web` in TP1. The optional field resolves to `web` at use, not through a schema default | generate; plan target definition |
 | `targets.<name>.description` | string | absent | optional generation context | generate |
@@ -1542,7 +1542,11 @@ See [ambercast run](/ambercast/reference/cli/run/#grounding-write-back) for the 
 
 Set the optional `targets.<name>.storageState` to a non-empty path such as `auth/admin.json`. Relative paths start at the configuration file's directory; absolute paths are allowed. ambercast does not expand `~` or environment variables. Dot segments (`./`, `../`) and duplicate separators fail with `CONFIG_INVALID`.
 
-`run` and non-list `heal` read the file once per referenced target per command, including failed reads. Each browser context receives a fresh copy of the first content. Unreferenced targets do not trigger reads. `generate`, `check`, list mode, and `view` never read the file.
+`generate` only tells the AI provider that the target has saved browser state. It neither opens the file nor sends its path.
+
+`run` and non-list `heal` read the file once per referenced target per command, including failed reads. Each browser context receives a fresh copy of the first content. Unreferenced targets do not trigger reads.
+
+`check`, list mode, and `view` never read the file.
 
 The file must contain Playwright storage-state JSON with `cookies` and `origins` arrays. ambercast applies cookies and `origins[].localStorage` for all origins, independently of `secretSinkOrigins`. Other top-level or origin fields may contain only empty arrays, empty objects, or null; ambercast drops these fields. Non-empty IndexedDB, OPFS, and unknown extra content fail with `STORAGE_STATE_INVALID`.
 
@@ -1718,7 +1722,9 @@ Every `GenerateResult` branch is strict. The optional fields listed are the only
 
 The AI provider can list assumptions that the prompt does not state, in an optional string array named `assumptions`. On `generated` and `would-generate` results, `generate` adds each nonblank assumption to `warnings` as `{ kind: 'generator-assumption', message }`. Assumptions never stop `generate` or `heal`.
 
-The generator can flag a browser state that the prompt requires and the plan fails to establish. For example, the prompt might require a signed-out state after signing in on the same target. In that case, `generate` can report an assumption starting with `Not covered by this plan: ` in every locale.
+The plan may fail to establish a browser state the prompt requires. In that case, ambercast asks the generator for an assumption starting with `Not covered by this plan: `. The AI writes the assumption, so the wording can vary.
+
+For example, the prompt might require a signed-out state after signing in on the same target.
 
 This AI hint can be missing or wrong. It leaves the result and exit code unchanged. Ambercast keeps the hint out of the plan, so it appears in neither a `skipped-fresh` result nor `run`.
 
@@ -3582,7 +3588,7 @@ Provider element-bearing step proposals use transient `GeneratedElementIntent` a
 | `GeneratedPlanResponse` | `steps` | `GeneratedStep[]` | required | generated forms in [Steps](/ambercast/spec/steps/#generated-forms) | Provider proposal. | [src/core/ir/schema.ts:1724](https://github.com/kotarotsubaki/ambercast/blob/v0.12.0/src/core/ir/schema.ts#L1724) |
 |  | `generatorMeta` | record string → `JsonValue` | optional | JSON only | Provider metadata. | [src/core/ir/schema.ts:1725](https://github.com/kotarotsubaki/ambercast/blob/v0.12.0/src/core/ir/schema.ts#L1725) |
 |  | `ambiguities` | `JsonValue[]` | required | none | Steps whose target cannot be assigned. | [src/core/ir/schema.ts:1734](https://github.com/kotarotsubaki/ambercast/blob/v0.12.0/src/core/ir/schema.ts#L1734) |
-|  | `assumptions` | `string[]` | optional | string items only | Other assumptions absent from the prompt; report warnings, never stored in the Plan. | [src/core/ir/schema.ts:1735](https://github.com/kotarotsubaki/ambercast/blob/v0.12.0/src/core/ir/schema.ts#L1735) |
+|  | `assumptions` | `string[]` | optional | string items only | Other assumptions absent from the prompt or browser states that the prompt requires and the plan fails to establish. The report shows them as warnings, and the plan never stores them. | [src/core/ir/schema.ts:1735](https://github.com/kotarotsubaki/ambercast/blob/v0.12.0/src/core/ir/schema.ts#L1735) |
 | `VerificationIntent` | `criterionId` | `InstructionCriterionId` | required | step-ID regex | Proposed success criterion. | [src/core/ir/schema.ts:1191](https://github.com/kotarotsubaki/ambercast/blob/v0.12.0/src/core/ir/schema.ts#L1191) |
 |  | `assertion` | `TraceAssert` | required | strict trace assertion | Transient terminal evidence. | [src/core/ir/schema.ts:1192](https://github.com/kotarotsubaki/ambercast/blob/v0.12.0/src/core/ir/schema.ts#L1192) |
 

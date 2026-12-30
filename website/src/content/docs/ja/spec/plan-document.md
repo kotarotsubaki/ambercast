@@ -46,7 +46,7 @@ description: "この章は、コミットする計画ファイルの最上位オ
 | `GeneratedPlanResponse` | `steps` | `GeneratedStep[]` | required | generated forms in [ステップ](/ambercast/ja/spec/steps/#generated-forms) | プロバイダーの提案。 | `src/core/ir/schema.ts:1612` |
 |  | `generatorMeta` | record string → `JsonValue` | optional | JSON only | プロバイダーのメタデータ。 | `src/core/ir/schema.ts:1613` |
 |  | `ambiguities` | `JsonValue[]` | required | none | ターゲットを割り当てられないステップ。 | `src/core/ir/schema.ts:1622` |
-|  | `assumptions` | `string[]` | optional | string items only | プロンプトにない他の仮定。レポートの警告であり、計画には保存しない。 | `src/core/ir/schema.ts:1623` |
+|  | `assumptions` | `string[]` | optional | string items only | プロンプトにない他の前提や、プロンプトが求めているのに計画が作れないブラウザー状態。レポートに警告として表示し、計画には保存しない。 | `src/core/ir/schema.ts:1623` |
 | `VerificationIntent` | `criterionId` | `InstructionCriterionId` | required | step-ID regex | 提案された成功基準。 | `src/core/ir/schema.ts:1187` |
 |  | `assertion` | `TraceAssert` | required | strict trace assertion | 一時的な終端エビデンス。 | `src/core/ir/schema.ts:1188` |
 

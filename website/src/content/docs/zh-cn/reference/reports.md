@@ -40,7 +40,9 @@ description: ambercast 结构化 JSON 报告的信封、各命令的结果形状
 
 AI 提供方可以在可选的字符串数组 `assumptions` 中列出提示词没有写明的假设。在 `generated` 和 `would-generate` 的结果中，`generate` 会把每条非空白的假设作为 `{ kind: 'generator-assumption', message }` 加入 `warnings`。假设不会让 `generate` 或 `heal` 停止。
 
-如果生成器判断执行计划无法建立提示词要求的浏览器状态，`generate` 可能会报告一条假设。这条假设在所有语言中都以英文 `Not covered by this plan: ` 开头。例如，提示词可能要求在同一目标上登录后进入退出登录的状态。
+执行计划有时无法建立提示词要求的浏览器状态。此时，ambercast 会要求生成器添加一条以 `Not covered by this plan: ` 开头的假设。假设由 AI 撰写，因此措辞可能不同。
+
+例如，提示词可能要求在同一目标上登录后进入退出登录的状态。
 
 这条 AI 提示可能缺失，也可能有误。它不影响结果或退出码。Ambercast 不会将它写入执行计划，所以 `skipped-fresh` 结果和 `run` 输出都不会显示它。
 

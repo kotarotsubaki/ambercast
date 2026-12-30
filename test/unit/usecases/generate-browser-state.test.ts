@@ -29,12 +29,18 @@ const SINGLE = RESOLVED_TARGETS;
 const MULTIPLE = { web: SINGLE.web, guest: { ...SINGLE.web, ...GUEST } };
 const WITH_STATE = { ...SINGLE.web, storageState: STATE_PATH };
 const UNUSED_STATE_PATH = '/workspace/private/marker-unused-state-xyz.json';
-const STATE = savedState();
+const sharedState = savedState();
+const STATE = {
+  cookies: [{ ...sharedState.cookies[0]!, domain: 'marker-cookie-domain.test' }],
+  origins: [{ ...sharedState.origins[0]!, origin: 'https://marker-storage-origin.test' }],
+};
 const STATE_MARKERS = {
   configuredPath: STATE_PATH,
   fileName: basename(STATE_PATH),
   cookieName: STATE.cookies[0]!.name,
   cookieValue: STATE.cookies[0]!.value,
+  cookieDomain: STATE.cookies[0]!.domain,
+  origin: STATE.origins[0]!.origin,
   localKey: STATE.origins[0]!.localStorage[0]!.name,
   localValue: STATE.origins[0]!.localStorage[0]!.value,
 };
@@ -241,7 +247,7 @@ function report(outcome: Awaited<ReturnType<typeof generate>>, options: Generate
   const built = buildGenerateReport({ outcome, options, startedAt: '2026-12-23T00:00:00Z', durationMs: 0 });
   assertDiagnosable(built.envelope);
   expect(built.exitCode).toBe(0);
-  return built.envelope;
+  return built;
 }
 
 describe('saved browser-state context', () => {
@@ -272,7 +278,7 @@ describe('saved browser-state context', () => {
       if (target !== undefined) expect(request.context).not.toHaveProperty('defaultTarget');
       assertNoSecretDisclosure({ secrets: STATE_MARKERS, report: request });
     }
-    const envelope = report(outcome, options);
+    const { envelope } = report(outcome, options);
     await deps.storage.writeText(`${RUNS_DIR}/browser-state/report.json`, JSON.stringify(envelope));
     const artifacts = await collectStorageArtifacts(deps.storage, [RUNS_DIR, planPath, deps.layout.groundingPathFor(file)]);
     expect(artifacts).toHaveLength(3);
@@ -316,17 +322,22 @@ describe('browser-state assumptions', () => {
     const outcome = await generate(deps, DEFAULT_OPTIONS);
     expect(outcome.results).toMatchObject([{ status: 'generated', aiCalls: 1 }]);
     expect(execute).toHaveBeenCalledOnce();
-    const envelope = report(outcome, DEFAULT_OPTIONS);
+    const { envelope, exitCode } = report(outcome, DEFAULT_OPTIONS);
     const row = envelope.results[0];
     expect(row).toMatchObject({ status: 'generated' });
     const warnings = row !== undefined && 'warnings' in row ? row.warnings ?? [] : [];
-    expect(warnings.filter(item => item.kind === 'generator-assumption')).toStrictEqual(
+    expect(warnings).toStrictEqual(
       expected.map(message => ({ kind: 'generator-assumption', message })),
     );
     const planText = await deps.storage.readText(planPath);
     if (assumptions !== undefined) {
       const baseline = await generationFixture(targets);
-      expect((await generate(baseline.deps, DEFAULT_OPTIONS)).results).toMatchObject([{ status: 'generated' }]);
+      const baselineOutcome = await generate(baseline.deps, DEFAULT_OPTIONS);
+      expect(baselineOutcome.results).toMatchObject([{ status: 'generated' }]);
+      const baselineReport = report(baselineOutcome, DEFAULT_OPTIONS);
+      expect(envelope.summary).toStrictEqual(baselineReport.envelope.summary);
+      expect(envelope.errors).toStrictEqual(baselineReport.envelope.errors);
+      expect(exitCode).toBe(baselineReport.exitCode);
       expect(planText).toBe(await baseline.deps.storage.readText(baseline.planPath));
     }
     expect(JSON.parse(planText)).not.toHaveProperty('assumptions');
@@ -345,18 +356,24 @@ describe('browser-state assumptions', () => {
     const row = result.outcome.results[0];
     expect(row?.repairOutcome).toBe(accepted ? 'healed' : 'unresolved');
     expect(result.commits.size).toBe(accepted ? 1 : 0);
-    const { envelope } = buildHealReport({
+    const reportFor = (outcome: typeof result.outcome) => buildHealReport({
       startedAt: '2026-12-23T00:00:00Z',
       durationMs: 0,
       options: HEAL_OPTIONS,
       outcome: {
-        ...result.outcome,
-        results: result.outcome.results.map(item => ({
+        ...outcome,
+        results: outcome.results.map(item => ({
           ...item,
           application: accepted ? 'preview-only' : 'no-artifact-change',
         })),
       },
     });
+    const { envelope, exitCode } = reportFor(result.outcome);
+    const baseline = await stage3Fixture(false, false, undefined, accepted);
+    const baselineReport = reportFor(baseline.result.outcome);
+    expect(envelope.results[0]?.status).toBe(baselineReport.envelope.results[0]?.status);
+    expect(envelope.summary).toStrictEqual(baselineReport.envelope.summary);
+    expect(exitCode).toBe(baselineReport.exitCode);
     assertDiagnosable(envelope);
     for (const resultRow of [row, envelope.results[0]]) {
       if (accepted) {

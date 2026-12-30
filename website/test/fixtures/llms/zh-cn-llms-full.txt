@@ -1479,7 +1479,7 @@ ambercast 按下面的顺序选择文件：
 | `testMatch` | string[] | `["**/*.test.md"]` | 受限的 `*`/`**` 匹配器。每个模式都必须以 `.test.md` 结尾，否则加载会以 `CONFIG_INVALID` 失败 | generate、run、check、heal（发现） |
 | `testIgnore` | string[] | `["**/.runs/**","**/*.ambercast.plan.json","**/*.ambercast.grounding.json"]` | 在包含匹配之后排除 | generate、run、check、heal（发现） |
 | `secrets.allow` | `SecretName[] \| "*"` | `[]` | 空数组表示每个机密名称都需要同意。`"*"` 不经同意就允许所有名称（不推荐）。非空数组只允许其中列出的名称 | generate、run、heal |
-| `targets.<name>.storageState` | string | 无 | 非空路径，见[保存状态](#saved-browser-state) | run, heal |
+| `targets.<name>.storageState` | string | 无 | 非空路径，见[保存状态](#saved-browser-state) | generate, run, heal |
 | `targets.<name>.baseUrl` | string | `web-user` 上为 `http://localhost:3000` | 你写的每个目标都必须有；是不含字面量 `{{secrets.` 的 http(s) URL。替换整个目标记录 | generate（输入）；run、check、heal（执行计划引用的目标） |
 | `targets.<name>.surface` | `web` | — | TP1 中只有 `web`。这个可选字段在使用时解析为 `web`，而不是通过 schema 默认值 | generate；执行计划中的目标定义 |
 | `targets.<name>.description` | string | — | 可选的生成上下文 | generate |
@@ -1542,7 +1542,11 @@ heal 回放中的等待会计入 `heal.caseTimeoutMs`。`heal.caseTimeoutMs` 小
 
 可选配置 `targets.<name>.storageState` 接受非空路径，例如 `auth/admin.json`。相对路径以配置文件所在目录为基准，也支持绝对路径。ambercast 不展开 `~` 或环境变量。`./`、`../` 等点路径段和重复分隔符会产生 `CONFIG_INVALID`。
 
-`run` 和非列表模式的 `heal` 在每次命令中只为每个引用的目标读取一次文件，包括读取失败。每个浏览器上下文接收首次内容的独立副本。未引用的目标、`generate`、`check`、列表模式及 `view` 均不读取该文件。
+`generate` 只告诉 AI 提供方该目标有已保存的浏览器状态。它不会打开文件，也不会发送文件路径。
+
+`run` 和非列表模式的 `heal` 在每次命令中只为每个引用的目标读取一次文件，包括读取失败。每个浏览器上下文接收首次内容的独立副本。命令不会读取未引用目标的文件。
+
+`check`、列表模式和 `view` 均不读取该文件。
 
 文件必须采用 Playwright storage-state JSON 格式，包含 `cookies` 和 `origins` 数组。ambercast 应用所有来源的 Cookie 和 `origins[].localStorage`，不受 `secretSinkOrigins` 限制。顶层或 origin 的额外字段仅允许空数组、空对象或 null，随后会丢弃这些字段。非空 IndexedDB、OPFS 和未知额外数据会产生 `STORAGE_STATE_INVALID`。
 
@@ -1718,7 +1722,9 @@ Source: https://kotarotsubaki.github.io/ambercast/zh-cn/reference/reports/
 
 AI 提供方可以在可选的字符串数组 `assumptions` 中列出提示词没有写明的假设。在 `generated` 和 `would-generate` 的结果中，`generate` 会把每条非空白的假设作为 `{ kind: 'generator-assumption', message }` 加入 `warnings`。假设不会让 `generate` 或 `heal` 停止。
 
-如果生成器判断执行计划无法建立提示词要求的浏览器状态，`generate` 可能会报告一条假设。这条假设在所有语言中都以英文 `Not covered by this plan: ` 开头。例如，提示词可能要求在同一目标上登录后进入退出登录的状态。
+执行计划有时无法建立提示词要求的浏览器状态。此时，ambercast 会要求生成器添加一条以 `Not covered by this plan: ` 开头的假设。假设由 AI 撰写，因此措辞可能不同。
+
+例如，提示词可能要求在同一目标上登录后进入退出登录的状态。
 
 这条 AI 提示可能缺失，也可能有误。它不影响结果或退出码。Ambercast 不会将它写入执行计划，所以 `skipped-fresh` 结果和 `run` 输出都不会显示它。
 
@@ -3596,7 +3602,7 @@ Source: https://kotarotsubaki.github.io/ambercast/zh-cn/spec/plan-document/
 | `GeneratedPlanResponse` | `steps` | `GeneratedStep[]` | required | generated forms in [步骤](/ambercast/zh-cn/spec/steps/#generated-forms) | 提供方提议。 | `src/core/ir/schema.ts:1612` |
 |  | `generatorMeta` | record string → `JsonValue` | optional | JSON only | 提供方元数据。 | `src/core/ir/schema.ts:1613` |
 |  | `ambiguities` | `JsonValue[]` | required | none | 无法分配目标的步骤。 | `src/core/ir/schema.ts:1622` |
-|  | `assumptions` | `string[]` | optional | string items only | 提示词未说明的其他假设。作为报告警告，不保存到执行计划中。 | `src/core/ir/schema.ts:1623` |
+|  | `assumptions` | `string[]` | optional | string items only | 提示词未说明的其他假设，或提示词要求但执行计划无法建立的浏览器状态。报告将其列为警告，执行计划不保存这些条目。 | `src/core/ir/schema.ts:1623` |
 | `VerificationIntent` | `criterionId` | `InstructionCriterionId` | required | step-ID regex | 提议的成功准则。 | `src/core/ir/schema.ts:1187` |
 |  | `assertion` | `TraceAssert` | required | strict trace assertion | 瞬态终态证据。 | `src/core/ir/schema.ts:1188` |
 

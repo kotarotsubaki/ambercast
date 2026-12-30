@@ -1097,7 +1097,7 @@ async function generatePreparedOccurrence(deps: GenerateDeps & { readonly stageT
         const contextTargets = Object.fromEntries(allowedTargetNames.map((name) => {
           const target = deps.config.targets[name]!;
           return [name, { surface: target.surface ?? 'web', baseUrl: target.baseUrl,
-            ...(target.description === undefined ? {} : { description: target.description }) }];
+            ...(target.description === undefined ? {} : { description: target.description }), ...(target.storageState === undefined ? {} : { savedBrowserState: true }) }];
         }));
         const secretAllow = deps.config.secrets?.allow ?? [];
 
@@ -1198,19 +1198,19 @@ async function generatePreparedOccurrence(deps: GenerateDeps & { readonly stageT
           };
 
           const deadline = composeAiDeadline(deps.signal, deps.config.ai.timeoutMs);
-          // In v4 context targets include every allowed Target's surface,
-          // baseUrl, and optional description; defaultTarget is separate and
-          // omitted when --target restricts the set or the default lies outside
-          // the allowed names. One shared default-target condition governs the
-          // initial and retry contexts so retries cannot widen this boundary.
+          // Initial and retry contexts share one defaultTarget condition, so a retry cannot widen the target boundary.
+          // defaultTarget is separate and omitted when --target restricts the set or the default falls outside the allowed names.
+          // context.targets carries savedBrowserState: true only for a target with storageState; for any other target the key is absent.
+          // It tells the provider that the target may not start signed out. Whether the state is signed in stays unknown.
+          // The storageState path and contents are credential material, so generate neither sends them nor opens the file.
           const defaultTargetForContext = options.target === undefined && deps.config.defaultTarget !== undefined && allowedTargetNames.includes(deps.config.defaultTarget) ? deps.config.defaultTarget : undefined;
-          // Assumptions reach reports
-          // rather than the secret-reference substitution path, so the provider must omit both
-          // secret values and references there. This guidance is advisory;
-          // generate remains the authoritative owner of response classification.
+          // Assumptions reach reports without secret substitution, so the provider must omit secret values and references there.
+          // They also carry a required browser state the plan does not establish: failing instead would stop ordinary prompts on a misjudgment.
+          // This guidance is advisory. generate owns classification and secret inspection, and reads "Not covered by this plan: " as ordinary text.
+          // Each branch spells out its whole instruction because plan-producer-bundle.ts mirrors it as one literal for the freshness fingerprint.
           const targetInstruction = allowedTargetNames.length === 1
-            ? `Assign target: ${allowedTargetNames[0]} to every step. Leave ambiguities empty. In assumptions, list each assumption the plan depends on that the prompt does not state, such as an inferred page path or URL. Never put secret values or secret references in assumptions.`
-            : 'Assign a target name to every step using the prompt and context.targets. If a step does not identify a target, use context.defaultTarget when provided. List a step in ambiguities only when its target still cannot be determined; the steps may then be empty. In assumptions, list each other assumption the plan depends on that the prompt does not state, such as an inferred page path or URL. Never put secret values or secret references in assumptions.';
+            ? `Assign target: ${allowedTargetNames[0]} to every step. Leave ambiguities empty. In assumptions, list each assumption the plan depends on that the prompt does not state, such as an inferred page path or URL. Never put secret values or secret references in assumptions. If the prompt requires a browser state that the plan does not establish, such as being signed out after an earlier step signed in on the same target, add one item to assumptions that starts with "Not covered by this plan: " and names that requirement. A target with savedBrowserState: true loads a saved browser state; whether it is signed in is unknown.`
+            : 'Assign a target name to every step using the prompt and context.targets. If a step does not identify a target, use context.defaultTarget when provided. List a step in ambiguities only when its target still cannot be determined; the steps may then be empty. In assumptions, list each other assumption the plan depends on that the prompt does not state, such as an inferred page path or URL. Never put secret values or secret references in assumptions. If the prompt requires a browser state that the plan does not establish, such as being signed out after an earlier step signed in on the same target, add one item to assumptions that starts with "Not covered by this plan: " and names that requirement. A target with savedBrowserState: true loads a saved browser state; whether it is signed in is unknown.';
           const request = {
             prompt: buildGeneratorTask(`${GENERATE_PLAN_TASK_INSTRUCTION} ${targetInstruction}`),
             responseSchema: GENERATED_PLAN_RESPONSE_SCHEMA,

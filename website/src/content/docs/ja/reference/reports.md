@@ -40,6 +40,12 @@ description: ambercast の構造化 JSON レポートのエンベロープ、コ
 
 AI プロバイダーは、プロンプトに書かれていない前提を、任意の文字列配列 `assumptions` に列挙できる。`generated` と `would-generate` の結果では、`generate` が空白でない前提を 1 件ずつ `{ kind: 'generator-assumption', message }` として `warnings` に加える。前提によって `generate` や `heal` が止まることはない。
 
+プロンプトが必要とするブラウザー状態を計画が作れないとジェネレーターが判断すると、`generate` は前提を報告することがある。その前提は、どの言語でも英語の `Not covered by this plan: ` で始まる。たとえば、同じターゲットでサインインした後に、サインアウトした状態が必要な場合である。
+
+AI からのヒントなので、出ないことも誤っていることもある。結果や終了コードには影響しない。計画には保存されないため、`skipped-fresh` の結果にも `run` の出力にも現れない。
+
+もう一方の状態には[別のターゲットを設定する](/ambercast/ja/how-to/configure-targets/)。その状態でしか表示されないものを確認するよう、プロンプトに書く。
+
 人が読む出力では、結果の行の直後に、2 つの空白でインデントした `warning: <message>` を表示する。前提がシークレット検出に該当した場合、ambercast はそれを `An assumption was omitted because it looked like a secret.` に置き換える。
 
 ambercast は前提を計画（plan）に保存しない。鮮度が保たれた計画に対する再実行は、前提の警告を伴わない `skipped-fresh` を返す。前提をもう一度見るには `--force` を渡して再生成する。再生成は非決定的である。

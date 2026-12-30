@@ -40,6 +40,12 @@ Every `GenerateResult` branch is strict. The optional fields listed are the only
 
 The AI provider can list assumptions that the prompt does not state, in an optional string array named `assumptions`. On `generated` and `would-generate` results, `generate` adds each nonblank assumption to `warnings` as `{ kind: 'generator-assumption', message }`. Assumptions never stop `generate` or `heal`.
 
+The generator can flag a browser state that the prompt requires and the plan fails to establish. For example, the prompt might require a signed-out state after signing in on the same target. In that case, `generate` can report an assumption starting with `Not covered by this plan: ` in every locale.
+
+This AI hint can be missing or wrong. It leaves the result and exit code unchanged. Ambercast keeps the hint out of the plan, so it appears in neither a `skipped-fresh` result nor `run`.
+
+[Configure a separate target](/ambercast/how-to/configure-targets/) for the other state. Ask the prompt to check for something visible only in that state.
+
 The human-readable output prints `warning: <message>`, indented by two spaces, right after the result line. If an assumption matches secret detection, ambercast replaces it with `An assumption was omitted because it looked like a secret.`.
 
 ambercast does not store assumptions in the plan. A re-run on a fresh plan returns `skipped-fresh` with no assumption warnings. Pass `--force` to regenerate and see the assumptions again. Regeneration is non-deterministic.

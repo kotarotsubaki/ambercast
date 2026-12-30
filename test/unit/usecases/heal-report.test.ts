@@ -17,7 +17,8 @@ import {
   type SettledHealOutcome,
 } from '#usecases/heal-report.js';
 import type { HealCaseOutcome } from '#usecases/heal.js';
-import { assertDiagnosable } from '../../support/report-assertions.js';
+import { assertDiagnosable, assertNoSecretDisclosure } from '../../support/report-assertions.js';
+import { loginReplacement, noAcceptedRepair } from '../../support/repair-proposal-fixtures.js';
 
 const BASE = {
   startedAt: '2026-08-25T00:00:00Z',
@@ -47,8 +48,26 @@ function report(input: { readonly outcome?: SettledHealOutcome; readonly error?:
 }
 
 describe('buildHealReport', () => {
-  it('emits the shared 3.15 schema version', () => {
-    expect(report({ outcome: outcome() }).envelope.schemaVersion).toBe('3.15');
+  it.each(['healed', 'partially-healed', 'unresolved', 'no-changes-needed'] as const)(
+    'TEST-380-A/E7 projects the settled %s proposal without internal state', repairOutcome => {
+      const sentinel = 'private-artifact-proposal-sentinel';
+      const original = healed(repairOutcome);
+      const repairProposal = repairOutcome === 'healed' || repairOutcome === 'partially-healed'
+        ? { application: 'applied', changes: [loginReplacement], explanationCode: 'changes-available' }
+        : noAcceptedRepair;
+      const settled = { ...original, repairProposal, proposalChanges: () => sentinel, artifactTexts: { plan: sentinel, grounding: sentinel } };
+      const output = report({ outcome: outcome({ results: [settled] }) });
+      const row = output.envelope.results[0];
+      assertDiagnosable(output.envelope);
+      assertNoSecretDisclosure({ secrets: { privateArtifact: sentinel }, report: output.envelope });
+      expect(row).toMatchObject({ status: 'completed', repairOutcome, application: original.application,
+        stopReason: original.stopReason, repairProposal });
+      expect(row).not.toHaveProperty('proposalChanges');
+      expect(row).not.toHaveProperty('artifactTexts');
+    },
+  );
+  it('emits the shared 3.16 schema version', () => {
+    expect(report({ outcome: outcome() }).envelope.schemaVersion).toBe('3.16');
   });
 
   it.each([

@@ -11,7 +11,7 @@ description: ambercast の構造化 JSON レポートのエンベロープ、コ
 
 | フィールド | 型と規則 |
 | --- | --- |
-| `schemaVersion` | リテラル `3.15` |
+| `schemaVersion` | リテラル `3.16` |
 | `command` | `generate`、`run`、`check`、`heal`、`review` のいずれか |
 | `startedAt` | `YYYY-MM-DDTHH:mm:ssZ` 形式の UTC 文字列 |
 | `durationMs` | 非負の整数 |
@@ -132,6 +132,33 @@ schema 上の `warnings` は optional である。`warnings` を持たない旧�
 `replayReadiness` が付くのは `fresh` の行だけである。値は `{ status: 'ready' }` か、`status: 'not-ready'`、`reason: 'steps-unresolved'`、`steps` を持つオブジェクトになる。`steps` の形は [run の結果](#run-results) と同じである。`check` は `unsavedReason` を出さない。`fresh-without-grounding` など、ほかのステータスの行には `replayReadiness` を出さない。
 
 ## heal の結果 {#heal-results}
+
+レポート 3.16 では、完了した `heal` の各行に `repairProposal` がある。`listed` と `skipped` の行は識別情報だけを持つ。結果行がないエラーには提案もない。
+
+`repairProposal.application` は `planned`、`applied`、`partially-applied`、`none` のいずれかである。`changes` は開始時と最終状態の差分を表す。プレビューでは書き込み予定のファイルを、適用後は書き込めたファイルを対象とする。
+
+各変更は、プロジェクト相対の `targetArtifact`、`kind`、`reasonCode`、`changeFacets`、`before`、`after` を持つ。`step-replacement` では `stepId` が必須である。`trace-update` では変更が 1 ステップの場合に `stepId` が付く。
+
+`before` と `after` は件数やアクションの種類を示す。要約を省く場合は `availability: omitted` と `reason` を示す。
+
+| 行の `application` | 提案の `application` | `explanationCode` |
+| --- | --- | --- |
+| `preview-only` | `planned` | `changes` に要約がある場合は `changes-available`、空の場合は `proposal-unavailable` |
+| `applied` | `applied` | `changes` に要約がある場合は `changes-available`、空の場合は `proposal-unavailable` |
+| `partially-applied` | `partially-applied` | `partial-apply-failed` |
+| `apply-failed` | `none` | `apply-failed` |
+| `declined` | `none` | `declined` |
+| `not-applied-interrupted` | `none` | `interrupted` |
+| `no-artifact-change`, `not-eligible` | `none` | `no-accepted-change` |
+
+部分書き込みでは、`changes` が空でも `partial-apply-failed` を保つ。
+
+| 変更の種類 | 理由コード | 要約 |
+| --- | --- | --- |
+| `grounding-update` | `grounding-mismatch` | 変更したグラウンディング項目の件数 (`changedEntryCount`) |
+| `step-replacement` | `step-failure` | アクションの種類 (`actionKinds`) |
+| `plan-regeneration` | `plan-unusable` | 計画のステップ数 (`stepCount`) |
+| `trace-update` | `trace-mismatch` | 変更したトレースの対応件数 (`mappedStepCount`) |
 
 完了した `HealResult` の分岐は、`id`、`file`、`planFile`、`status: completed`、`durationMs`、`steps`、`sessions`、`explanation` をすべて必須とする。`aiCalls` は任意である。
 
@@ -320,16 +347,16 @@ AI の応答が `none` または `ambiguous` の場合、一致件数2件未満�
 現在のスキーマのバージョンに固定されるのは、書き込み側だけである。ビューアーは、3.x のレポートであれば寛容に読む。次の例は、コマンドごとのエンベロープを 1 つずつ示す。
 
 ```json
-{"schemaVersion":"3.15","command":"generate","startedAt":"2026-09-06T00:00:00Z","durationMs":120,"summary":{"total":1,"passed":1,"failed":0,"errored":0,"skipped":0},"results":[{"id":"checkout.test.md","file":"checkout.test.md","planFile":"checkout.ambercast.plan.json","status":"generated","dryRun":false,"ambiguities":[],"secrets":[{"name":"LOGIN_PASSWORD","stepId":"fill-password","envVar":"AMBERCAST_SECRET_LOGIN_PASSWORD","allowed":true,"selectionSource":"target-slug"}],"durationMs":120,"aiCalls":1}],"errors":[]}
+{"schemaVersion":"3.16","command":"generate","startedAt":"2026-09-06T00:00:00Z","durationMs":120,"summary":{"total":1,"passed":1,"failed":0,"errored":0,"skipped":0},"results":[{"id":"checkout.test.md","file":"checkout.test.md","planFile":"checkout.ambercast.plan.json","status":"generated","dryRun":false,"ambiguities":[],"secrets":[{"name":"LOGIN_PASSWORD","stepId":"fill-password","envVar":"AMBERCAST_SECRET_LOGIN_PASSWORD","allowed":true,"selectionSource":"target-slug"}],"durationMs":120,"aiCalls":1}],"errors":[]}
 ```
 ```json
-{"schemaVersion":"3.15","command":"run","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[],"reportPersistence":"not-attempted"}
+{"schemaVersion":"3.16","command":"run","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[],"reportPersistence":"not-attempted"}
 ```
 ```json
-{"schemaVersion":"3.15","command":"check","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
+{"schemaVersion":"3.16","command":"check","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
 ```
 ```json
-{"schemaVersion":"3.15","command":"heal","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
+{"schemaVersion":"3.16","command":"heal","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
 ```
 
 ## 永続化の互換アンカー {#report-persistence}
@@ -371,7 +398,7 @@ runの `{ kind: 'neighbor-name-ignored', stepId, names, saved }` は、この実
 | `siblingBefore` | `the element before it` |
 | `siblingAfter` | `the element after it` |
 
-人向けの出力は `binding.ignoredNames` を別途表示しない。保存済みの3.12以前のレポートは、新項目を補わずに読める。新しい出力と公開スキーマは3.15だけを受け入れる。
+人向けの出力は `binding.ignoredNames` を別途表示しない。保存済みの3.12以前のレポートは、新項目を補わずに読める。新しい出力と公開スキーマは3.16だけを受け入れる。
 
 ## 回復可能な指紋の違い {#recoverable-differences}
 

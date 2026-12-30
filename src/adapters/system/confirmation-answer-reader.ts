@@ -7,6 +7,8 @@
  * process-standard input directly.
  */
 
+import { formatRepairChangeLine, type RepairChangeLine } from '#core/report-format/repair-proposal.js';
+
 /**
  * Candidate details required to describe an impending healing write.
  *
@@ -20,6 +22,9 @@ export interface ConfirmationCandidate {
 
   /** Neutral repair description suitable for a confirmation exchange. */
   readonly healingSummary: string;
+
+  /** Optional measured changes for the interactive approval prompt. */
+  readonly changes?: readonly RepairChangeLine[];
 }
 
 /**
@@ -107,8 +112,16 @@ export function createConfirmationAnswerReader(
       return 'interrupted';
     }
 
-    for (const { file, healingSummary } of commits.values()) {
+    // Show each candidate's change lines under its summary so the reader can
+    // review the measured delta before deciding. Reuse the completed report's
+    // wording and keep the confirmation available when no delta can be shown.
+    for (const { file, healingSummary, changes } of commits.values()) {
       streams.stderr.write(`${displayLine(file)}: ${displayLine(healingSummary)}\n`);
+      if (changes !== undefined && changes.length > 0) {
+        for (const change of changes) {
+          streams.stderr.write(`    - ${formatRepairChangeLine(change)}\n`);
+        }
+      }
     }
 
     if (isAborted()) {

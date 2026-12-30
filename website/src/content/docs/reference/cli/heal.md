@@ -49,6 +49,10 @@ The human output of the CLI then prints `hint: ` followed by the hint below, wit
 
 ## Confirmation {#confirmation}
 
+In interactive mode, ambercast shows change lines after the repair summary and before asking for approval. Each line prints the exact `changeFacets` identifiers in JSON order. For example, a line can show `entry-value-changed, target-mapping-changed`.
+
+A `--dry-run` proposal applies only to that run. The next `heal` invocation may propose different changes.
+
 Outside `--dry-run`, heal commits repair artifacts only after authorization. `--yes` authorizes non-interactively.
 
 ## CI {#ci}

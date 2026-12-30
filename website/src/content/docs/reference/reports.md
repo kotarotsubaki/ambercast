@@ -11,7 +11,7 @@ All objects in the public report schemas are strict and reject unknown fields. T
 
 | field | type and contract |
 | --- | --- |
-| `schemaVersion` | literal `3.15` |
+| `schemaVersion` | literal `3.16` |
 | `command` | `generate`, `run`, `check`, `heal`, or `review` |
 | `startedAt` | UTC string shaped `YYYY-MM-DDTHH:mm:ssZ` |
 | `durationMs` | non-negative integer |
@@ -128,6 +128,33 @@ Every `CheckResult` branch is strict.
 Only `fresh` rows carry `replayReadiness`. The value is `{ status: 'ready' }` or an object with `status: 'not-ready'`, `reason: 'steps-unresolved'`, and `steps`. The `steps` shape matches [Run results](#run-results). `check` never emits `unsavedReason`. Other statuses, including `fresh-without-grounding`, omit `replayReadiness`.
 
 ## Heal results {#heal-results}
+
+Report 3.16 requires `repairProposal` on each completed `heal` row. `listed` and `skipped` rows carry identity fields only. Errors without a result row carry no proposal.
+
+`repairProposal.application` is `planned`, `applied`, `partially-applied`, or `none`. `changes` describes the difference between the starting and final contents. In a preview, it covers files scheduled for writing. After apply, it covers files that ambercast wrote.
+
+Each change has a project-relative `targetArtifact`, a `kind`, a `reasonCode`, `changeFacets`, `before`, and `after`. A `step-replacement` requires `stepId`. A `trace-update` includes `stepId` when the change affects one step.
+
+`before` and `after` report counts or action kinds. An omitted summary has `availability: omitted` and a `reason`.
+
+| Row `application` | Proposal `application` | `explanationCode` |
+| --- | --- | --- |
+| `preview-only` | `planned` | `changes-available` with a summary, `proposal-unavailable` with empty `changes` |
+| `applied` | `applied` | `changes-available` with a summary, `proposal-unavailable` with empty `changes` |
+| `partially-applied` | `partially-applied` | `partial-apply-failed` |
+| `apply-failed` | `none` | `apply-failed` |
+| `declined` | `none` | `declined` |
+| `not-applied-interrupted` | `none` | `interrupted` |
+| `no-artifact-change`, `not-eligible` | `none` | `no-accepted-change` |
+
+A partial write retains `partial-apply-failed` even when `changes` is empty.
+
+| Kind | Reason code | Summary |
+| --- | --- | --- |
+| `grounding-update` | `grounding-mismatch` | Changed grounding entries (`changedEntryCount`) |
+| `step-replacement` | `step-failure` | Action kind (`actionKinds`) |
+| `plan-regeneration` | `plan-unusable` | Number of plan steps (`stepCount`) |
+| `trace-update` | `trace-mismatch` | Changed trace mappings (`mappedStepCount`) |
 
 Every completed `HealResult` branch requires `id`, `file`, `planFile`, `status: completed`, `durationMs`, `steps`, `sessions`, and `explanation`. `aiCalls` is optional.
 
@@ -314,16 +341,16 @@ The `reportPersistence` property records the write outcome:
 Only the writer is pinned to the current schema version. The viewer reads any 3.x report leniently. The examples below show one envelope per command.
 
 ```json
-{"schemaVersion":"3.15","command":"generate","startedAt":"2026-09-06T00:00:00Z","durationMs":120,"summary":{"total":1,"passed":1,"failed":0,"errored":0,"skipped":0},"results":[{"id":"checkout.test.md","file":"checkout.test.md","planFile":"checkout.ambercast.plan.json","status":"generated","dryRun":false,"ambiguities":[],"secrets":[{"name":"LOGIN_PASSWORD","stepId":"fill-password","envVar":"AMBERCAST_SECRET_LOGIN_PASSWORD","allowed":true,"selectionSource":"target-slug"}],"durationMs":120,"aiCalls":1}],"errors":[]}
+{"schemaVersion":"3.16","command":"generate","startedAt":"2026-09-06T00:00:00Z","durationMs":120,"summary":{"total":1,"passed":1,"failed":0,"errored":0,"skipped":0},"results":[{"id":"checkout.test.md","file":"checkout.test.md","planFile":"checkout.ambercast.plan.json","status":"generated","dryRun":false,"ambiguities":[],"secrets":[{"name":"LOGIN_PASSWORD","stepId":"fill-password","envVar":"AMBERCAST_SECRET_LOGIN_PASSWORD","allowed":true,"selectionSource":"target-slug"}],"durationMs":120,"aiCalls":1}],"errors":[]}
 ```
 ```json
-{"schemaVersion":"3.15","command":"run","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[],"reportPersistence":"not-attempted"}
+{"schemaVersion":"3.16","command":"run","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[],"reportPersistence":"not-attempted"}
 ```
 ```json
-{"schemaVersion":"3.15","command":"check","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
+{"schemaVersion":"3.16","command":"check","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
 ```
 ```json
-{"schemaVersion":"3.15","command":"heal","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
+{"schemaVersion":"3.16","command":"heal","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
 ```
 
 ## Persistence compatibility anchor {#report-persistence}
@@ -365,7 +392,7 @@ If `saved` is false, the same line ends with `; this was not saved, so the next 
 | `siblingBefore` | `the element before it` |
 | `siblingAfter` | `the element after it` |
 
-The human output does not print `binding.ignoredNames` separately. Stored reports from 3.12 and earlier remain readable without synthesizing new fields. Newly emitted reports and the published report schema accept only 3.15.
+The human output does not print `binding.ignoredNames` separately. Stored reports from 3.12 and earlier remain readable without synthesizing new fields. Newly emitted reports and the published report schema accept only 3.16.
 
 ## Recoverable fingerprint differences {#recoverable-differences}
 

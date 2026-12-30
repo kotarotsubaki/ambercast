@@ -12,7 +12,7 @@ import { createSpawnCommandRunner } from '#adapters/ai/shared/command-runner.js'
 import { createUiExecutorResolver } from '#adapters/browser/registry.js';
 import { createFsStorage } from '#adapters/storage/fs-storage.js';
 import { createRunsDirContainedStorage } from '#adapters/storage/runs-dir-contained-storage.js';
-import { createConfirmationAnswerReader, type ConfirmationAnswer, type ConfirmationAnswerReader } from '#adapters/system/confirmation-answer-reader.js';
+import { createConfirmationAnswerReader, type ConfirmationAnswer, type ConfirmationAnswerReader, type ConfirmationCandidate } from '#adapters/system/confirmation-answer-reader.js';
 import { createCryptoRandom } from '#adapters/system/crypto-random.js';
 import { createEnvSecretsProvider } from '#adapters/system/env-secrets-provider.js';
 import { createProcessEnvironmentInfo } from '#adapters/system/process-environment-info.js';
@@ -34,6 +34,7 @@ import { heal, type HealBatchResult } from '#usecases/heal.js';
 import { createStorageStateStore } from '#usecases/storage-state.js';
 import { buildHealReport, type SettledHealOutcome } from '#usecases/heal-report.js';
 import type { FinalizedReportEnvelope } from '#usecases/report-finalization.js';
+import { buildRepairProposal, type RepairChange } from '#usecases/heal-proposal.js';
 import { finalizeReportEnvelope, isEmergencyFinalizedEnvelope } from '#usecases/report-finalization.js';
 import { createAmbercast } from './create-ambercast.js';
 import { resolveAiProvider } from './resolve-ai-provider.js';
@@ -264,7 +265,7 @@ export interface HealPreparation {
  * error rather than a fifth confirmation outcome.
  */
 export async function promptForHealConfirmation(
-  commits: ReadonlyMap<string, Pick<HealCaseCommit, 'file' | 'healingSummary'>>,
+  commits: ReadonlyMap<string, ConfirmationCandidate>,
   input: Pick<HealCommandInput, 'dryRun' | 'yes' | 'signal'>,
   deps: Pick<HealCommandDeps, 'isCI' | 'isInteractive' | 'readConfirmationAnswer'>,
 ): Promise<HealConfirmationOutcome> {
@@ -285,7 +286,10 @@ export async function promptForHealConfirmation(
   }
 
   const candidates = new Map(
-    [...commits].map(([caseId, { file, healingSummary }]) => [caseId, { file, healingSummary }]),
+    [...commits].map(([caseId, { file, healingSummary, changes }]) => [
+      caseId,
+      { file, healingSummary, ...(changes === undefined ? {} : { changes }) },
+    ]),
   );
   return deps.readConfirmationAnswer(candidates, input.signal);
 }
@@ -301,14 +305,17 @@ export async function promptForHealConfirmation(
  * @remarks
  * The mapping is total and preserves the measurement-owned `stopReason`.
  * `no-changes-needed` is always `'settled'` because its loop never starts.
- * A row without a commit capability retains `no-artifact-change`; in
+ * A row stopped by the deadline is `not-eligible`. Other rows without a
+ * commit capability retain `no-artifact-change`. Both have a proposal with
+ * application `none` and explanation `no-accepted-change`. In
  * particular, an unresolved row that reached Stage 3 can retain either
  * `'settled'` or `'attempt-limit'` without being reclassified by settlement.
  * A batch-level confirmation for other rows has no effect on these rows:
  *
  * | Measured repair outcome | Per-case settlement | Application |
  * | --- | --- | --- |
- * | no commit capability | absent | `no-artifact-change` |
+ * | deadline | absent | `not-eligible` |
+ * | other rows without a commit capability | absent | `no-artifact-change` |
  *
  * For every commit-capable `healed` or `partially-healed` row, the remaining
  * confirmation and settlement combinations are exhaustive:
@@ -348,6 +355,7 @@ function settleHealOutcome(
   dryRun: boolean,
   commitCaseIds: ReadonlySet<string>,
   settlements: readonly HealCommitSettlement[],
+  proposalChanges: ReadonlyMap<string, readonly RepairChange[]>,
 ): SettledHealOutcome {
   function unexpected(reason: string): never {
     throw new UnexpectedCrashError(`Healing settlement invariant failed: ${reason}`);
@@ -377,23 +385,36 @@ function settleHealOutcome(
     unexpected('a dry run received a promptable confirmation outcome');
   }
 
+  // Settlement owns application. Project the proposal from that decision and
+  // the cached delta for this case. With no commit capability there is no
+  // accepted change, including when measurement stopped at the deadline.
+  // Decline, interruption and a failed write retain their distinct outcomes
+  // even if a candidate delta was available for confirmation.
   const commitErrors: Array<HealOutcome['errors'][number]> = [];
   // Warnings describe an accepted measured candidate, not persistence authorization.
   const results = outcome.results.map((result) => {
     const settlement = settlementsByCaseId.get(result.id);
+    const changes = proposalChanges.get(result.id);
     switch (result.repairOutcome) {
       case 'no-changes-needed':
         if (settlement !== undefined) {
           unexpected(`${result.repairOutcome} case has a commit settlement: ${result.id}`);
         }
-        return { ...result, application: 'no-artifact-change' as const, stopReason: 'settled' as const };
+        return {
+          ...result,
+          application: 'no-artifact-change' as const,
+          stopReason: 'settled' as const,
+          repairProposal: buildRepairProposal({ application: 'no-artifact-change' }, changes),
+        };
       case 'unresolved':
         if (settlement !== undefined) {
           unexpected(`${result.repairOutcome} case has a commit settlement: ${result.id}`);
         }
-        return result.stopReason === 'deadline'
-          ? { ...result, application: 'not-eligible' as const }
-          : { ...result, application: 'no-artifact-change' as const };
+        return {
+          ...result,
+          application: result.stopReason === 'deadline' ? 'not-eligible' as const : 'no-artifact-change' as const,
+          repairProposal: buildRepairProposal({ application: 'no-artifact-change' }, changes),
+        };
       case 'healed':
       case 'partially-healed':
         switch (confirmation) {
@@ -401,17 +422,29 @@ function settleHealOutcome(
             if (!dryRun || settlement !== undefined) {
               unexpected(`non-preview ${result.repairOutcome} case lacks an authorized settlement: ${result.id}`);
             }
-            return { ...result, application: 'preview-only' as const };
+            return {
+              ...result,
+              application: 'preview-only' as const,
+              repairProposal: buildRepairProposal({ application: 'preview-only' }, changes),
+            };
           case 'declined':
             if (settlement !== undefined) {
               unexpected(`declined ${result.repairOutcome} case has a commit settlement: ${result.id}`);
             }
-            return { ...result, application: 'declined' as const };
+            return {
+              ...result,
+              application: 'declined' as const,
+              repairProposal: buildRepairProposal({ application: 'declined' }, changes),
+            };
           case 'interrupted':
             if (settlement !== undefined) {
               unexpected(`interrupted ${result.repairOutcome} case has a commit settlement: ${result.id}`);
             }
-            return { ...result, application: 'not-applied-interrupted' as const };
+            return {
+              ...result,
+              application: 'not-applied-interrupted' as const,
+              repairProposal: buildRepairProposal({ application: 'not-applied-interrupted' }, changes),
+            };
           case 'authorized':
             if (dryRun) {
               unexpected(`authorized ${result.repairOutcome} case occurred during a dry run: ${result.id}`);
@@ -420,7 +453,11 @@ function settleHealOutcome(
               unexpected(`authorized ${result.repairOutcome} case lacks a commit settlement: ${result.id}`);
             }
             if (settlement.result.outcome === 'committed') {
-              return { ...result, application: 'applied' as const };
+              return {
+                ...result,
+                application: 'applied' as const,
+                repairProposal: buildRepairProposal({ application: 'applied' }, changes),
+              };
             }
             if (settlement.result.outcome === 'failed') {
               const partiallyWritten = settlement.result.partiallyWritten;
@@ -449,9 +486,13 @@ function settleHealOutcome(
                     { cause: settlement.result.error },
                   ),
               });
+              const [firstWritten, ...remainingWritten] = partiallyWritten;
               return {
                 ...result,
-                application: partiallyWritten.length === 0 ? 'apply-failed' as const : 'partially-applied' as const,
+                application: firstWritten === undefined ? 'apply-failed' as const : 'partially-applied' as const,
+                repairProposal: buildRepairProposal(firstWritten === undefined
+                  ? { application: 'apply-failed' }
+                  : { application: 'partially-applied', written: [firstWritten, ...remainingWritten] }, changes),
               };
             }
             return unexpected(`unknown settlement outcome: ${String((settlement.result as { readonly outcome: unknown }).outcome)}`);
@@ -473,6 +514,7 @@ function settleHealOutcome(
 }
 
 interface HealPreparationInternal extends HealPreparation {
+  readonly confirmationCandidates: ReadonlyMap<string, ConfirmationCandidate>;
   readonly toCrashOutput: (error: unknown) => HealCommandOutput;
 }
 
@@ -589,7 +631,22 @@ export async function prepareHeal(input: HealCommandInput): Promise<HealPreparat
       }
 
       const result: HealBatchResult = await heal(deps, options);
+      // Derive each accepted delta once under its own failure guard. Sharing
+      // that value across confirmation, preview and settlement keeps those
+      // descriptions consistent and keeps summary failure outside the
+      // decisions to prompt, issue an MCP token or attempt a write.
+      // The CLI candidate carries change lines from that guarded delta and
+      // remains promptable when the lines are unavailable. The MCP confirmation
+      // projection carries only its existing fields.
       const commitCaseIds = new Set(result.commits.keys());
+      const proposalChanges = new Map<string, readonly RepairChange[]>();
+      for (const [caseId, commit] of result.commits) {
+        try {
+          proposalChanges.set(caseId, commit.proposalChanges());
+        } catch {
+          // A missing delta leaves the candidate available for approval.
+        }
+      }
       const measuredContext = reportContext();
       const toCrashOutput = (error: unknown): HealCommandOutput => {
         const classified = error instanceof AmbercastError
@@ -604,7 +661,7 @@ export async function prepareHeal(input: HealCommandInput): Promise<HealPreparat
             cachedPreview = finalizeHealOutput(
               buildHealReport({
                 ...measuredContext,
-                outcome: settleHealOutcome(result.outcome, 'not-required', true, commitCaseIds, []),
+                outcome: settleHealOutcome(result.outcome, 'not-required', true, commitCaseIds, [], proposalChanges),
               }),
               projectRoot,
             );
@@ -616,8 +673,11 @@ export async function prepareHeal(input: HealCommandInput): Promise<HealPreparat
       };
       const hasCommits = result.commits.size > 0;
       const cases: { readonly caseId: string; readonly file: string; readonly healingSummary: string }[] = [];
+      const confirmationCandidates = new Map<string, ConfirmationCandidate>();
       result.commits.forEach(({ file, healingSummary }, caseId) => {
         cases.push({ caseId, file, healingSummary });
+        const { changes } = buildRepairProposal({ application: 'preview-only' }, proposalChanges.get(caseId));
+        confirmationCandidates.set(caseId, changes.length > 0 ? { file, healingSummary, changes } : { file, healingSummary });
       });
 
       let settled = false;
@@ -625,6 +685,7 @@ export async function prepareHeal(input: HealCommandInput): Promise<HealPreparat
         preview,
         hasCommits,
         cases,
+        confirmationCandidates,
         toCrashOutput,
         async settle(authorization) {
           if (settled) {
@@ -665,7 +726,7 @@ export async function prepareHeal(input: HealCommandInput): Promise<HealPreparat
             return finalizeHealOutput(
               buildHealReport({
                 ...reportContext(),
-                outcome: settleHealOutcome(result.outcome, authorization, false, commitCaseIds, settlements),
+                outcome: settleHealOutcome(result.outcome, authorization, false, commitCaseIds, settlements, proposalChanges),
               }),
               projectRoot,
             );
@@ -690,6 +751,7 @@ export async function prepareHeal(input: HealCommandInput): Promise<HealPreparat
       preview: () => crashOutput,
       hasCommits: false,
       cases: [],
+      confirmationCandidates: new Map(),
       toCrashOutput: () => crashOutput,
       async settle() {
         if (settled) {
@@ -712,21 +774,18 @@ export async function prepareHeal(input: HealCommandInput): Promise<HealPreparat
  * interactive confirmation policy, and {@link HealPreparation.settle}. A dry
  * run and a genuinely empty commit set both skip confirmation and settlement
  * entirely by returning the preparation's preview, since neither has an
- * artifact write to authorize. Confirmation reconstructs its candidate map
- * from the preparation's already-disclosed case summaries rather than from
- * the private commit capabilities themselves, preserving the boundary that
- * only `settle` may invoke a commit.
+ * artifact write to authorize. Confirmation receives case summaries and
+ * validated change lines. Only `settle` can invoke a commit.
  */
 export async function runHealCommand(
   input: HealCommandInput,
 ): Promise<HealCommandOutput> {
-  const preparation = await prepareHeal(input);
+  const preparation = await prepareHeal(input) as HealPreparationInternal;
   if (input.dryRun) {
     return preparation.preview();
   }
   try {
-    const commits = new Map(preparation.cases.map(({ caseId, file, healingSummary }) => [caseId, { file, healingSummary }]));
-    const confirmation = await promptForHealConfirmation(commits, input, {
+    const confirmation = await promptForHealConfirmation(preparation.confirmationCandidates, input, {
       isCI: createProcessEnvironmentInfo().isCI(),
       isInteractive: () => createTtyInteractivityCheck()(),
       readConfirmationAnswer: (candidates, signal) => createConfirmationAnswerReader()(candidates, signal),
@@ -736,6 +795,6 @@ export async function runHealCommand(
     }
     return await preparation.settle(confirmation);
   } catch (error) {
-    return (preparation as unknown as { readonly toCrashOutput: (error: unknown) => HealCommandOutput }).toCrashOutput(error);
+    return preparation.toCrashOutput(error);
   }
 }

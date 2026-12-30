@@ -36,7 +36,7 @@ Read every errors[].code.
 - `generate` 使用 `generated`、`would-generate`、`skipped-fresh`、`listed`、`failed` 和 `skipped`。
 - `run` 使用 `passed`、`failed`、`error`、`listed` 和 `skipped`。
 - `check` 使用 `fresh`、`stale`、`missing-plan`、`missing-grounding`、`stale-grounding`、`invalid-grounding`、`fresh-without-grounding`、`orphaned-plan`、`orphaned-grounding`、`invalid-artifact-name`、`listed` 和 `skipped`。
-- 已完成的 `heal` 行带有 `status: completed`，`repairOutcome` 为 `healed`、`partially-healed`、`unresolved` 或 `no-changes-needed`。`listed` 和 `skipped` 行只带标识信息。
+- 已完成的 `heal` 行带有 `status: completed`，`repairOutcome` 为 `healed`、`partially-healed`、`unresolved` 或 `no-changes-needed`。`listed` 和 `skipped` 行只带标识信息。对于报告 3.16 中已完成的结果，读取 `repairProposal.application` 可了解写入状态。若 `changes` 为空，请查看 `explanationCode`。
 
 相关链接：[generate 结果](/ambercast/zh-cn/reference/reports/#generate-results)、[run 结果](/ambercast/zh-cn/reference/reports/#run-results)、[check 结果](/ambercast/zh-cn/reference/reports/#check-results)、[heal 结果](/ambercast/zh-cn/reference/reports/#heal-results)、[执行计划的生命周期与新鲜度](/ambercast/zh-cn/explanation/plan-lifecycle/#grounding-binding)
 

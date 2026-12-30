@@ -94,7 +94,7 @@ describe('writeGeneratedArtifacts', () => {
     const writes = captureGeneratedArtifactWrites();
     const capabilities = JSON.parse(artifactContent(writes, 'manifest/capabilities.json'));
     const families = JSON.parse(artifactContent(writes, 'manifest/report-error-families.json'));
-    expect(capabilities.schemaVersions.report).toBe('3.15');
+    expect(capabilities.schemaVersions.report).toBe('3.16');
     expect(capabilities.errorCodes.filter((code: string) => code === 'STORAGE_STATE_INVALID')).toEqual(['STORAGE_STATE_INVALID']);
     expect(families.usage).toContain('STORAGE_STATE_INVALID');
     expect(families.environment).not.toContain('STORAGE_STATE_INVALID');
@@ -116,7 +116,7 @@ describe('writeGeneratedArtifacts', () => {
         content: JSON.stringify({
           commands: ['init', 'generate', 'run', 'check', 'heal', 'view', 'mcp'],
           planned: ['review', 'baseline', 'restore'],
-          schemaVersions: { plan: 5, grounding: 5, report: '3.15' },
+          schemaVersions: { plan: 5, grounding: 5, report: '3.16' },
           fingerprintAlgorithm: 'a11y-neighborhood-v2',
           exitCodes: [0, 1, 2, 3, 4, 5],
           errorCodes: ReportErrorCode.options,
@@ -194,7 +194,7 @@ describe('writeGeneratedArtifacts', () => {
     expect(capabilities).toStrictEqual({
       commands: ['init', 'generate', 'run', 'check', 'heal', 'view', 'mcp'],
       planned: ['review', 'baseline', 'restore'],
-      schemaVersions: { plan: 5, grounding: 5, report: '3.15' },
+      schemaVersions: { plan: 5, grounding: 5, report: '3.16' },
       fingerprintAlgorithm: 'a11y-neighborhood-v2',
       exitCodes: [0, 1, 2, 3, 4, 5],
       errorCodes: ReportErrorCode.options,

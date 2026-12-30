@@ -49,6 +49,10 @@ CLI の人間向け出力は、続けて `hint: ` と下のヒントを表示す
 
 ## 確認 {#confirmation}
 
+対話モードでは、ambercast が修復の概要に続いて変更の行を表示し、適用の承認を求める。変更の行には `changeFacets` の識別子を JSON と同じ順序でそのまま表示する。たとえば `entry-value-changed, target-mapping-changed` と表示する。
+
+`--dry-run` の提案はその実行限りである。次回の `heal` は別の変更を提案することがある。
+
 `--dry-run` を除き、heal は認可を得てからでないと修復の成果物を確定しない。`--yes` は非対話で認可する。
 
 ## CI {#ci}

@@ -1661,7 +1661,7 @@ All objects in the public report schemas are strict and reject unknown fields. T
 
 | field | type and contract |
 | --- | --- |
-| `schemaVersion` | literal `3.15` |
+| `schemaVersion` | literal `3.16` |
 | `command` | `generate`, `run`, `check`, `heal`, or `review` |
 | `startedAt` | UTC string shaped `YYYY-MM-DDTHH:mm:ssZ` |
 | `durationMs` | non-negative integer |
@@ -1778,6 +1778,33 @@ Every `CheckResult` branch is strict.
 Only `fresh` rows carry `replayReadiness`. The value is `{ status: 'ready' }` or an object with `status: 'not-ready'`, `reason: 'steps-unresolved'`, and `steps`. The `steps` shape matches [Run results](#run-results). `check` never emits `unsavedReason`. Other statuses, including `fresh-without-grounding`, omit `replayReadiness`.
 
 ## Heal results {#heal-results}
+
+Report 3.16 requires `repairProposal` on each completed `heal` row. `listed` and `skipped` rows carry identity fields only. Errors without a result row carry no proposal.
+
+`repairProposal.application` is `planned`, `applied`, `partially-applied`, or `none`. `changes` describes the difference between the starting and final contents. In a preview, it covers files scheduled for writing. After apply, it covers files that ambercast wrote.
+
+Each change has a project-relative `targetArtifact`, a `kind`, a `reasonCode`, `changeFacets`, `before`, and `after`. A `step-replacement` requires `stepId`. A `trace-update` includes `stepId` when the change affects one step.
+
+`before` and `after` report counts or action kinds. An omitted summary has `availability: omitted` and a `reason`.
+
+| Row `application` | Proposal `application` | `explanationCode` |
+| --- | --- | --- |
+| `preview-only` | `planned` | `changes-available` with a summary, `proposal-unavailable` with empty `changes` |
+| `applied` | `applied` | `changes-available` with a summary, `proposal-unavailable` with empty `changes` |
+| `partially-applied` | `partially-applied` | `partial-apply-failed` |
+| `apply-failed` | `none` | `apply-failed` |
+| `declined` | `none` | `declined` |
+| `not-applied-interrupted` | `none` | `interrupted` |
+| `no-artifact-change`, `not-eligible` | `none` | `no-accepted-change` |
+
+A partial write retains `partial-apply-failed` even when `changes` is empty.
+
+| Kind | Reason code | Summary |
+| --- | --- | --- |
+| `grounding-update` | `grounding-mismatch` | Changed grounding entries (`changedEntryCount`) |
+| `step-replacement` | `step-failure` | Action kind (`actionKinds`) |
+| `plan-regeneration` | `plan-unusable` | Number of plan steps (`stepCount`) |
+| `trace-update` | `trace-mismatch` | Changed trace mappings (`mappedStepCount`) |
 
 Every completed `HealResult` branch requires `id`, `file`, `planFile`, `status: completed`, `durationMs`, `steps`, `sessions`, and `explanation`. `aiCalls` is optional.
 
@@ -1964,16 +1991,16 @@ The `reportPersistence` property records the write outcome:
 Only the writer is pinned to the current schema version. The viewer reads any 3.x report leniently. The examples below show one envelope per command.
 
 ```json
-{"schemaVersion":"3.15","command":"generate","startedAt":"2026-09-06T00:00:00Z","durationMs":120,"summary":{"total":1,"passed":1,"failed":0,"errored":0,"skipped":0},"results":[{"id":"checkout.test.md","file":"checkout.test.md","planFile":"checkout.ambercast.plan.json","status":"generated","dryRun":false,"ambiguities":[],"secrets":[{"name":"LOGIN_PASSWORD","stepId":"fill-password","envVar":"AMBERCAST_SECRET_LOGIN_PASSWORD","allowed":true,"selectionSource":"target-slug"}],"durationMs":120,"aiCalls":1}],"errors":[]}
+{"schemaVersion":"3.16","command":"generate","startedAt":"2026-09-06T00:00:00Z","durationMs":120,"summary":{"total":1,"passed":1,"failed":0,"errored":0,"skipped":0},"results":[{"id":"checkout.test.md","file":"checkout.test.md","planFile":"checkout.ambercast.plan.json","status":"generated","dryRun":false,"ambiguities":[],"secrets":[{"name":"LOGIN_PASSWORD","stepId":"fill-password","envVar":"AMBERCAST_SECRET_LOGIN_PASSWORD","allowed":true,"selectionSource":"target-slug"}],"durationMs":120,"aiCalls":1}],"errors":[]}
 ```
 ```json
-{"schemaVersion":"3.15","command":"run","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[],"reportPersistence":"not-attempted"}
+{"schemaVersion":"3.16","command":"run","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[],"reportPersistence":"not-attempted"}
 ```
 ```json
-{"schemaVersion":"3.15","command":"check","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
+{"schemaVersion":"3.16","command":"check","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
 ```
 ```json
-{"schemaVersion":"3.15","command":"heal","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
+{"schemaVersion":"3.16","command":"heal","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
 ```
 
 ## Persistence compatibility anchor {#report-persistence}
@@ -2015,7 +2042,7 @@ If `saved` is false, the same line ends with `; this was not saved, so the next 
 | `siblingBefore` | `the element before it` |
 | `siblingAfter` | `the element after it` |
 
-The human output does not print `binding.ignoredNames` separately. Stored reports from 3.12 and earlier remain readable without synthesizing new fields. Newly emitted reports and the published report schema accept only 3.15.
+The human output does not print `binding.ignoredNames` separately. Stored reports from 3.12 and earlier remain readable without synthesizing new fields. Newly emitted reports and the published report schema accept only 3.16.
 
 ## Recoverable fingerprint differences {#recoverable-differences}
 
@@ -2315,7 +2342,7 @@ Four schemas describe the current contracts on `main`. A schema version newer th
 | config | `https://kotarotsubaki.github.io/ambercast/schemas/config.schema.json` | unversioned; config has no `schemaVersion` | `ambercast config schema` | `Validates the parsed contents of a present Ambercast configuration file.` | A present configuration document. | available |
 | plan | `https://kotarotsubaki.github.io/ambercast/schemas/plan.v5.schema.json` | 5 | `ambercast plan schema v5` | `Validates the complete generated plan document that is reviewed and committed beside its source test prompt.` | A completed current `PlanDocument`, including targets and steps. | available |
 | grounding | `https://kotarotsubaki.github.io/ambercast/schemas/grounding.v5.schema.json` | 5 | `ambercast grounding schema v5` | `Validates the committed grounding cache associated with one plan digest.` | A `GroundingDocument` with `planDigest` and step-keyed entries. | available |
-| report | `https://kotarotsubaki.github.io/ambercast/schemas/report.v3.schema.json` | 3 (`schemaVersion: "3.15"`) | `ambercast report schema v3.0` | `Zod schema for the complete versioned output of a reporting command.` | A structured report envelope and its command-specific results. | available |
+| report | `https://kotarotsubaki.github.io/ambercast/schemas/report.v3.schema.json` | 3 (`schemaVersion: "3.16"`) | `ambercast report schema v3.0` | `Zod schema for the complete versioned output of a reporting command.` | A structured report envelope and its command-specific results. | available |
 
 Six frozen snapshots preserve older contracts; Grounding v4 remains readable. The site publishes them from committed files, and the npm package does not export them.
 
@@ -2339,7 +2366,7 @@ The site configuration sets `site` to the `https://kotarotsubaki.github.io` host
 | `plan.schema.json` | A completed current `PlanDocument` with Plan `schemaVersion` 5, provenance source, targets, and steps. | Zod `PlanDocument` converted as JSON Schema 2020-12. | `ambercast/schema/plan.json` → `./dist/schema/plan.schema.json` |
 | `grounding.schema.json` | A `GroundingDocument` with Grounding `schemaVersion` 5, `planDigest`, and step-keyed entries. | Zod `GroundingDocument` converted as JSON Schema 2020-12. | `ambercast/schema/grounding.json` → `./dist/schema/grounding.schema.json` |
 | `config.schema.json` | A present configuration document whose `$schema` is required and whose declared settings are otherwise optional. | Zod `RawConfig` converted as JSON Schema 2020-12. | `ambercast/schema/config.json` → `./dist/schema/config.schema.json` |
-| `report.schema.json` | A structured report envelope and its command-specific results with Report `schemaVersion` 3.15. | Zod `ReportEnvelope` converted as JSON Schema 2020-12. | `ambercast/schema/report.json` → `./dist/schema/report.schema.json` |
+| `report.schema.json` | A structured report envelope and its command-specific results with Report `schemaVersion` 3.16. | Zod `ReportEnvelope` converted as JSON Schema 2020-12. | `ambercast/schema/report.json` → `./dist/schema/report.schema.json` |
 
 `npm run build` compiles the package and then runs `node dist/schema-gen.js`. That script creates the schema directory recursively and writes the four schema files above. It also writes manifest files under `dist/manifest/`.
 
@@ -2355,7 +2382,7 @@ Validating only the generated plan JSON Schema does not establish duplicate-step
 
 ## Report schema {#report-schema}
 
-`report.schema.json` is generated alongside the other schemas and exported as `ambercast/schema/report.json` → `./dist/schema/report.schema.json`. It validates the structured report envelope and its command-specific results. That coverage includes Report `schemaVersion` 3.15, required step Target identity, and the session inventory on executed run and completed heal results.
+`report.schema.json` is generated alongside the other schemas and exported as `ambercast/schema/report.json` → `./dist/schema/report.schema.json`. It validates the structured report envelope and its command-specific results. That coverage includes Report `schemaVersion` 3.16, required step Target identity, and the session inventory on executed run and completed heal results. The schema also requires [`repairProposal`](/ambercast/reference/reports/#heal-results) on completed heal rows.
 
 ## See also {#see-also}
 
@@ -2440,7 +2467,7 @@ Grounding freshness is a direct equality check between its recorded `planDigest`
 
 | package | Plan | Grounding | report |
 | --- | --- | --- | --- |
-| unreleased | `5` | `5` | `3.15` |
+| unreleased | `5` | `5` | `3.16` |
 
 ---
 
@@ -2724,6 +2751,10 @@ Loading state does not verify authentication. If sign-in is required, recreate t
 
 Report 3.15 adds optional `suggestedFix` to `GROUNDING_UNRESOLVED` details. ambercast selects a hint for each case. Report consumers must accept 3.15.
 
+## Repair proposals (unreleased) {#repair-proposals}
+
+Report 3.15 → 3.16 requires `repairProposal` on completed `heal` rows. Interactive `heal` shows the proposed changes before asking for approval.
+
 ---
 
 # Security policy
@@ -2949,6 +2980,8 @@ Inputs are strict objects. Unknown keys, type mismatches, and invalid refinement
 The MCP input intentionally excludes CLI flags `headed` (headless fixed), `list`, `stale` (fail fixed), `json`, `yes` (replaced by `applyToken`), and `configPath`.
 
 ## Heal preview and apply {#heal-preview-and-apply}
+
+Read `repairProposal` on completed preview rows to inspect the changes. `explanationCode: proposal-unavailable` means ambercast could not summarize the changes. A preview with changes to apply still returns an `applyToken` in that case.
 
 `ambercast_heal` defaults to preview (`dryRun: true`), unlike CLI heal's false default. A preview with commits returns an `applyToken`, and a preview without commits does not. Apply with `dryRun: false` and `applyToken` alone, so `files`, `ai`, and `allowEmpty` must be absent. A preview must omit `applyToken`. An invalid combination is an SDK input validation error. Apply is synchronous and does not create a job.
 
@@ -3354,6 +3387,10 @@ The human output of the CLI then prints `hint: ` followed by the hint below, wit
 
 ## Confirmation {#confirmation}
 
+In interactive mode, ambercast shows change lines after the repair summary and before asking for approval. Each line prints the exact `changeFacets` identifiers in JSON order. For example, a line can show `entry-value-changed, target-mapping-changed`.
+
+A `--dry-run` proposal applies only to that run. The next `heal` invocation may propose different changes.
+
 Outside `--dry-run`, heal commits repair artifacts only after authorization. `--yes` authorizes non-interactively.
 
 ## CI {#ci}
@@ -3609,7 +3646,7 @@ A Plan records its `inputsDigest`, and `planDigest` is computed from the Plan. A
 | Plan `schemaVersion` | `5` | [src/core/ir/schema.ts:62](https://github.com/kotarotsubaki/ambercast/blob/v0.12.0/src/core/ir/schema.ts#L62) |
 | Grounding `schemaVersion` | `5`, `4` | [src/core/ir/schema.ts:75](https://github.com/kotarotsubaki/ambercast/blob/v0.12.0/src/core/ir/schema.ts#L75) |
 | Fingerprint algorithm | `a11y-neighborhood-v2` | [src/core/ir/schema.ts:307](https://github.com/kotarotsubaki/ambercast/blob/v0.12.0/src/core/ir/schema.ts#L307) |
-| Report `schemaVersion` | `3.15` | [src/report/schema.ts:59](https://github.com/kotarotsubaki/ambercast/blob/v0.12.0/src/report/schema.ts#L59) |
+| Report `schemaVersion` | `3.16` | [src/report/schema.ts:59](https://github.com/kotarotsubaki/ambercast/blob/v0.12.0/src/report/schema.ts#L59) |
 
 ## Reading order {#reading-order}
 
@@ -4525,6 +4562,7 @@ Source: https://kotarotsubaki.github.io/ambercast/spec/changelog/
 
 | Change | Evidence | Migration obligation |
 | --- | --- | --- |
+| Report 3.15 → 3.16 requires `repairProposal` on completed `heal` rows. | `repo:src/report/schema.ts` | Consumers MUST accept report 3.16. |
 | Report 3.14 → 3.15 adds optional `suggestedFix` to `GROUNDING_UNRESOLVED` details and selects the hint for each case. | `repo:src/report/schema.ts`, `repo:src/report/error-mapping.ts` | Consumers MUST accept report 3.15. |
 | Generator instructions ask for an assumption starting with `Not covered by this plan: ` when the plan does not establish a browser state the prompt requires. For an allowed target with `storageState`, `generate` tells the provider `savedBrowserState: true`. It withholds the path and contents. The producer fingerprint changes, making existing plans stale. Plan, grounding, report, and configuration formats are unchanged. | `repo:src/usecases/generate.ts`, `repo:src/core/ai/plan-producer-bundle.ts` | Regenerate plans and rebuild grounding using [Re-ground after a producer change](/ambercast/how-to/upgrade/#reground-after-producer-change). One regeneration covers both this change and the captured-value reference format change below. |
 | A live AI step no longer sends an invalid captured-value reference to the browser. The provider can correct it; if it does not, the step fails with `AI_RESPONSE_INVALID` instead of `INTEGRITY_VIOLATION`. A cross-origin destination still fails with `INTEGRITY_VIOLATION`, unless the same URL has a malformed or uncaptured reference, which is rejected for correction first. `run` without `--resolve` no longer replays a stored trace with a navigate URL that has `{{` outside a `{{run.…}}` reference. If the trace passes the integrity checks, `run` stops with `GROUNDING_UNRESOLVED`. `replayReadiness` reports such a trace as `trace-uncovered`. Plan, grounding, report, and configuration formats are unchanged. | `repo:src/usecases/run.ts`, `repo:src/adapters/ai/agentic/mcp-server.ts` | If `run` stops with `GROUNDING_UNRESOLVED`, run `ambercast run --resolve --update-cache <file>`. An `INTEGRITY_VIOLATION` is not repaired this way. Plans generated after the reference-format change in the next row need no regeneration for this replay change. |
@@ -5144,7 +5182,7 @@ Each command has its own `results[].status` vocabulary. `listed` is discovery on
 - `generate` uses `generated`, `would-generate`, `skipped-fresh`, `listed`, `failed`, and `skipped`.
 - `run` uses `passed`, `failed`, `error`, `listed`, and `skipped`.
 - `check` uses `fresh`, `stale`, `missing-plan`, `missing-grounding`, `stale-grounding`, `invalid-grounding`, `fresh-without-grounding`, `orphaned-plan`, `orphaned-grounding`, `invalid-artifact-name`, `listed`, and `skipped`.
-- A completed `heal` row has `status: completed`, and `repairOutcome` is `healed`, `partially-healed`, `unresolved`, or `no-changes-needed`. `listed` and `skipped` rows carry identity only.
+- A completed `heal` row has `status: completed`, and `repairOutcome` is `healed`, `partially-healed`, `unresolved`, or `no-changes-needed`. `listed` and `skipped` rows carry identity only. For a completed Report 3.16 row, read `repairProposal.application` to see what was written or planned. If `changes` is empty, read `explanationCode`.
 
 Related: [Generate results](/ambercast/reference/reports/#generate-results), [Run results](/ambercast/reference/reports/#run-results), [Check results](/ambercast/reference/reports/#check-results), [Heal results](/ambercast/reference/reports/#heal-results), [Plan lifecycle and freshness](/ambercast/explanation/plan-lifecycle/#grounding-binding)
 

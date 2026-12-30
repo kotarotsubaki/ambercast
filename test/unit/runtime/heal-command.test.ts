@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { main } from '../../../src/cli/main.js';
 import type { ResolvedConfig } from '#core/config/schema.js';
 import { BrowserLaunchFailedError } from '#core/errors/browser-launch-failed-error.js';
 import { AiResponseInvalidError } from '#core/errors/ai-response-invalid-error.js';
@@ -8,12 +9,13 @@ import { IntegrityViolationError } from '#core/errors/integrity-violation-error.
 import { MissingPlanError } from '#core/errors/missing-plan-error.js';
 import { UnexpectedCrashError } from '#core/errors/unexpected-crash-error.js';
 import type { EventSink, RunEvent } from '#ports/system.js';
-import { ReportEnvelope } from '#report/schema.js';
+import { REPORT_SCHEMA_VERSION, ReportEnvelope } from '#report/schema.js';
 import { prepareHeal, runHealCommand, type HealCommandInput, type HealCommandOutput } from '#runtime/heal-command.js';
 import type { HealBatchResult, HealCaseCommit, HealCaseOutcome, HealCommitOutcome, HealDeps, HealOutcome } from '#usecases/heal.js';
 import { createFixedClock } from '../../doubles/create-fixed-clock.js';
 import { createInMemoryStorage } from '../../doubles/create-in-memory-storage.js';
 import { assertDiagnosable } from '../../support/report-assertions.js';
+import { loginGroundingChange, loginReplacement, noAcceptedRepair } from '../../support/repair-proposal-fixtures.js';
 
 const mocks = vi.hoisted(() => ({
   createFsStorage: vi.fn(), createSystemClock: vi.fn(), createProcessEnvironmentInfo: vi.fn(),
@@ -62,13 +64,13 @@ function input(overrides: Partial<HealCommandInput> = {}): HealCommandInput {
   return { files: [], dryRun: false, yes: false, allowEmpty: false, list: false, cwd: '/workspace', stderr: TEST_STDERR, ...overrides };
 }
 function report(exitCode: HealCommandOutput['exitCode']): HealCommandOutput {
-  return { exitCode, envelope: { schemaVersion: '3.15', command: 'heal', startedAt: '2026-08-25T00:00:00Z', durationMs: 1, summary: { total: 0, passed: 0, failed: 0, errored: 0, skipped: 0 }, errors: [], results: [] } } as unknown as HealCommandOutput;
+  return { exitCode, envelope: { schemaVersion: REPORT_SCHEMA_VERSION, command: 'heal', startedAt: '2026-08-25T00:00:00Z', durationMs: 1, summary: { total: 0, passed: 0, failed: 0, errored: 0, skipped: 0 }, errors: [], results: [] } } as unknown as HealCommandOutput;
 }
 function reportWithExecutionEvidence(root: string): HealCommandOutput {
   return {
     exitCode: 1,
     envelope: {
-      schemaVersion: '3.15', command: 'heal', startedAt: '2026-08-25T00:00:00Z', durationMs: 1,
+      schemaVersion: REPORT_SCHEMA_VERSION, command: 'heal', startedAt: '2026-08-25T00:00:00Z', durationMs: 1,
       summary: { total: 1, passed: 0, failed: 1, errored: 0, skipped: 0 },
       errors: [{
         scope: 'case', kind: 'environment', code: 'FS_IO_ERROR',
@@ -80,6 +82,7 @@ function reportWithExecutionEvidence(root: string): HealCommandOutput {
         file: `${root}/tests/login.test.md`,
         planFile: `${root}/tests/login.ambercast.plan.json`,
         status: 'completed', repairOutcome: 'unresolved', application: 'no-artifact-change', stopReason: 'settled',
+        repairProposal: noAcceptedRepair,
         steps: [{
           id: 'capture', type: 'capture', status: 'passed', target: 'web',
           screenshot: `${root}/tests/.runs/evidence.png`,
@@ -98,7 +101,9 @@ function outcome(overrides: Partial<HealOutcome> = {}): HealOutcome {
   return { results: [caseResult('login.test.md')], errors: [], noTestsFound: false, listed: [], skipped: [], interrupted: false, ...overrides };
 }
 function capability(id: string, result: HealCommitOutcome = { outcome: 'committed' }): HealCaseCommit {
-  return { file: `/workspace/tests/${id}`, planFile: `/workspace/tests/${id}.ambercast.plan.json`, healingSummary: `Repair ${id}`, commit: vi.fn(async () => result) };
+  const candidate = { file: '/workspace/tests/' + id, planFile: '/workspace/tests/' + id + '.ambercast.plan.json',
+    healingSummary: 'Repair ' + id, commit: vi.fn(async () => result), proposalChanges: () => [] };
+  return candidate;
 }
 function commits(...candidates: readonly HealCaseCommit[]): Map<string, HealCaseCommit> {
   return new Map(candidates.map((candidate) => [candidate.file, candidate]));
@@ -144,6 +149,124 @@ beforeEach(async () => {
 });
 
 describe('runHealCommand', () => {
+  it.each(['valid-plan-change', 'grounding-only', 'validation-failure', 'derivation-failure'] as const)(
+    'TEST-380-E4 preserves the partial write when proposal evidence is %s', async scenario => {
+      const id = 'login.test.md';
+      const planFile = '/workspace/tests/login.ambercast.plan.json';
+      const file = '/workspace/tests/login.test.md';
+      const fsError = new FsIoError('The grounding write failed.', { partiallyWritten: ['plan'] });
+      const candidate = {
+        ...capability(id), planFile,
+        proposalChanges: vi.fn(() => {
+          if (scenario === 'derivation-failure') throw new TypeError('proposal-only-sentinel');
+          const grounding = { ...loginGroundingChange, targetArtifact: '/workspace/tests/login.ambercast.grounding.json' };
+          const replacement = { ...loginReplacement, targetArtifact: planFile };
+          if (scenario === 'grounding-only') return [grounding];
+          if (scenario === 'validation-failure') return [{ ...replacement, reasonCode: 'trace-mismatch' }];
+          return [replacement, grounding];
+        }),
+        commit: vi.fn(async (): Promise<HealCommitOutcome> => {
+          await storage.writeText(planFile, 'new plan bytes');
+          return { outcome: 'failed', error: fsError, partiallyWritten: ['plan'] };
+        }),
+      };
+      const storage = configure({ result: batch({
+        commits: commits(candidate as unknown as HealCaseCommit),
+        outcome: outcome({ results: [caseResult(id, { planFile, file })] }),
+      }) });
+      await useActualBuildHealReport();
+      const result = await runHealCommand(input({ yes: true }));
+      expect(result.exitCode).toBe(3);
+      expect(await storage.readText(planFile)).toBe('new plan bytes');
+      expect(candidate.commit).toHaveBeenCalledOnce();
+      assertDiagnosable(result.envelope);
+      expect(result.envelope.errors).toMatchObject([{ code: 'FS_IO_ERROR', details: { partiallyWritten: ['plan'] } }]);
+      expect(JSON.stringify(result.envelope)).not.toContain('proposal-only-sentinel');
+      expect(result.envelope.results[0]).toMatchObject({
+        application: 'partially-applied', repairProposal: {
+          application: 'partially-applied', explanationCode: 'partial-apply-failed',
+          changes: scenario === 'valid-plan-change' ? [loginReplacement] : [],
+        },
+      });
+    },
+  );
+
+  it('TEST-380-E4/E9 asks about both candidates and commits both when one summary throws', async () => {
+    const providerRaw = '{"providerText":"provider-raw-sentinel"}';
+    const candidates = ['broken', 'login'].map(name => {
+      const id = name + '.test.md';
+      const file = '/workspace/tests/' + id;
+      const planFile = '/workspace/tests/' + name + '.ambercast.plan.json';
+      return {
+        ...capability(id), file, planFile, raw: providerRaw,
+        proposalChanges: vi.fn(() => {
+          if (name === 'broken') throw new Error('proposal-only-sentinel');
+          return [{ ...loginReplacement, targetArtifact: planFile }];
+        }),
+        commit: vi.fn(async (): Promise<HealCommitOutcome> => {
+          await storage.writeText(planFile, 'written ' + name);
+          return { outcome: 'committed' };
+        }),
+      };
+    });
+    const { createConfirmationAnswerReader } = await vi.importActual<typeof import('#adapters/system/confirmation-answer-reader.js')>(
+      '#adapters/system/confirmation-answer-reader.js',
+    );
+    const { PassThrough, Writable } = await import('node:stream');
+    const stdin = new PassThrough();
+    const output: string[] = [];
+    const adapter = createConfirmationAnswerReader({
+      stdin, stderr: new Writable({ write(chunk: Buffer, _encoding, done) { output.push(chunk.toString()); done(); } }),
+    });
+    const readConfirmationAnswer = vi.fn((...args: Parameters<typeof adapter>) => adapter(...args));
+    const storage = configure({ interactive: true, readConfirmationAnswer, result: batch({
+      outcome: outcome({ results: candidates.map(candidate => caseResult(candidate.file.split('/').at(-1)!, { planFile: candidate.planFile })) }),
+      commits: commits(...candidates as unknown as HealCaseCommit[]),
+    }) });
+    await useActualBuildHealReport();
+    const json: string[] = [];
+    const stdout = new Writable({ write(chunk: Buffer, _encoding, done) { json.push(chunk.toString()); done(); } });
+    const previousExitCode = process.exitCode;
+    const pending = main(['heal', '--json'], stdout, TEST_STDERR);
+    const result = await (async () => {
+      try {
+        await vi.waitFor(() => expect(readConfirmationAnswer).toHaveBeenCalledOnce());
+        expect(candidates.every(candidate => candidate.commit.mock.calls.length === 0)).toBe(true);
+        stdin.end('yes\n');
+        await pending;
+        return { exitCode: process.exitCode, envelope: ReportEnvelope.parse(JSON.parse(json.join(''))) };
+      } finally {
+        stdin.end();
+        await pending;
+        process.exitCode = previousExitCode;
+      }
+    })();
+    expect(result.exitCode).toBe(0);
+    expect(result.envelope.errors).toEqual([]);
+    assertDiagnosable(result.envelope);
+    expect(await Promise.all(candidates.map(candidate => storage.readText(candidate.planFile)))).toEqual(['written broken', 'written login']);
+    expect.soft(output.join('')).toMatch(/Repair broken\.test\.md\n[^]*Repair login\.test\.md\n +(?:- )?step-replacement start \(plan\): [^\n]+\nApply these healing changes\?/);
+    for (const sentinel of ['proposal-only-sentinel', 'provider-raw-sentinel']) {
+      expect(output.join('')).not.toContain(sentinel);
+      expect(json.join('')).not.toContain(sentinel);
+    }
+    expect(result.envelope.results).toMatchObject([
+      { application: 'applied', repairProposal: { application: 'applied', changes: [], explanationCode: 'proposal-unavailable' } },
+      { application: 'applied', repairProposal: { application: 'applied', changes: [loginReplacement], explanationCode: 'changes-available' } },
+    ]);
+    for (const candidate of candidates) expect(candidate.proposalChanges).toHaveBeenCalledOnce();
+  });
+
+  it('TEST-380-E7 projects no accepted change on an unresolved deadline', async () => {
+    configure({ result: batch({ commits: commits(), outcome: outcome({
+      results: [caseResult('login.test.md', { repairOutcome: 'unresolved', stopReason: 'deadline' })],
+      skipped: [{ file: '/workspace/tests/skipped.test.md' }],
+    }) }) });
+    await useActualBuildHealReport();
+    const { envelope } = await runHealCommand(input());
+    expect(envelope.results[0]).toMatchObject({ application: 'not-eligible', repairProposal: noAcceptedRepair });
+    expect(envelope.results[1]).toEqual({ id: 'tests/skipped.test.md', file: 'tests/skipped.test.md', status: 'skipped' });
+  });
   it('threads the loaded configuration source path into heal dependencies', async () => {
     const configSource = { path: '/workspace/ambercast.config.json' };
     mocks.loadConfig.mockResolvedValue({ resolved: CONFIG, source: configSource });
@@ -285,6 +408,24 @@ describe('runHealCommand', () => {
         message: 'Healing is disabled in CI; set ci.heal to true to enable it.',
       }),
     }));
+  });
+
+  it('TEST-380-E7 finalizes a preflight refusal without a repair proposal', async () => {
+    configure({ isCI: true, config: { ...CONFIG, ci: { ...CONFIG.ci, heal: false } } });
+    await useActualBuildHealReport();
+
+    const { exitCode, envelope } = await runHealCommand(input({ files: ['tests/ineligible.md'] }));
+
+    expect(mocks.heal).not.toHaveBeenCalled();
+    expect(exitCode).toBe(2);
+    const serialized = JSON.stringify(envelope);
+    const published = ReportEnvelope.parse(JSON.parse(serialized));
+    expect(published.results).toEqual([]);
+    expect(published.errors).toEqual([expect.objectContaining({
+      scope: 'run', kind: 'usage', code: 'CONFIG_INVALID',
+      message: 'Healing is disabled in CI; set ci.heal to true to enable it.',
+    })]);
+    expect(serialized).not.toContain('"repairProposal"');
   });
 
   it.each([
@@ -541,7 +682,7 @@ describe('runHealCommand', () => {
   });
 
   it('reports exit 1 for an interactive decline over a healed pending commit with the real report builder', async () => {
-    const pending = capability('healed.test.md');
+    const pending = { ...capability('healed.test.md'), proposalChanges: () => [loginReplacement] } as unknown as HealCaseCommit;
     const healed = outcome({ results: [caseResult('healed.test.md', { durationMs: 1 })] });
     configure({ result: batch({ outcome: healed, commits: commits(pending) }), interactive: true, readConfirmationAnswer: vi.fn(async () => 'declined' as const) });
     await useActualBuildHealReport();
@@ -549,7 +690,8 @@ describe('runHealCommand', () => {
     await expect(runHealCommand(input())).resolves.toMatchObject({
       exitCode: 1,
       envelope: expect.objectContaining({
-        results: [expect.objectContaining({ application: 'declined' })],
+        results: [expect.objectContaining({ application: 'declined',
+          repairProposal: { application: 'none', changes: [], explanationCode: 'declined' } })],
       }),
     });
     expect(pending.commit).not.toHaveBeenCalled();

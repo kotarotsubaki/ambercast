@@ -159,6 +159,13 @@ afterEach(() => {
 const PLAN = '/workspace/tests/login.ambercast.plan.json';
 const GROUNDING = '/workspace/tests/login.ambercast.grounding.json';
 
+function measuredProposal(result: Awaited<ReturnType<typeof heal>>): unknown {
+  const commit = result.commits.get(OPTIONS.files[0]!);
+  if (!commit) throw new Error('The tested repair did not produce a commit capability.');
+  expect(commit).toHaveProperty('proposalChanges', expect.any(Function));
+  return (commit as typeof commit & { proposalChanges(): unknown }).proposalChanges();
+}
+
 describe('TEST-LD-7 TEST-LD-8 TEST-LD-9 repair replay instructions', () => {
   const sentence = ' This replay repairs a test after the application UI changed, so the visible label of the element may have been renamed. If exactly one element in the accessibility tree fulfils the described intent, return that element even when its name differs from the words in the description. Return the outcome "none" when no element fulfils the intent, and "ambiguous" when more than one does.';
   const base = 'Identify the exact accessible element matching the supplied description, quote, and role hint in the accessibility tree. If that element has no accessible name, return its role with an empty name (""). Return one ElementBindingProposal outcome. Put it under the "proposal" key.';
@@ -2541,6 +2548,14 @@ describe('heal state-machine contract', () => {
         repairTrace: [{ stage: 'stage1', stepId: AI_STEP.id, outcome: 'accepted' }],
       });
       expect(executor.structuredRequests).toEqual([]);
+      await expect(result.commits.get(OPTIONS.files[0]!)?.commit()).resolves.toEqual({ outcome: 'committed' });
+      const persisted = GroundingDocument.parse(JSON.parse(await scenario.storage.readText(GROUNDING)));
+      expect(persisted.entries[AI_STEP.id]).not.toEqual(grounding(false)[AI_STEP.id]);
+      expect(measuredProposal(result)).toEqual([{
+        kind: 'trace-update', targetArtifact: GROUNDING, stepId: AI_STEP.id, reasonCode: 'trace-mismatch',
+        changeFacets: ['trace-mapping-changed'],
+        before: { availability: 'omitted', reason: 'unavailable' }, after: { availability: 'omitted', reason: 'unavailable' },
+      }]);
     });
 
     it('records no Stage 1 and calls no Stage 2 when failed resolution crosses the deadline', async () => {
@@ -4310,10 +4325,36 @@ describe('heal state-machine contract', () => {
       ]),
       aiExecutor: createFakeAiExecutor({ execute }),
     });
+    const before = GroundingDocument.parse(JSON.parse(await scenario.storage.readText(GROUNDING)));
+    expect(before.entries).toEqual({ 'click-submit': groundingEntry(SUBMIT, FINGERPRINT) });
     const result = await heal(scenario.deps, OPTIONS);
     expect(result.outcome.results[0]).toMatchObject({ repairOutcome: 'healed', stopReason: 'settled', finalFirstFailureIndex: 2 });
     expect(execute.mock.calls.filter(([request]) => stage2Frontier(request) !== undefined)).toHaveLength(2);
     expect(execute.mock.calls.filter(([request]) => !isElementBindingProposalRequest(request) && stage2Frontier(request) === undefined)).toHaveLength(0);
+    await expect(result.commits.get(OPTIONS.files[0]!)?.commit()).resolves.toEqual({ outcome: 'committed' });
+    const persisted = PlanDocument.parse(JSON.parse(await scenario.storage.readText(PLAN)));
+    expect(persisted.steps.map(step => step.id)).toEqual(['click-submit', 'click-after']);
+    expect(persisted.steps).toMatchObject([
+      { action: 'click', intent: { description: REPAIRED_SUBMIT.name } },
+      { action: 'click', intent: { description: REPAIRED_AFTER_SUBMIT.name } },
+    ]);
+    const after = GroundingDocument.parse(JSON.parse(await scenario.storage.readText(GROUNDING)));
+    expect(Object.keys(after.entries).sort()).toEqual(['click-after', 'click-submit']);
+    expect(after.entries).toMatchObject({
+      'click-submit': { kind: 'element', locator: REPAIRED_SUBMIT },
+      'click-after': { kind: 'element', locator: REPAIRED_AFTER_SUBMIT },
+    });
+    const unchangedSummary = { availability: 'omitted', reason: 'unavailable' };
+    expect(measuredProposal(result)).toEqual([
+      ...['click-submit', 'click-after'].map(stepId => ({
+        kind: 'step-replacement', stepId, targetArtifact: PLAN, reasonCode: 'step-failure',
+        changeFacets: ['action-argument-changed'], before: unchangedSummary, after: unchangedSummary,
+      })),
+      { kind: 'grounding-update', targetArtifact: GROUNDING, reasonCode: 'grounding-mismatch',
+        changeFacets: ['entry-added', 'entry-value-changed', 'target-mapping-changed'],
+        before: { availability: 'available', summary: { changedEntryCount: 1 } },
+        after: { availability: 'available', summary: { changedEntryCount: 2 } } },
+    ]);
   });
 
   it('discards a non-advancing candidate then makes exactly one Stage 3 request and no further Stage 2 request', async () => {
@@ -4457,6 +4498,9 @@ describe('heal state-machine contract', () => {
   });
 
   it('reports settled when an attempt-limit Stage 3 replay fully heals the plan', async () => {
+    const repairedFirstStep = {
+      id: 'click-submit', kind: 'action', target: 'web', action: 'click', intent: generatedIntent(REPAIRED_SUBMIT),
+    } as const;
     const execute = vi.fn(async (request: { readonly prompt: string; readonly context?: unknown }) => {
       if (isElementBindingProposalRequest(request)) return elementBindingProposal(request);
       const frontier = stage2Frontier(request);
@@ -4464,10 +4508,10 @@ describe('heal state-machine contract', () => {
         data: {
           steps: frontier === undefined
             ? [
-              { id: 'click-submit', kind: 'action', target: 'web', action: 'click', intent: generatedIntent(REPAIRED_SUBMIT) },
+              repairedFirstStep,
               { id: 'click-after', kind: 'action', target: 'web', action: 'click', intent: generatedIntent(REPAIRED_AFTER_SUBMIT) },
             ]
-            : [{ id: 'click-submit', kind: 'action', target: 'web', action: 'click', intent: generatedIntent(REPAIRED_SUBMIT) }],
+            : [repairedFirstStep],
           ambiguities: [],
         },
         raw: '{}',
@@ -4485,12 +4529,54 @@ describe('heal state-machine contract', () => {
       ]),
       aiExecutor: createFakeAiExecutor({ execute }),
     });
+    const before = GroundingDocument.parse(JSON.parse(await scenario.storage.readText(GROUNDING)));
+    expect(before.entries).toEqual({ 'click-submit': groundingEntry(SUBMIT, FINGERPRINT) });
+    const stage2Snapshots: GroundingDocument[] = [];
+    replayRunObserver.afterRun = async (_deps, storage) => {
+      const replayPlan = PlanDocument.parse(JSON.parse(await storage.readText(PLAN)));
+      const [first, second] = replayPlan.steps;
+      if (first?.kind === 'action' && first.action === 'click' && first.intent.description === REPAIRED_SUBMIT.name
+        && second?.kind === 'action' && second.action === 'click' && second.intent.description === AFTER_SUBMIT.name) {
+        stage2Snapshots.push(GroundingDocument.parse(JSON.parse(await storage.readText(GROUNDING))));
+      }
+    };
     const result = await heal({
       ...scenario.deps,
-      config: { ...scenario.deps.config, heal: { caseTimeoutMs: 300_000, maxStepRepairs: 1 } },
+      config: { ...scenario.deps.config, heal: { caseTimeoutMs: 300_000, maxStepRepairs: 4 } },
     }, OPTIONS);
 
-    expect(result.outcome.results[0]).toMatchObject({ repairOutcome: 'healed', stopReason: 'settled', finalFirstFailureIndex: scenario.plan.steps.length });
+    expect(result.outcome.results[0]).toMatchObject({
+      repairOutcome: 'healed', stopReason: 'settled', finalFirstFailureIndex: scenario.plan.steps.length,
+      repairTrace: expect.arrayContaining([
+        { stage: 'stage2', stepId: 'click-submit', outcome: 'accepted' },
+        { stage: 'stage3', outcome: 'accepted' },
+      ]),
+    });
+    await expect(result.commits.get(OPTIONS.files[0]!)?.commit()).resolves.toEqual({ outcome: 'committed' });
+    const persisted = PlanDocument.parse(JSON.parse(await scenario.storage.readText(PLAN)));
+    expect(persisted.steps.map(step => step.id)).toEqual(['click-submit', 'click-after']);
+    expect(persisted.steps).toMatchObject([
+      { action: 'click', intent: { description: REPAIRED_SUBMIT.name } },
+      { action: 'click', intent: { description: REPAIRED_AFTER_SUBMIT.name } },
+    ]);
+    expect(execute.mock.calls.filter(([request]) => stage2Frontier(request) !== undefined)).toHaveLength(1);
+    const after = GroundingDocument.parse(JSON.parse(await scenario.storage.readText(GROUNDING)));
+    expect(Object.keys(after.entries).sort()).toEqual(['click-after', 'click-submit']);
+    expect(after.entries).toMatchObject({
+      'click-submit': { kind: 'element', locator: REPAIRED_SUBMIT },
+      'click-after': { kind: 'element', locator: REPAIRED_AFTER_SUBMIT },
+    });
+    // Stage 2 cleared the first binding, and its failing replay saved no entries.
+    // Comparing from there would count two additions and miss the changed locator.
+    expect(stage2Snapshots.at(-1)?.entries).toEqual({});
+    expect(measuredProposal(result)).toEqual([
+      { kind: 'plan-regeneration', targetArtifact: PLAN, reasonCode: 'plan-unusable', changeFacets: ['step-content-changed'],
+        before: { availability: 'omitted', reason: 'unavailable' }, after: { availability: 'omitted', reason: 'unavailable' } },
+      { kind: 'grounding-update', targetArtifact: GROUNDING, reasonCode: 'grounding-mismatch',
+        changeFacets: ['entry-added', 'entry-value-changed', 'target-mapping-changed'],
+        before: { availability: 'available', summary: { changedEntryCount: 1 } },
+        after: { availability: 'available', summary: { changedEntryCount: 2 } } },
+    ]);
   });
 
   it('reports attempt-limit with no prior advance and enters Stage 3', async () => {
@@ -5470,6 +5556,11 @@ describe('TEST-H1 through TEST-H6 Stage 1 grounding repair', () => {
     expect(await scenario.storage.readText(PLAN)).toBe(beforePlan);
     const grounding = GroundingDocument.parse(JSON.parse(await scenario.storage.readText(GROUNDING)));
     expect(grounding.entries['click-submit']).toEqual(expect.objectContaining({ kind: 'element', provenance: 'ai-proposed' }));
+    expect(measuredProposal(result)).toEqual([{
+      kind: 'grounding-update', targetArtifact: GROUNDING, reasonCode: 'grounding-mismatch',
+      changeFacets: ['entry-value-changed'],
+      before: { availability: 'omitted', reason: 'unavailable' }, after: { availability: 'omitted', reason: 'unavailable' },
+    }]);
   });
 
   it('TEST-H3 skips confirms-reground when the failed assert lists no confirms', async () => {

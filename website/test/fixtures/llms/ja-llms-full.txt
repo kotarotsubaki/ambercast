@@ -1663,7 +1663,7 @@ Source: https://kotarotsubaki.github.io/ambercast/ja/reference/reports/
 
 | フィールド | 型と規則 |
 | --- | --- |
-| `schemaVersion` | リテラル `3.15` |
+| `schemaVersion` | リテラル `3.16` |
 | `command` | `generate`、`run`、`check`、`heal`、`review` のいずれか |
 | `startedAt` | `YYYY-MM-DDTHH:mm:ssZ` 形式の UTC 文字列 |
 | `durationMs` | 非負の整数 |
@@ -1784,6 +1784,33 @@ schema 上の `warnings` は optional である。`warnings` を持たない旧�
 `replayReadiness` が付くのは `fresh` の行だけである。値は `{ status: 'ready' }` か、`status: 'not-ready'`、`reason: 'steps-unresolved'`、`steps` を持つオブジェクトになる。`steps` の形は [run の結果](#run-results) と同じである。`check` は `unsavedReason` を出さない。`fresh-without-grounding` など、ほかのステータスの行には `replayReadiness` を出さない。
 
 ## heal の結果 {#heal-results}
+
+レポート 3.16 では、完了した `heal` の各行に `repairProposal` がある。`listed` と `skipped` の行は識別情報だけを持つ。結果行がないエラーには提案もない。
+
+`repairProposal.application` は `planned`、`applied`、`partially-applied`、`none` のいずれかである。`changes` は開始時と最終状態の差分を表す。プレビューでは書き込み予定のファイルを、適用後は書き込めたファイルを対象とする。
+
+各変更は、プロジェクト相対の `targetArtifact`、`kind`、`reasonCode`、`changeFacets`、`before`、`after` を持つ。`step-replacement` では `stepId` が必須である。`trace-update` では変更が 1 ステップの場合に `stepId` が付く。
+
+`before` と `after` は件数やアクションの種類を示す。要約を省く場合は `availability: omitted` と `reason` を示す。
+
+| 行の `application` | 提案の `application` | `explanationCode` |
+| --- | --- | --- |
+| `preview-only` | `planned` | `changes` に要約がある場合は `changes-available`、空の場合は `proposal-unavailable` |
+| `applied` | `applied` | `changes` に要約がある場合は `changes-available`、空の場合は `proposal-unavailable` |
+| `partially-applied` | `partially-applied` | `partial-apply-failed` |
+| `apply-failed` | `none` | `apply-failed` |
+| `declined` | `none` | `declined` |
+| `not-applied-interrupted` | `none` | `interrupted` |
+| `no-artifact-change`, `not-eligible` | `none` | `no-accepted-change` |
+
+部分書き込みでは、`changes` が空でも `partial-apply-failed` を保つ。
+
+| 変更の種類 | 理由コード | 要約 |
+| --- | --- | --- |
+| `grounding-update` | `grounding-mismatch` | 変更したグラウンディング項目の件数 (`changedEntryCount`) |
+| `step-replacement` | `step-failure` | アクションの種類 (`actionKinds`) |
+| `plan-regeneration` | `plan-unusable` | 計画のステップ数 (`stepCount`) |
+| `trace-update` | `trace-mismatch` | 変更したトレースの対応件数 (`mappedStepCount`) |
 
 完了した `HealResult` の分岐は、`id`、`file`、`planFile`、`status: completed`、`durationMs`、`steps`、`sessions`、`explanation` をすべて必須とする。`aiCalls` は任意である。
 
@@ -1972,16 +1999,16 @@ AI の応答が `none` または `ambiguous` の場合、一致件数2件未満�
 現在のスキーマのバージョンに固定されるのは、書き込み側だけである。ビューアーは、3.x のレポートであれば寛容に読む。次の例は、コマンドごとのエンベロープを 1 つずつ示す。
 
 ```json
-{"schemaVersion":"3.15","command":"generate","startedAt":"2026-09-06T00:00:00Z","durationMs":120,"summary":{"total":1,"passed":1,"failed":0,"errored":0,"skipped":0},"results":[{"id":"checkout.test.md","file":"checkout.test.md","planFile":"checkout.ambercast.plan.json","status":"generated","dryRun":false,"ambiguities":[],"secrets":[{"name":"LOGIN_PASSWORD","stepId":"fill-password","envVar":"AMBERCAST_SECRET_LOGIN_PASSWORD","allowed":true,"selectionSource":"target-slug"}],"durationMs":120,"aiCalls":1}],"errors":[]}
+{"schemaVersion":"3.16","command":"generate","startedAt":"2026-09-06T00:00:00Z","durationMs":120,"summary":{"total":1,"passed":1,"failed":0,"errored":0,"skipped":0},"results":[{"id":"checkout.test.md","file":"checkout.test.md","planFile":"checkout.ambercast.plan.json","status":"generated","dryRun":false,"ambiguities":[],"secrets":[{"name":"LOGIN_PASSWORD","stepId":"fill-password","envVar":"AMBERCAST_SECRET_LOGIN_PASSWORD","allowed":true,"selectionSource":"target-slug"}],"durationMs":120,"aiCalls":1}],"errors":[]}
 ```
 ```json
-{"schemaVersion":"3.15","command":"run","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[],"reportPersistence":"not-attempted"}
+{"schemaVersion":"3.16","command":"run","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[],"reportPersistence":"not-attempted"}
 ```
 ```json
-{"schemaVersion":"3.15","command":"check","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
+{"schemaVersion":"3.16","command":"check","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
 ```
 ```json
-{"schemaVersion":"3.15","command":"heal","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
+{"schemaVersion":"3.16","command":"heal","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
 ```
 
 ## 永続化の互換アンカー {#report-persistence}
@@ -2023,7 +2050,7 @@ runの `{ kind: 'neighbor-name-ignored', stepId, names, saved }` は、この実
 | `siblingBefore` | `the element before it` |
 | `siblingAfter` | `the element after it` |
 
-人向けの出力は `binding.ignoredNames` を別途表示しない。保存済みの3.12以前のレポートは、新項目を補わずに読める。新しい出力と公開スキーマは3.15だけを受け入れる。
+人向けの出力は `binding.ignoredNames` を別途表示しない。保存済みの3.12以前のレポートは、新項目を補わずに読める。新しい出力と公開スキーマは3.16だけを受け入れる。
 
 ## 回復可能な指紋の違い {#recoverable-differences}
 
@@ -2323,7 +2350,7 @@ ambercast は JSON Schema draft 2020-12 のファイルを公開する。これ�
 | config | `https://kotarotsubaki.github.io/ambercast/schemas/config.schema.json` | バージョンなし（config には `schemaVersion` がない） | `ambercast config schema` | `Validates the parsed contents of a present Ambercast configuration file.` | 存在する設定ドキュメント。 | 利用可能 |
 | plan | `https://kotarotsubaki.github.io/ambercast/schemas/plan.v5.schema.json` | 5 | `ambercast plan schema v5` | `Validates the complete generated plan document that is reviewed and committed beside its source test prompt.` | targets と steps を含む、現在の完成した `PlanDocument`。 | 利用可能 |
 | grounding | `https://kotarotsubaki.github.io/ambercast/schemas/grounding.v5.schema.json` | 5 | `ambercast grounding schema v5` | `Validates the committed grounding cache associated with one plan digest.` | `planDigest` とステップをキーとするエントリを持つ `GroundingDocument`。 | 利用可能 |
-| report | `https://kotarotsubaki.github.io/ambercast/schemas/report.v3.schema.json` | 3 (`schemaVersion: "3.15"`) | `ambercast report schema v3.0` | `Zod schema for the complete versioned output of a reporting command.` | 構造化されたレポートエンベロープとコマンド固有の結果。 | 利用可能 |
+| report | `https://kotarotsubaki.github.io/ambercast/schemas/report.v3.schema.json` | 3 (`schemaVersion: "3.16"`) | `ambercast report schema v3.0` | `Zod schema for the complete versioned output of a reporting command.` | 構造化されたレポートエンベロープとコマンド固有の結果。 | 利用可能 |
 
 6つの凍結スナップショットが旧契約を保持する。v4のグラウンディングは引き続き読み取れる。サイトはコミット済みのファイルからこれらを公開し、npm パッケージはエクスポートしない。
 
@@ -2347,7 +2374,7 @@ ambercast は JSON Schema draft 2020-12 のファイルを公開する。これ�
 | `plan.schema.json` | 計画の `schemaVersion` が 5 であり、provenance source、targets、steps を含む現在の完成した `PlanDocument`。 | JSON Schema 2020-12 に変換した Zod の `PlanDocument`。 | `ambercast/schema/plan.json` → `./dist/schema/plan.schema.json` |
 | `grounding.schema.json` | グラウンディングの `schemaVersion` が 5 であり、`planDigest` とステップをキーとするエントリを持つ `GroundingDocument`。 | JSON Schema 2020-12 に変換した Zod の `GroundingDocument`。 | `ambercast/schema/grounding.json` → `./dist/schema/grounding.schema.json` |
 | `config.schema.json` | `$schema` が必須で、宣言される設定はそれ以外すべて任意である、存在する設定ドキュメント。 | JSON Schema 2020-12 に変換した Zod の `RawConfig`。 | `ambercast/schema/config.json` → `./dist/schema/config.schema.json` |
-| `report.schema.json` | Report の `schemaVersion` 3.15 を持つ、構造化されたレポートエンベロープとコマンド固有の結果。 | JSON Schema 2020-12 に変換した Zod の `ReportEnvelope`。 | `ambercast/schema/report.json` → `./dist/schema/report.schema.json` |
+| `report.schema.json` | Report の `schemaVersion` 3.16 を持つ、構造化されたレポートエンベロープとコマンド固有の結果。 | JSON Schema 2020-12 に変換した Zod の `ReportEnvelope`。 | `ambercast/schema/report.json` → `./dist/schema/report.schema.json` |
 
 `npm run build` はパッケージをコンパイルした後に `node dist/schema-gen.js` を実行する。このスクリプトはスキーマディレクトリを再帰的に作成し、上記 4 つのスキーマファイルを書き出す。`dist/manifest/` 配下にはマニフェストファイルも書き出す。
 
@@ -2363,7 +2390,7 @@ ambercast は JSON Schema draft 2020-12 のファイルを公開する。これ�
 
 ## レポートスキーマ {#report-schema}
 
-`report.schema.json` は他のスキーマとともに生成され、`ambercast/schema/report.json` → `./dist/schema/report.schema.json` としてエクスポートされる。このスキーマは、構造化されたレポートエンベロープとコマンド固有の結果を検証する。対象には、Report の `schemaVersion` 3.15、必須のステップ Target 識別情報、実行された run と完了した heal の結果にあるセッション一覧が含まれる。
+`report.schema.json` は他のスキーマとともに生成され、`ambercast/schema/report.json` → `./dist/schema/report.schema.json` としてエクスポートされる。このスキーマは、構造化されたレポートエンベロープとコマンド固有の結果を検証する。対象には、Report の `schemaVersion` 3.16、必須のステップ Target 識別情報、実行された run と完了した heal の結果にあるセッション一覧が含まれる。 完了した heal の行には [`repairProposal`](/ambercast/ja/reference/reports/#heal-results) も必須である。
 
 ## 関連項目 {#see-also}
 
@@ -2454,7 +2481,7 @@ Source: https://kotarotsubaki.github.io/ambercast/ja/reference/compatibility/
 
 | パッケージ | 計画 | グラウンディング | レポート |
 | --- | --- | --- | --- |
-| 未リリース | `5` | `5` | `3.15` |
+| 未リリース | `5` | `5` | `3.16` |
 
 ---
 
@@ -2739,6 +2766,10 @@ Source: https://kotarotsubaki.github.io/ambercast/ja/reference/changelog/
 
 レポート 3.15 では、`GROUNDING_UNRESOLVED` の詳細に任意項目 `suggestedFix` が加わる。ambercast はケースごとにヒントを選ぶ。レポートの利用側は 3.15 に対応する。
 
+## 修復の提案（未リリース） {#repair-proposals}
+
+レポート 3.15 → 3.16 では、完了した `heal` の行に必須の `repairProposal` が加わる。 対話モードの `heal` は、適用の承認を求める前に変更の要約を表示する。
+
 ---
 
 # セキュリティポリシー
@@ -2964,6 +2995,8 @@ MCP サーバーは `ambercast_generate`、`ambercast_run`、`ambercast_check`�
 MCP 入力は意図的に CLI フラグを除外する。除外するのは `headed`（headless 固定）、`list`、`stale`（fail 固定）、`json`、`yes`（`applyToken` に置換）、`configPath` である。
 
 ## heal のプレビューと適用 {#heal-preview-and-apply}
+
+プレビューの完了行では `repairProposal` で変更内容を確認できる。`explanationCode: proposal-unavailable` は要約を表示できないことを示す。この場合も、適用候補があれば `applyToken` が返る。
 
 `ambercast_heal` は CLI heal の false 既定と異なり、プレビュー（`dryRun: true`）が既定である。コミットがあるプレビューは `applyToken` を返し、コミットがないプレビューは返さない。適用には `dryRun: false` と `applyToken` だけを指定する。このとき `files`、`ai`、`allowEmpty` は省略する。プレビューでは `applyToken` を省略する。無効な組み合わせは SDK の入力検証エラーになる。適用は同期実行で、ジョブを作らない。
 
@@ -3368,6 +3401,10 @@ CLI の人間向け出力は、続けて `hint: ` と下のヒントを表示す
 
 ## 確認 {#confirmation}
 
+対話モードでは、ambercast が修復の概要に続いて変更の行を表示し、適用の承認を求める。変更の行には `changeFacets` の識別子を JSON と同じ順序でそのまま表示する。たとえば `entry-value-changed, target-mapping-changed` と表示する。
+
+`--dry-run` の提案はその実行限りである。次回の `heal` は別の変更を提案することがある。
+
 `--dry-run` を除き、heal は認可を得てからでないと修復の成果物を確定しない。`--yes` は非対話で認可する。
 
 ## CI {#ci}
@@ -3623,7 +3660,7 @@ Source: https://kotarotsubaki.github.io/ambercast/ja/spec/overview/
 | 計画の `schemaVersion` | `5` | `src/core/ir/schema.ts:62` |
 | グラウンディングの `schemaVersion` | `5`, `4` | `src/core/ir/schema.ts:75` |
 | フィンガープリントのアルゴリズム | `a11y-neighborhood-v2` | `src/core/ir/schema.ts:307` |
-| Report `schemaVersion` | `3.15` | `src/report/schema.ts:59` |
+| Report `schemaVersion` | `3.16` | `src/report/schema.ts:59` |
 
 ## 読解順序 {#reading-order}
 
@@ -4568,6 +4605,7 @@ Source: https://kotarotsubaki.github.io/ambercast/ja/spec/changelog/
 
 | 変更 | エビデンス | 移行義務 |
 | --- | --- | --- |
+| レポート 3.15 → 3.16 では、完了した `heal` の行に必須の `repairProposal` が加わる。 | `repo:src/report/schema.ts` | レポートの利用側は 3.16 に対応する。 |
 | レポート 3.14 → 3.15 では `GROUNDING_UNRESOLVED` の詳細に任意項目 `suggestedFix` が加わり、ケースごとにヒントを選ぶ。 | `repo:src/report/schema.ts`, `repo:src/report/error-mapping.ts` | レポートの利用側は 3.15 に対応する。 |
 | 計画がプロンプトに必要なブラウザー状態を作れないとき、ジェネレーターの指示は `Not covered by this plan: ` で始まる前提を求める。許可されたターゲットに `storageState` があれば、`generate` は `savedBrowserState: true` をプロバイダーに伝える。パスや内容は送らない。プロデューサーのフィンガープリントが変わり、既存の計画は stale になる。計画、グラウンディング、report、設定の形式は変わらない。 | `repo:src/usecases/generate.ts`, `repo:src/core/ai/plan-producer-bundle.ts` | [プロデューサー変更後の再グラウンディング](/ambercast/ja/how-to/upgrade/#reground-after-producer-change) に従って計画を再生成し、グラウンディングを再構築する。今回の変更と、下にある取得値の参照書式の変更には、1 回の再生成で対応できる。 |
 | 実行中の AI ステップは、取得した値の誤った参照をブラウザーに送らない。プロバイダーは参照を直せる。直さなければ、ステップは `INTEGRITY_VIOLATION` でなく `AI_RESPONSE_INVALID` で失敗する。別オリジンの宛先は、今までどおり `INTEGRITY_VIOLATION` になる。ただし同じ URL に、形式が不正な参照か取得していない値への参照があれば、先に直せる拒否になる。`--resolve` なしの `run` は、navigate の URL に `{{run.…}}` 参照の外側の `{{` を含む保存済みのトレースを再生しない。整合性の検査を通ったトレースなら、`GROUNDING_UNRESOLVED` で止まる。`replayReadiness` は、このトレースを `trace-uncovered` と報告する。計画、グラウンディング、report、設定の形式は変わらない。 | `repo:src/usecases/run.ts`, `repo:src/adapters/ai/agentic/mcp-server.ts` | `GROUNDING_UNRESOLVED` で止まったら、`ambercast run --resolve --update-cache <file>` を実行する。`INTEGRITY_VIOLATION` はこの方法では直らない。次の行にある参照書式の変更より後に生成した計画は、この再生時の変更のために再生成しなくてよい。 |
@@ -5178,7 +5216,7 @@ Read every errors[].code.
 - `generate`は`generated`、`would-generate`、`skipped-fresh`、`listed`、`failed`、`skipped`を使う。
 - `run`は`passed`、`failed`、`error`、`listed`、`skipped`を使う。
 - `check`は`fresh`、`stale`、`missing-plan`、`missing-grounding`、`stale-grounding`、`invalid-grounding`、`fresh-without-grounding`、`orphaned-plan`、`orphaned-grounding`、`invalid-artifact-name`、`listed`、`skipped`を使う。
-- `heal`の完了した行は`status: completed`で、`repairOutcome`が`healed`、`partially-healed`、`unresolved`、`no-changes-needed`のいずれかになる。`listed`と`skipped`の行は識別情報だけを持つ。
+- `heal`の完了した行は`status: completed`で、`repairOutcome`が`healed`、`partially-healed`、`unresolved`、`no-changes-needed`のいずれかになる。`listed`と`skipped`の行は識別情報だけを持つ。 レポート 3.16 の完了行では、`repairProposal.application` で書き込み状況を確認する。`changes` が空なら `explanationCode` を読む。
 
 関連リンク: [generateの結果](/ambercast/ja/reference/reports/#generate-results)、[runの結果](/ambercast/ja/reference/reports/#run-results)、[checkの結果](/ambercast/ja/reference/reports/#check-results)、[healの結果](/ambercast/ja/reference/reports/#heal-results)、[計画のライフサイクルと鮮度](/ambercast/ja/explanation/plan-lifecycle/#grounding-binding)
 

@@ -278,3 +278,7 @@ ambercast 无法读取定位缓存 v2 或 v3。按 schema 验证报告的消费�
 ## 定位提示（未发布） {#grounding-hints}
 
 报告 3.15 在 `GROUNDING_UNRESOLVED` 详情中新增可选字段 `suggestedFix`。ambercast 为每个用例选择提示。报告使用方须支持 3.15。
+
+## 修复提案（未发布） {#repair-proposals}
+
+报告从 3.15 升至 3.16，已完成的 `heal` 结果必须包含 `repairProposal`。交互式 `heal` 会先显示拟议变更，再请求批准。

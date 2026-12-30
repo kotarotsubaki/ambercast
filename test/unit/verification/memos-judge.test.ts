@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { REPORT_SCHEMA_VERSION, ReportEnvelope, type ExecutedRunResult } from '#report/schema.js';
+import { unavailableAppliedRepair } from '../../support/repair-proposal-fixtures.js';
 import * as reportAssertions from '../../support/report-assertions.js';
 import { judgeSmokeReport } from '../../verification/memos/support/judge.js';
 import * as judgeModule from '../../verification/memos/support/judge.js';
@@ -158,6 +159,7 @@ describe('judgeSmokeReport', () => {
       results: [{
         id: 'case-a', file: 'case-a.test.md', planFile: 'case-a.ambercast.plan.json',
         status: 'completed', repairOutcome: 'healed', application: 'applied', stopReason: 'settled',
+        repairProposal: unavailableAppliedRepair,
         durationMs: 1, aiCalls: 2, steps: [], sessions: {}, explanation: '',
       }],
     });

@@ -2,7 +2,9 @@ import { readFileSync } from 'node:fs';
 import { PassThrough, Writable } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { ReportEnvelope, ReportError } from '#report/schema.js';
+import { REPORT_SCHEMA_VERSION, ReportEnvelope, ReportError } from '#report/schema.js';
+import { finalizeReportEnvelope } from '#usecases/report-finalization.js';
+import { loginGroundingChange, loginReplacement, noAcceptedRepair, unavailableAppliedRepair } from '../support/repair-proposal-fixtures.js';
 import type { GenerateCommandInput, GenerateCommandOutput } from '#runtime/generate-command.js';
 import type { CheckCommandInput } from '#runtime/check-command.js';
 import type { HealCommandInput } from '#runtime/heal-command.js';
@@ -183,7 +185,7 @@ class MemoryWritable extends Writable {
 }
 
 const ENVELOPE = {
-  schemaVersion: '3.15' as const,
+  schemaVersion: REPORT_SCHEMA_VERSION,
   command: 'generate' as const,
   startedAt: '2026-08-08T00:00:00Z',
   durationMs: 0,
@@ -193,7 +195,7 @@ const ENVELOPE = {
 };
 
 const RUN_ENVELOPE = {
-  schemaVersion: '3.15' as const,
+  schemaVersion: REPORT_SCHEMA_VERSION,
   command: 'run' as const,
   startedAt: '2026-08-09T00:00:00Z',
   durationMs: 0,
@@ -204,7 +206,7 @@ const RUN_ENVELOPE = {
 };
 
 const CHECK_ENVELOPE = {
-  schemaVersion: '3.15' as const,
+  schemaVersion: REPORT_SCHEMA_VERSION,
   command: 'check' as const,
   startedAt: '2026-08-17T00:00:00Z',
   durationMs: 0,
@@ -229,7 +231,7 @@ const CHECK_ENVELOPE = {
 };
 
 const HEAL_ENVELOPE = {
-  schemaVersion: '3.15' as const,
+  schemaVersion: REPORT_SCHEMA_VERSION,
   command: 'heal' as const,
   startedAt: '2026-08-25T00:00:00Z',
   durationMs: 0,
@@ -398,7 +400,7 @@ describe('main()', () => {
     runCheckCommand.mockResolvedValue({
       exitCode: 3,
       envelope: {
-        schemaVersion: '3.15', command: 'check', startedAt: '2026-08-17T00:00:00Z', durationMs: 0,
+        schemaVersion: REPORT_SCHEMA_VERSION, command: 'check', startedAt: '2026-08-17T00:00:00Z', durationMs: 0,
         summary: { total: 1, passed: 0, failed: 0, errored: 0, skipped: 1 },
         errors: [{ scope: 'run', kind: 'environment', code: 'INTERRUPTED', message: 'The command was interrupted before all discovered cases reached a terminal state.' }],
         results: [{ id: 'pending.test.md', file: 'pending.test.md', status: 'skipped' }],
@@ -419,7 +421,7 @@ describe('main()', () => {
     runCheckCommand.mockResolvedValue({
       exitCode: 4,
       envelope: {
-        schemaVersion: '3.15', command: 'check', startedAt: '2026-08-17T00:00:00Z', durationMs: 0,
+        schemaVersion: REPORT_SCHEMA_VERSION, command: 'check', startedAt: '2026-08-17T00:00:00Z', durationMs: 0,
         summary: { total: 1, passed: 0, failed: 1, errored: 0, skipped: 0 }, errors: [],
         results: [{ id: 'deleted.test.md', file: 'deleted.test.md', planFile: 'deleted.ambercast.plan.json', groundingFile: artifactPath, status: 'orphaned-grounding', reason: 'No corresponding test file exists for this grounding artifact.' }],
       },
@@ -474,12 +476,18 @@ describe('main()', () => {
       results: [{
         id: 'unsafe\\nname.test.md', file: 'unsafe\nname.test.md', planFile: 'unsafe.ambercast.plan.json',
         status: 'completed', repairOutcome: 'unresolved', application: 'no-artifact-change', stopReason: 'settled',
+        repairProposal: noAcceptedRepair,
         stage3Rejection: { reason: 'secret-set-changed', added: ['NEW'], removed: ['OLD'] },
         steps: [], explanation: 'unchanged', durationMs: 0,
       }],
     } as never, false);
 
-    expect(rendered).toBe('completed unsafe\\nname.test.md\n  hint: 秘匿値の構成が変わった。ambercast generate --force unsafe\\nname.test.md で再生成し同意を取り直す\n');
+    expect(rendered).toBe(
+      'completed unsafe\\nname.test.md\n'
+      + '  repair: unresolved, application: no-artifact-change, stopped: settled\n'
+      + '  proposal: no change was accepted\n'
+      + '  hint: 秘匿値の構成が変わった。ambercast generate --force unsafe\\nname.test.md で再生成し同意を取り直す\n',
+    );
   });
 
   it('passes parsed list flags and literal paths to runtime then renders its human report', async () => {
@@ -1215,6 +1223,7 @@ describe('main()', () => {
         results: [{
           id: 'login.test.md', file: 'login.test.md', planFile: 'login.ambercast.plan.json',
           status: 'completed', repairOutcome: 'unresolved', application: 'no-artifact-change', stopReason: 'settled', steps: [], explanation: 'The repair did not resolve the case.',
+          repairProposal: noAcceptedRepair,
           durationMs: 0,
         }],
       },
@@ -1669,6 +1678,144 @@ describe('main()', () => {
   });
 });
 
+describe('TEST-380-A/C/E8 heal report display', () => {
+  const omittedReasons = [
+    ['applied', 'healed', 'applied', 'proposal-unavailable', 'the change summary is unavailable'],
+    ['preview-only', 'healed', 'planned', 'proposal-unavailable', 'the change summary is unavailable'],
+    ['partially-applied', 'partially-healed', 'partially-applied', 'partial-apply-failed', 'the remaining planned changes were not applied'],
+    ['apply-failed', 'healed', 'none', 'apply-failed', 'the changes could not be written'],
+    ['declined', 'healed', 'none', 'declined', 'the changes were declined'],
+    ['not-applied-interrupted', 'healed', 'none', 'interrupted', 'interrupted before applying'],
+    ['no-artifact-change', 'no-changes-needed', 'none', 'no-accepted-change', 'no change was accepted'],
+    ['not-eligible', 'unresolved', 'none', 'no-accepted-change', 'no change was accepted'],
+  ] as const;
+  const base = { id: 'login', file: 'tests/login.test.md', planFile: 'tests/login.ambercast.plan.json', status: 'completed',
+    durationMs: 0, steps: [], sessions: {}, stopReason: 'settled', explanation: 'explanation-sentinel' };
+  function render(row: object) {
+    return renderHumanReport({ ...HEAL_ENVELOPE, results: [{ ...base, ...row }] } as never, false);
+  }
+
+  it.each(omittedReasons)('renders the completed %s/%s row exactly', (application, repairOutcome, projected, explanationCode, sentence) => {
+    const stopped = repairOutcome === 'healed' ? '' : ', stopped: settled';
+    expect(render({ application, repairOutcome, repairProposal: { application: projected, explanationCode, changes: [] } }))
+      .toBe('completed tests/login.test.md\n' + '  repair: ' + repairOutcome + ', application: ' + application + stopped + '\n  proposal: ' + sentence + '\n');
+  });
+
+  it.each([
+    ['applied', 'applied', 'applied', 'changes-available', ''],
+    ['preview-only', 'planned', 'planned', 'changes-available', ''],
+    ['partially-applied', 'partially-applied', 'partially applied', 'partial-apply-failed', '  proposal: the remaining planned changes were not applied\n'],
+  ] as const)('includes available changes in %s output', (application, projected, display, explanationCode, trailing) => {
+    const actual = render({ application, repairOutcome: 'healed', repairProposal: { application: projected, explanationCode, changes: [loginGroundingChange] } });
+    const lines = actual.split('\n');
+    expect.soft(lines[2]).toBe('  proposal: ' + display + ': 1 change');
+    expect.soft(lines[3]).toBe('    - grounding-update (grounding): entry-value-changed, target-mapping-changed');
+    expect(lines.slice(4).join('\n')).toBe(trailing);
+  });
+
+  it.each([
+    ['environment', { screenshot: 'tests/.runs/shot\n\u001b.png' }, ': the step could not be carried out', '  screenshot: tests/.runs/shot\\n\\u001b.png\n'],
+    ['assertion', { screenshotOmitted: 'secret-detected' }, ': an assertion did not hold', '  screenshot: omitted (it could not be confirmed free of secrets)\n'],
+    [undefined, {}, '', ''],
+  ] as const)('projects only the first nonpassing step with diagnostic kind %s', (kind, evidence, reason, screenshot) => {
+    const sentinel = 'snapshot-literal-secret-sentinel';
+    const actual = render({
+      application: 'not-eligible', repairOutcome: 'unresolved', stopReason: 'deadline', repairProposal: noAcceptedRepair,
+      steps: [
+        { id: 'prior', type: 'action', status: 'passed', screenshot: 'unexpected-prior.png' },
+        { id: 'click\nlogin', type: 'action', status: 'error', kind, expected: sentinel, actual: sentinel,
+          observed: { accessibilitySnapshot: sentinel }, ...evidence },
+        { id: 'later-failure', type: 'assert', status: 'failed', screenshot: 'unexpected-later.png' },
+      ],
+      repairTrace: [{ explanation: sentinel, locator: sentinel }],
+    });
+    expect(actual).toBe('completed tests/login.test.md\n  repair: unresolved, application: not-eligible, stopped: deadline\n'
+      + '  step: click\\nlogin (action error)' + reason + '\n' + screenshot + '  proposal: no change was accepted\n');
+    expect(actual).not.toContain(sentinel);
+    expect(actual).not.toContain('\u001b');
+  });
+
+  it('omits a drive-qualified screenshot after finalization in both CLI formats', async () => {
+    const envelope = ReportEnvelope.parse({
+      ...HEAL_ENVELOPE,
+      results: [{
+        ...base, application: 'not-eligible', repairOutcome: 'unresolved', repairProposal: noAcceptedRepair,
+        steps: [{ id: 'verify', type: 'assert', status: 'failed', target: 'web', screenshot: '/repo/C:/screens/login.png' }],
+      }],
+    });
+    runHealCommand.mockResolvedValue({ exitCode: 1, envelope: finalizeReportEnvelope(envelope, '/repo') });
+
+    const human = await run(['heal', '--no-color']);
+    const json = await run(['heal', '--json']);
+
+    expect(human.stdout).toContain('  step: verify (assert failed)\n');
+    expect(human.stdout).not.toContain('screenshot:');
+    expect(JSON.parse(json.stdout).results[0].steps[0]).not.toHaveProperty('screenshot');
+  });
+
+  it.each([
+    { steps: {} },
+    { steps: [null] },
+    { steps: [{ status: 'failed', id: 42 }] },
+  ])('renders the row with malformed steps $steps and proposal', ({ steps }) => {
+    expect(render({ application: 'applied', repairOutcome: 'healed', steps, repairProposal: {} }))
+      .toBe('completed tests/login.test.md\n  repair: healed, application: applied\n');
+  });
+
+  it('keeps warnings before the repair lines and the secret-set guidance at the end', async () => {
+    const envelope = ReportEnvelope.parse({
+      ...HEAL_ENVELOPE,
+      summary: { total: 2, passed: 1, failed: 1, errored: 0, skipped: 0 },
+      results: [
+        { ...base, application: 'applied', repairOutcome: 'healed', repairProposal: unavailableAppliedRepair,
+          warnings: [{ kind: 'generator-assumption', message: 'Existing warning' }] },
+        { ...base, id: 'account', file: 'tests/account.test.md', planFile: 'tests/account.ambercast.plan.json',
+          application: 'not-eligible', repairOutcome: 'unresolved', repairProposal: noAcceptedRepair,
+          stage3Rejection: { reason: 'secret-set-changed', added: ['password'], removed: [] } },
+      ],
+    });
+    runHealCommand.mockResolvedValue({ exitCode: 1, envelope });
+    const { stdout: actual } = await run(['heal', '--no-color']);
+    expect(actual).toBe('completed tests/login.test.md\n  warning: Existing warning\n  repair: healed, application: applied\n'
+      + '  proposal: the change summary is unavailable\n'
+      + 'completed tests/account.test.md\n  repair: unresolved, application: not-eligible, stopped: settled\n'
+      + '  proposal: no change was accepted\n'
+      + '  hint: 秘匿値の構成が変わった。ambercast generate --force tests/account.test.md で再生成し同意を取り直す\n');
+  });
+
+  it.each(['step-replacement', 'plan-regeneration'] as const)(
+    'TEST-380-B/D1 shows ordered %s, grounding and retrace changes in both CLI formats', async kind => {
+      const planChange = kind === 'step-replacement' ? loginReplacement : {
+        kind, targetArtifact: loginReplacement.targetArtifact, reasonCode: 'plan-unusable',
+        changeFacets: ['step-added'], before: { availability: 'available', summary: { stepCount: 1 } },
+        after: { availability: 'available', summary: { stepCount: 2 } },
+      };
+      const traceChange = { ...loginGroundingChange, kind: 'trace-update', stepId: 'verify',
+        reasonCode: 'trace-mismatch', changeFacets: ['trace-mapping-changed'] };
+      const repairProposal = { application: 'planned', changes: [planChange, loginGroundingChange, traceChange], explanationCode: 'changes-available' };
+      const envelope = { ...HEAL_ENVELOPE, summary: { total: 1, passed: 1, failed: 0, errored: 0, skipped: 0 },
+        results: [{ ...base, aiCalls: 0, application: 'preview-only', repairOutcome: 'healed', repairProposal }] };
+      runHealCommand.mockResolvedValue({ envelope, exitCode: 0 });
+      const human = await run(['heal', '--dry-run', '--no-color']);
+      const json = await run(['heal', '--dry-run', '--json']);
+      expect.soft(human.exitCode).toBe(0);
+      expect.soft(human.stdout.split('\n').slice(1, 3)).toEqual([
+        '  repair: healed, application: preview-only', '  proposal: planned: 3 changes',
+      ]);
+      expect.soft(human.stdout.match(/^    - [^\n]*/gm)).toEqual([
+        kind === 'step-replacement'
+          ? '    - step-replacement start (plan): action-argument-changed'
+          : '    - plan-regeneration (plan): step-added',
+        '    - grounding-update (grounding): entry-value-changed, target-mapping-changed',
+        '    - trace-update verify (grounding): trace-mapping-changed',
+      ]);
+      expect(json.exitCode).toBe(0);
+      expect(JSON.parse(json.stdout)).toEqual(envelope);
+      expect(ReportEnvelope.parse(JSON.parse(json.stdout))).toEqual(envelope);
+    },
+  );
+});
+
 describe('TEST-6 generator assumption screen projection (SPEC-6)', () => {
   const assumption = (message: string) => ({ kind: 'generator-assumption', message });
   const generated = { id: 'login', file: 'login.test.md', status: 'generated', dryRun: false };
@@ -1765,12 +1912,12 @@ describe('TEST-6 generator assumption screen projection (SPEC-6)', () => {
 
   it.each(['applied', 'preview-only', 'declined', 'apply-failed', 'partially-applied'])('prints assumptions on a healed row with application %s', (application) => {
     expect(render([{ ...healed, application, warnings: [assumption('Heal A'), assumption('Heal A')] }], 'heal'))
-      .toBe('completed login.test.md\n  warning: Heal A\n  warning: Heal A\n');
+      .toBe('completed login.test.md\n  warning: Heal A\n  warning: Heal A\n' + '  repair: healed, application: ' + application + '\n');
   });
 
   it('prints heal assumptions before the result-local secret-set rejection hint', () => {
     expect(render([{ ...healed, warnings: [assumption('Heal A')], stage3Rejection: { reason: 'secret-set-changed' } }], 'heal'))
-      .toBe('completed login.test.md\n  warning: Heal A\n  hint: 秘匿値の構成が変わった。ambercast generate --force login.test.md で再生成し同意を取り直す\n');
+      .toBe('completed login.test.md\n  warning: Heal A\n  repair: healed, application: applied\n  hint: 秘匿値の構成が変わった。ambercast generate --force login.test.md で再生成し同意を取り直す\n');
   });
 
   it.each([
@@ -1779,7 +1926,7 @@ describe('TEST-6 generator assumption screen projection (SPEC-6)', () => {
     { label: 'malformed items', warnings: [null, 'x', 1, [], { kind: 'generator-assumption', message: null }] },
   ])('preserves the previous exact output when no displayable assumption exists ($label)', ({ warnings }) => {
     expect(render([{ ...generated, ...(warnings === undefined ? {} : { warnings }) }])).toBe('generated login.test.md\n');
-    expect(render([{ ...healed, ...(warnings === undefined ? {} : { warnings }) }], 'heal')).toBe('completed login.test.md\n');
+    expect(render([{ ...healed, ...(warnings === undefined ? {} : { warnings }) }], 'heal')).toBe('completed login.test.md\n  repair: healed, application: applied\n');
   });
 
   it.each([

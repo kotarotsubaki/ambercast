@@ -279,3 +279,7 @@ Loading state does not verify authentication. If sign-in is required, recreate t
 ## Grounding hints (unreleased) {#grounding-hints}
 
 Report 3.15 adds optional `suggestedFix` to `GROUNDING_UNRESOLVED` details. ambercast selects a hint for each case. Report consumers must accept 3.15.
+
+## Repair proposals (unreleased) {#repair-proposals}
+
+Report 3.15 → 3.16 requires `repairProposal` on completed `heal` rows. Interactive `heal` shows the proposed changes before asking for approval.

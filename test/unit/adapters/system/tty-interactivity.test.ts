@@ -6,6 +6,7 @@ import {
   type ConfirmationAnswerStreams,
 } from '../../../../src/adapters/system/confirmation-answer-reader.js';
 import { createTtyInteractivityCheck } from '../../../../src/adapters/system/tty-interactivity.js';
+import { loginReplacement } from '../../../support/repair-proposal-fixtures.js';
 
 class ConfirmationInput extends EventEmitter {
   paused = false;
@@ -64,6 +65,23 @@ describe('createTtyInteractivityCheck()', () => {
 });
 
 describe('createConfirmationAnswerReader()', () => {
+  it('TEST-380-E9 displays measured changes under the summary before reading a decline', async () => {
+    const { stdin, stderr, output } = streams();
+    const reader = createConfirmationAnswerReader(adapterStreams(stdin, stderr));
+    const candidate = { file: 'login.test.md', healingSummary: 'Update the login flow',
+      changes: [{ ...loginReplacement, stepId: 'start\n\u001b' }] };
+    const response = reader(new Map([['login', candidate]]));
+    try {
+      expect(output[0]).toBe('login.test.md: Update the login flow\n');
+      expect(output.join('').split('\n')[1])
+        .toBe('    - step-replacement start\\n\\u001b (plan): action-argument-changed');
+      expect(output.join('')).not.toContain('\u001b');
+      expect(output.at(-1)).toBe('Apply these healing changes? [y/N] ');
+    } finally {
+      stdin.emit('data', Buffer.from('no\n'));
+    }
+    await expect(response).resolves.toBe('declined');
+  });
   it.each([
     ['y', 'y\n'],
     ['yes', 'yes\n'],

@@ -38,6 +38,8 @@ MCP 输入有意排除 CLI 标志 `headed`、`list`、`stale`、`json`、`yes` �
 
 ## heal 预览与应用 {#heal-preview-and-apply}
 
+在已完成的预览结果中查看 `repairProposal`，即可了解变更。`explanationCode: proposal-unavailable` 表示 ambercast 无法汇总变更。如果仍有待应用的变更，预览照常返回 `applyToken`。
+
 `ambercast_heal` 默认预览，即 `dryRun: true`，与 CLI heal 的 false 默认值不同。产生提交的预览返回 `applyToken`，没有提交的预览不返回。应用时只传 `dryRun: false` 和 `applyToken`，因此必须省略 `files`、`ai`、`allowEmpty`。预览必须省略 `applyToken`。无效组合属于 SDK 输入验证错误。应用同步执行，不创建作业。
 
 token 是 128-bit 随机值，表示为 32 位十六进制字符。新预览会取代 pending token。pending token 从 `ambercast_heal` 或 `ambercast_job_status` 首次把携带 token 的响应返回给客户端起，600000 ms 后过期。把该响应组装进作业缓存并不启动计时。consumed token 在结算后 600000 ms 内重放保存的结果。

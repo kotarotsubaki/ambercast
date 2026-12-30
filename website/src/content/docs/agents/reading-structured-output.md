@@ -36,7 +36,7 @@ Each command has its own `results[].status` vocabulary. `listed` is discovery on
 - `generate` uses `generated`, `would-generate`, `skipped-fresh`, `listed`, `failed`, and `skipped`.
 - `run` uses `passed`, `failed`, `error`, `listed`, and `skipped`.
 - `check` uses `fresh`, `stale`, `missing-plan`, `missing-grounding`, `stale-grounding`, `invalid-grounding`, `fresh-without-grounding`, `orphaned-plan`, `orphaned-grounding`, `invalid-artifact-name`, `listed`, and `skipped`.
-- A completed `heal` row has `status: completed`, and `repairOutcome` is `healed`, `partially-healed`, `unresolved`, or `no-changes-needed`. `listed` and `skipped` rows carry identity only.
+- A completed `heal` row has `status: completed`, and `repairOutcome` is `healed`, `partially-healed`, `unresolved`, or `no-changes-needed`. `listed` and `skipped` rows carry identity only. For a completed Report 3.16 row, read `repairProposal.application` to see what was written or planned. If `changes` is empty, read `explanationCode`.
 
 Related: [Generate results](/ambercast/reference/reports/#generate-results), [Run results](/ambercast/reference/reports/#run-results), [Check results](/ambercast/reference/reports/#check-results), [Heal results](/ambercast/reference/reports/#heal-results), [Plan lifecycle and freshness](/ambercast/explanation/plan-lifecycle/#grounding-binding)
 

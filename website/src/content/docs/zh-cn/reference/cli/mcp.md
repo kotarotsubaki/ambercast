@@ -61,7 +61,7 @@ Claude Desktop 在其配置中接受同样的服务器条目：
 | 发布报告的 `outputSchema` | 省略 `outputSchema` |
 | heal 只有预览 | 两阶段 heal 使用 `applyToken` |
 | 只有同步调用 | 长调用返回任务；不带 ID 的状态查询列出任务 |
-| MCP 错误未规定 | `HEAL_APPLY_TOKEN_INVALID`、`HEAL_APPLY_FAILED`、`JOB_NOT_FOUND` 和 `JOB_FAILED` 有单独的错误响应 |
+| MCP 错误未规定 | `HEAL_APPLY_TOKEN_INVALID`、`HEAL_APPLY_FAILED`、`HEAL_PROPOSAL_CAPACITY`、`JOB_NOT_FOUND` 和 `JOB_FAILED` 有单独的错误响应 |
 | CLI 输入标志未规定 | 工具输入不含 `headed`、`list`、`stale`、`json`、`yes` 和 `configPath` |
 | 退出码从报告推断 | `_meta.exitCode` 明确携带退出码 |
 

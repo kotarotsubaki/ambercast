@@ -56,6 +56,33 @@ it.each(['old fingerprints', 'fresh with a wrong reference'] as const)('TEST-1 c
 });
 
 describe('check replay readiness', () => {
+  it('TEST-11 reports uncovered navigation without changing fresh status or exit code', async () => {
+    const { storage, layout, deps } = createScenario();
+    const file = `${TEST_DIR}/readiness.test.md`;
+    await storage.writeText(file, PROMPT);
+    const plan: PlanDocument = { ...freshPlan(), steps: [{
+      id: 'assistant', kind: 'ai', target: 'web', instruction: 'Reach the dashboard.',
+      instructionCoverage: [{ id: 'dashboard', kind: 'success', sourceSpan: intent.sourceSpan }],
+    }] };
+    await writePlan(storage, layout, file, plan);
+    const options = { ...OPTIONS, files: [file] };
+    for (const [url, readiness] of [
+      ['/dashboard', { status: 'ready' }],
+      ['/{{address}}', { status: 'not-ready', reason: 'steps-unresolved', steps: [{ id: 'assistant', reason: 'trace-uncovered' }] }],
+    ] as const) {
+      await writeGrounding(storage, layout, file, plan, { assistant: { kind: 'ai', trace: {
+        events: [{ type: 'navigate', url }],
+        verification: [{ type: 'assert', check: 'text-visible', text: 'Dashboard' }],
+        verificationCoverage: { dashboard: 0 },
+      } } });
+      const outcome = await check(deps, options);
+      const report = buildCheckReport({ startedAt: '2026-12-23T00:00:00Z', durationMs: 0, options, outcome });
+      assertDiagnosable(report.envelope);
+      expect(report.exitCode).toBe(0);
+      expect(outcome.results).toMatchObject([{ status: 'fresh', replayReadiness: readiness }]);
+    }
+  });
+
   const intent = { description: 'Submit', roleHint: 'button', sourceSpan: { startLine: 3, startColumn: 1, endLine: 3, endColumn: 7 } };
   const element = {
     kind: 'element' as const,

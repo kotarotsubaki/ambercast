@@ -1,7 +1,103 @@
 import { expect, it } from 'vitest';
-import { Step } from '#core/ir/schema.js';
+import { Step, TraceRecord, type TraceAction, type TraceAssert } from '#core/ir/schema.js';
 import { detectSecretLiteral } from '#usecases/generator-secret-policy.js';
-import { RUN_REFERENCE_FIXES, validateRunReferences, type RunReferenceIssue } from '#usecases/run-reference-policy.js';
+import {
+  inspectReferenceField,
+  inspectTraceEntryReferences,
+  traceHasUnreplacedUrl,
+  traceReferenceField,
+  RUN_REFERENCE_FIXES,
+  validateRunReferences,
+  type RunReferenceIssue,
+} from '#usecases/run-reference-policy.js';
+
+const referenceText = '{{name}}';
+const element = { strategy: 'accessibility', role: 'textbox', name: referenceText } as const;
+const navigate = (url: string): TraceAction => ({ type: 'navigate', url });
+const fill = (value: string): TraceAction => ({ type: 'fill', element, value });
+const visible = (value: string): TraceAssert => ({ type: 'assert', check: 'text-visible', text: value });
+const pattern = (value: string): TraceAssert => ({ type: 'assert', check: 'url-matches', pattern: value });
+const nonReferenceEntries = [
+  { type: 'click', element },
+  { type: 'press', element, key: 'Enter' },
+  { type: 'fill-secret', element, secretRef: '{{secrets.PASSWORD}}' },
+  { type: 'assert', check: 'element-visible', element },
+  { type: 'assert', check: 'element-count', element, count: 2 },
+] as const satisfies readonly (TraceAction | TraceAssert)[];
+
+it.each([
+  [navigate(referenceText), ['action', 'url']],
+  [fill(referenceText), ['action', 'value']],
+  [visible(referenceText), ['check', 'text']],
+  [{ type: 'assert', check: 'text-equals', element, text: referenceText }, ['check', 'text']],
+  [pattern(referenceText), ['check', 'pattern']],
+] as const satisfies readonly (readonly [TraceAction | TraceAssert, readonly string[]])[])(
+  'selects the reference field in %j',
+  (entry, path) => {
+    expect(traceReferenceField(entry)).toStrictEqual({ path, value: referenceText });
+  },
+);
+
+it.each(nonReferenceEntries)('finds no reference field in %j', (entry) => {
+  expect(traceReferenceField(entry)).toBeUndefined();
+  expect(inspectTraceEntryReferences(entry, new Set(['name']))).toBeUndefined();
+});
+
+it.each([
+  [fill('Hello {{run.name}} {{other}}'), []],
+  [fill('{{name}} {{run.name}} {{run.missing}} {{run.bad.name}} {{name}}'),
+    ['ambiguous', 'not-captured', 'malformed', 'ambiguous']],
+  [navigate('{{run.missing}}/{{other}}/{{run.missing}}/{{run.bad.name}}'),
+    ['url-unreplaced', 'not-captured', 'not-captured', 'malformed']],
+  [visible('{{constructor}} {{__proto__}} {{run.constructor}} {{run.__proto__}}'),
+    ['not-captured', 'not-captured']],
+] as const)('inspects references in %j in verdict order', (entry, reasons) => {
+  const path = entry.type === 'navigate' ? ['action', 'url']
+    : entry.type === 'fill' ? ['action', 'value'] : ['check', 'text'];
+  expect(inspectTraceEntryReferences(entry, new Set(['name']))).toStrictEqual({ path, reasons });
+});
+
+it.each([0, 1, 2])('detects an unreplaced URL in event %i', (index) => {
+  const events = [navigate('/first'), navigate('/middle'), navigate('/last')];
+  events[index] = navigate('/docs/{{name}}');
+  expect(traceHasUnreplacedUrl(TraceRecord.parse({ events, verification: [visible('Done')] }))).toBe(true);
+});
+
+it.each([
+  ['/docs/{{name', true],
+  ['/docs/{{{name}}', true],
+  ['/docs/{{{run.x}}', false],
+  ['/docs/{{{{run.x}}', true],
+  ['/docs/%7B%7Bname%7D%7D', false],
+  ['/docs/{{run.x}}', false],
+  ['/docs/{{run.x }}', false],
+  ['/docs/{{run.x', false],
+  ['/docs/{{run.uncaptured}}', false],
+] as const)('checks only unreplaced braces in navigate URL %s', (url, expected) => {
+  const trace = TraceRecord.parse({
+    events: [fill(referenceText), pattern('{{broken'), visible(referenceText), navigate(url)],
+    verification: [pattern('{{broken')],
+  });
+  expect(traceHasUnreplacedUrl(trace)).toBe(expected);
+});
+
+it.each(['url', 'value', 'text', 'pattern', 'instruction'] as const)(
+  'classifies references in %s using separate name sets',
+  (fieldKind) => {
+    expect(inspectReferenceField(
+      fieldKind,
+      '{{run.available}} {{available}} {{run.other}} {{other}} {{run.bad.name}} {{run.other}} {{run.open',
+      { captured: new Set(['available']), ambiguous: new Set(['other']) },
+    )).toStrictEqual([
+      ...(fieldKind === 'url' ? [{ reason: 'url-unreplaced', token: '{{available}}' }] : []),
+      { reason: 'not-captured', token: '{{run.other}}' },
+      ...(fieldKind === 'url' ? [] : [{ reason: 'ambiguous', token: '{{other}}' }]),
+      { reason: 'malformed', token: '{{run.bad.name}}' },
+      { reason: 'not-captured', token: '{{run.other}}' },
+      { reason: 'malformed' },
+    ]);
+  },
+);
 
 const span = { startLine: 1, startColumn: 1, endLine: 1, endColumn: 6 };
 const intent = { description: 'Input', roleHint: 'textbox', sourceSpan: span };

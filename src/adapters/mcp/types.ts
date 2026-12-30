@@ -29,9 +29,9 @@ export interface McpProgressContext {
  * without invoking settlement. The apply path selects report only when a valid
  * proposal produces a settled heal result; otherwise it returns error.
  */
-export type ToolOutcome =
+export type ToolOutcome<ErrorCode extends string = string> =
   | { readonly kind: 'report'; readonly exitCode: number; readonly envelope: unknown }
-  | { readonly kind: 'error'; readonly code: string; readonly message: string };
+  | { readonly kind: 'error'; readonly code: ErrorCode; readonly message: string };
 
 export interface McpServerDeps {
   readonly sessionRoot: string;
@@ -44,22 +44,34 @@ export interface McpServerDeps {
   /** The signal interrupts this job's execution, including a job_cancel request. */
   readonly run: (input: unknown, progress: McpProgressContext, signal?: AbortSignal) => Promise<{ exitCode: number; envelope: unknown }>;
   readonly check: (input: unknown, progress: McpProgressContext) => Promise<{ exitCode: number; envelope: unknown }>;
-  /** The signal interrupts this job's execution, including a job_cancel request. */
-  readonly healPreview: (input: unknown, progress: McpProgressContext, signal?: AbortSignal) => Promise<{ exitCode: number; envelope: unknown; applyToken?: string }>;
+  /**
+   * Returns a preview report with an optional apply token, or a retryable
+   * HEAL_PROPOSAL_CAPACITY tool error when admission is full. Refusal happens
+   * before preparation and preserves live tokens and unexpired results.
+   * The signal interrupts execution, including a job_cancel request.
+   */
+  readonly healPreview: (input: unknown, progress: McpProgressContext, signal?: AbortSignal) => Promise<
+    | ToolOutcome<'HEAL_PROPOSAL_CAPACITY'>
+    | { exitCode: number; envelope: unknown; applyToken?: string }
+  >;
   /**
    * Starts a proposal's pending TTL when its token-bearing terminal response
    * is first returned to the client, by either synchronous heal preview or
    * terminal job_status. Completion and cache rendering do not count as
-   * delivery. Repeated calls for the same token leave deliveredAt unchanged.
+   * delivery. A repeated delivery leaves the original window intact, and a
+   * late fetch can return an expired token without renewing it.
    */
   readonly markHealDelivered?: (token: string) => void;
   /** Consumes a pending token before confirmation and FIFO admission. */
   readonly beginHealApply?: (token: string, signal?: AbortSignal) => Promise<{ proceed: true; cases: readonly { readonly file: string; readonly healingSummary: string }[] } | { proceed: false; outcome: ToolOutcome }>;
   /** Settles a consumed token once after confirmation, or as interrupted on abort. */
   readonly settleHealApply?: (token: string, confirm: 'authorized' | 'declined' | 'interrupted', signal?: AbortSignal, progress?: McpProgressContext) => Promise<ToolOutcome>;
-  /** Publishes a consumed token's output after its first response renders. */
+  /** Publishes the settlement outcome after its first response renders successfully. */
   readonly finalizeHealApply?: (token: string) => Promise<void> | void;
-  /** Stores a sanitized, replayable error after an unexpected apply failure. */
+  /**
+   * Publishes a safe replayable error after an unexpected apply failure, reusing
+   * any existing settlement error and preserving the first settlement.
+   */
   readonly failHealApply?: (token: string, error: unknown) => Promise<ToolOutcome>;
   /** Compatibility entry point for callers that combine consumption and settlement. */
   readonly applyHeal?: (token: string, confirm: 'authorized' | 'declined' | 'interrupted', signal?: AbortSignal) => Promise<ToolOutcome>;

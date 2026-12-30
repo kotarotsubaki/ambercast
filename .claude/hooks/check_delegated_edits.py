@@ -8,6 +8,7 @@ without editing the worktree or workflow state between checks.
 across the delegation and protect earlier edits.
 --base compares the merge base with HEAD, the index, and the worktree
 to judge the whole branch, including committed work, before the docs review is closed.
+Paths ignored by Git are outside the check, except in the workflow metadata directory.
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import guard_phase
+from guard_git import _probe_env
 
 
 METADATA = ".claude/impl"
@@ -37,7 +39,7 @@ def _git(*args: str, cwd: Path | None = None) -> bytes:
     return subprocess.run(
         ["git", "-c", "core.filemode=true", *args], cwd=cwd,
         capture_output=True, check=True, timeout=5,
-        env=dict(os.environ, GIT_OPTIONAL_LOCKS="0"),
+        env=dict(_probe_env(), GIT_OPTIONAL_LOCKS="0"),
     ).stdout
 
 
@@ -193,17 +195,16 @@ def _changed(before: dict, after: dict) -> set[str]:
 def _phase_violations(root: Path, paths: Sequence[str], current: dict) -> list[tuple[str, str]]:
     """Pin ownership for deleted paths and surface otherwise fail-open probes."""
     probes = guard_phase.subprocess
-    failed = False
+    failures = set()
 
     def run(*args, **kwargs):
-        nonlocal failed
         try:
-            result = probes.run(*args, **kwargs)
-        except (OSError, subprocess.SubprocessError):
-            failed = True
+            result = probes.run(*args, **kwargs, env=_probe_env())
+        except (OSError, subprocess.SubprocessError) as error:
+            failures.add(str(error))
             raise
         if result.returncode or not result.stdout.strip():
-            failed = True
+            failures.add(result.stderr.strip())
         return result
 
     violations = []
@@ -222,8 +223,10 @@ def _phase_violations(root: Path, paths: Sequence[str], current: dict) -> list[t
                 verdict = guard_phase.evaluate(str(root / name), {})
                 if verdict is not None:
                     violations.append((name, verdict[1]))
-    if failed:
-        raise ValueError("Shared phase guard Git probe failed or returned no evidence")
+    if failures:
+        details = "\n".join(sorted(failures - {""}))
+        message = "Shared phase guard Git probe failed or returned no evidence"
+        raise ValueError(f"{message}: {details}" if details else message)
     return violations
 
 
@@ -260,6 +263,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             paths = current.keys()
         for name, reason in _phase_violations(root, sorted(paths), current):
             violations.setdefault(name, reason)
+    except subprocess.CalledProcessError as error:
+        detail = os.fsdecode(error.stderr or b"").strip()
+        print(f"Cannot check delegated edits: {detail or error}", file=sys.stderr)
+        return 1
     except (OSError, ValueError, subprocess.SubprocessError, RecursionError) as error:
         print(f"Cannot check delegated edits: {error}", file=sys.stderr)
         return 1

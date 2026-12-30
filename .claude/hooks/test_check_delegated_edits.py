@@ -59,7 +59,7 @@ class DelegatedEditsTests(unittest.TestCase):
         return subprocess.run(
             [sys.executable, "-B", str(CHECKER), *map(str, args)],
             cwd=cwd or self.root, env=env or self.env, capture_output=True,
-            text=True, encoding="utf-8", timeout=20,
+            text=True, encoding="utf-8", check=False, timeout=20,
         )
 
     def expect(self, result, code, *paths):
@@ -325,6 +325,36 @@ class DelegatedEditsTests(unittest.TestCase):
             with self.subTest(args=args):
                 self.expect(self.check(*args), 1)
 
+    def test_unknown_base_reports_git_stderr(self):
+        result = self.check("--base", "unknown-ref")
+        self.expect(result, 1)
+        self.assertIn("fatal: Needed a single revision", result.stderr)
+
+    def test_foreign_git_directory_cannot_redirect_phase_branch_probe(self):
+        other = self.sandbox / "other"
+        self.git("clone", "-q", "--branch", "main", "--", str(self.root), str(other))
+        self.snapshot()
+        self.write(TEST, "changed\n")
+        result = self.check(
+            "--since", self.baseline,
+            env=dict(self.env, GIT_DIR=str(other / ".git")),
+        )
+        self.expect(result, 2, TEST)
+        self.assertIn("step08_docs_review", result.stderr)
+
+    def test_foreign_index_cannot_hide_staged_edit(self):
+        other = self.sandbox / "other"
+        self.git("clone", "-q", "--", str(self.root), str(other))
+        self.snapshot()
+        self.write(TEST, "staged\n")
+        self.git("add", TEST)
+        self.git("restore", "--source=HEAD", "--worktree", "--", TEST)
+        result = self.check(
+            "--since", self.baseline,
+            env=dict(self.env, GIT_INDEX_FILE=str(other / ".git" / "index")),
+        )
+        self.expect(result, 2, TEST)
+
     def test_snapshot_rejects_outside_paths_and_individual_invalid_statuses(self):
         self.write(TEST, "changed\n")
         valid = self.snapshot()
@@ -388,7 +418,7 @@ def guard_run(args, **kwargs):
     injections.append(args)
     if response == "timeout":
         raise subprocess.TimeoutExpired(args, kwargs["timeout"])
-    return subprocess.CompletedProcess(args, int(response), "", "")
+    return subprocess.CompletedProcess(args, int(response), "", "fatal: probe failed" if response == "7" else "")
 
 with patch.object(subprocess, "run", outer_run):
     with patch.object(guard_phase, "subprocess", type("Probe", (), {
@@ -402,10 +432,13 @@ sys.exit(result)
             with self.subTest(response=response):
                 result = subprocess.run(
                     [sys.executable, "-B", "-c", harness, str(CHECKER), str(self.baseline), response],
-                    cwd=self.root, env=self.env, capture_output=True, text=True, timeout=20,
+                    cwd=self.root, env=self.env, capture_output=True, text=True, check=False, timeout=20,
                 )
                 self.expect(result, 1)
                 self.assertNotIn("Traceback", result.stderr)
+                self.assertNotIn("SyntaxError", result.stderr)
+                if response == "7":
+                    self.assertIn("fatal: probe failed", result.stderr)
 
     def test_base_checks_committed_test_edit_before_and_after_docs_review(self):
         self.write(TEST, "committed\n")

@@ -46,7 +46,7 @@ AI 提供方可以在可选的字符串数组 `assumptions` 中列出提示词�
 
 这条 AI 提示可能缺失，也可能有误。它不影响结果或退出码。Ambercast 不会将它写入执行计划，所以 `skipped-fresh` 结果和 `run` 输出都不会显示它。
 
-为另一种状态[配置单独的目标](/ambercast/zh-cn/how-to/configure-targets/)。在提示词中要求检查仅在该状态下才会显示的内容。
+为另一种状态[配置单独的目标](/ambercast/zh-cn/how-to/configure-targets/)。在提示词中为导航和检查都指明该目标，并检查仅在该状态下可见的内容。如果提示词没有指明某个步骤的目标，ambercast 可能会在该步骤中使用 `defaultTarget`。
 
 面向人的输出会在结果行之后立即打印 `warning: <message>`，前面有两个空格的缩进。假设命中机密检测时，ambercast 会把它替换为 `An assumption was omitted because it looked like a secret.`。
 

@@ -1730,7 +1730,7 @@ AI プロバイダーは、プロンプトに書かれていない前提を、�
 
 AI からのヒントなので、出ないことも誤っていることもある。結果や終了コードには影響しない。計画には保存されないため、`skipped-fresh` の結果にも `run` の出力にも現れない。
 
-もう一方の状態には[別のターゲットを設定する](/ambercast/ja/how-to/configure-targets/)。その状態でしか表示されないものを確認するよう、プロンプトに書く。
+もう一方の状態には[別のターゲットを設定する](/ambercast/ja/how-to/configure-targets/)。プロンプトでは、画面への移動とその状態でしか表示されないものの確認の両方に、そのターゲットを明記する。プロンプトでターゲットを指定しないステップでは、ambercast が `defaultTarget` を使うことがある。
 
 人が読む出力では、結果の行の直後に、2 つの空白でインデントした `warning: <message>` を表示する。前提がシークレット検出に該当した場合、ambercast はそれを `An assumption was omitted because it looked like a secret.` に置き換える。
 

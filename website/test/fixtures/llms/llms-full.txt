@@ -1544,7 +1544,7 @@ Set the optional `targets.<name>.storageState` to a non-empty path such as `auth
 
 `generate` only tells the AI provider that the target has saved browser state. It neither opens the file nor sends its path.
 
-`run` and non-list `heal` read the file once per referenced target per command, including failed reads. Each browser context receives a fresh copy of the first content. Unreferenced targets do not trigger reads.
+`run` and non-list `heal` read the file once per referenced target per command and do not retry a failed read. Each browser context receives a fresh copy of the first content. Unreferenced targets do not trigger reads.
 
 `check`, list mode, and `view` never read the file.
 
@@ -1728,7 +1728,7 @@ For example, the prompt might require a signed-out state after signing in on the
 
 This AI hint can be missing or wrong. It leaves the result and exit code unchanged. Ambercast keeps the hint out of the plan, so it appears in neither a `skipped-fresh` result nor `run`.
 
-[Configure a separate target](/ambercast/how-to/configure-targets/) for the other state. Ask the prompt to check for something visible only in that state.
+[Configure a separate target](/ambercast/how-to/configure-targets/) for the other state. In the prompt, name that target for both the navigation and the check, and check for something visible only in that state. If the prompt leaves a step's target unspecified, ambercast may use `defaultTarget` for that step.
 
 The human-readable output prints `warning: <message>`, indented by two spaces, right after the result line. If an assumption matches secret detection, ambercast replaces it with `An assumption was omitted because it looked like a secret.`.
 

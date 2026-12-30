@@ -1544,7 +1544,7 @@ heal 回放中的等待会计入 `heal.caseTimeoutMs`。`heal.caseTimeoutMs` 小
 
 `generate` 只告诉 AI 提供方该目标有已保存的浏览器状态。它不会打开文件，也不会发送文件路径。
 
-`run` 和非列表模式的 `heal` 在每次命令中只为每个引用的目标读取一次文件，包括读取失败。每个浏览器上下文接收首次内容的独立副本。命令不会读取未引用目标的文件。
+`run` 和非列表模式的 `heal` 在每次命令中只为每个引用的目标读取一次文件，读取失败时不会重试。每个浏览器上下文接收首次内容的独立副本。命令不会读取未引用目标的文件。
 
 `check`、列表模式和 `view` 均不读取该文件。
 
@@ -1728,7 +1728,7 @@ AI 提供方可以在可选的字符串数组 `assumptions` 中列出提示词�
 
 这条 AI 提示可能缺失，也可能有误。它不影响结果或退出码。Ambercast 不会将它写入执行计划，所以 `skipped-fresh` 结果和 `run` 输出都不会显示它。
 
-为另一种状态[配置单独的目标](/ambercast/zh-cn/how-to/configure-targets/)。在提示词中要求检查仅在该状态下才会显示的内容。
+为另一种状态[配置单独的目标](/ambercast/zh-cn/how-to/configure-targets/)。在提示词中为导航和检查都指明该目标，并检查仅在该状态下可见的内容。如果提示词没有指明某个步骤的目标，ambercast 可能会在该步骤中使用 `defaultTarget`。
 
 面向人的输出会在结果行之后立即打印 `warning: <message>`，前面有两个空格的缩进。假设命中机密检测时，ambercast 会把它替换为 `An assumption was omitted because it looked like a secret.`。
 

@@ -107,7 +107,7 @@ Set the optional `targets.<name>.storageState` to a non-empty path such as `auth
 
 `generate` only tells the AI provider that the target has saved browser state. It neither opens the file nor sends its path.
 
-`run` and non-list `heal` read the file once per referenced target per command, including failed reads. Each browser context receives a fresh copy of the first content. Unreferenced targets do not trigger reads.
+`run` and non-list `heal` read the file once per referenced target per command and do not retry a failed read. Each browser context receives a fresh copy of the first content. Unreferenced targets do not trigger reads.
 
 `check`, list mode, and `view` never read the file.
 

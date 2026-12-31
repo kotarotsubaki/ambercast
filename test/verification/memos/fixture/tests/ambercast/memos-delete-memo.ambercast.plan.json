@@ -5,17 +5,17 @@
         "elementIntentPolicyRevision": 1,
         "generatedPlanResponseLocalContract": "c531ed095c2b3b48760bea36e6ee566438c5da5f95a8f120d104ab0ec6417ccc",
         "generatedPlanResponseSchema": "0f7cf68f9f6b1c5244273b99cecbcc2a4b9d03f8d7c470592c725d7217bd2c64",
-        "generatorPromptTemplate": "35ffade719a6bd62db243d57fa76c10ca83f7df17da82d92b8e7250b433429c5",
+        "generatorPromptTemplate": "1528aee573512dc51a4b1ce43c1f6df10955343a98519a13faafa356fc10ece5",
         "generatorSecretPolicyRevision": 5,
-        "generatorTaskInstruction": "730ab212ad679bc42a03e56a6cc5f9247d586b0dbdda4e5fa14f4996c1a50180",
+        "generatorTaskInstruction": "1aa181e0a558cd7a081de00f389bddb64068a979fcd8ff537d2cdc6a5244bd20",
         "instructionCoveragePolicyRevision": 3
       },
-      "fingerprint": "2813562340845d7d78a8c46b0417ed2fac4571f88d2b270c388983c77af15020"
+      "fingerprint": "1591e1f8338d104553107126e5a220c7bc1fa6982564729ac1742cd2c98a4981"
     }
   },
   "schemaVersion": 5,
   "source": {
-    "inputsDigest": "05ab4dad68e6ff562dfca4cea274caeafd7ec2361346a629bc1c8dedbddd8eec"
+    "inputsDigest": "54f19632f746e8f2c697dca7ade9e69975a09eb5908ac9a642da04450acfca71"
   },
   "steps": [
     {
@@ -23,18 +23,18 @@
       "id": "open-sign-in",
       "kind": "action",
       "target": "memos",
-      "url": "http://127.0.0.1:5230/auth"
+      "url": "http://127.0.0.1:5230/"
     },
     {
       "action": "fill",
       "id": "fill-username",
       "intent": {
-        "description": "Username input on the sign-in page",
+        "description": "Username field on the sign-in page",
         "roleHint": "textbox",
         "sourceSpan": {
           "endColumn": 53,
           "endLine": 3,
-          "startColumn": 34,
+          "startColumn": 24,
           "startLine": 3
         }
       },
@@ -46,12 +46,12 @@
       "action": "fill-secret",
       "id": "fill-password",
       "intent": {
-        "description": "Password input on the sign-in page",
+        "description": "Password field on the sign-in page",
         "roleHint": "textbox",
         "sourceSpan": {
           "endColumn": 76,
           "endLine": 3,
-          "startColumn": 62,
+          "startColumn": 58,
           "startLine": 3
         }
       },
@@ -64,11 +64,20 @@
       "id": "click-sign-in",
       "intent": {
         "description": "Sign in button",
+        "quote": {
+          "sourceSpan": {
+            "endColumn": 97,
+            "endLine": 3,
+            "startColumn": 90,
+            "startLine": 3
+          },
+          "text": "Sign in"
+        },
         "roleHint": "button",
         "sourceSpan": {
           "endColumn": 98,
           "endLine": 3,
-          "startColumn": 89,
+          "startColumn": 83,
           "startLine": 3
         }
       },
@@ -80,9 +89,9 @@
       "confirms": [
         "click-sign-in"
       ],
-      "id": "assert-save-button-visible",
+      "id": "assert-save-button",
       "intent": {
-        "description": "Save button is displayed",
+        "description": "Save button",
         "quote": {
           "sourceSpan": {
             "endColumn": 121,
@@ -94,9 +103,9 @@
         },
         "roleHint": "button",
         "sourceSpan": {
-          "endColumn": 129,
+          "endColumn": 142,
           "endLine": 3,
-          "startColumn": 116,
+          "startColumn": 100,
           "startLine": 3
         }
       },
@@ -110,14 +119,14 @@
         "fill-password",
         "click-sign-in"
       ],
-      "id": "assert-username-visible",
+      "id": "assert-username-shown",
       "kind": "assert",
       "target": "memos",
       "text": "verifier"
     },
     {
       "action": "fill",
-      "id": "fill-memo-editor",
+      "id": "fill-memo",
       "intent": {
         "description": "Memo editor input",
         "roleHint": "textbox",
@@ -134,14 +143,23 @@
     },
     {
       "action": "click",
-      "id": "click-save-memo",
+      "id": "click-save",
       "intent": {
         "description": "Save button of the memo editor",
+        "quote": {
+          "sourceSpan": {
+            "endColumn": 68,
+            "endLine": 4,
+            "startColumn": 64,
+            "startLine": 4
+          },
+          "text": "Save"
+        },
         "roleHint": "button",
         "sourceSpan": {
           "endColumn": 69,
           "endLine": 4,
-          "startColumn": 63,
+          "startColumn": 57,
           "startLine": 4
         }
       },
@@ -151,24 +169,24 @@
     {
       "check": "text-visible",
       "confirms": [
-        "fill-memo-editor",
-        "click-save-memo"
+        "fill-memo",
+        "click-save"
       ],
-      "id": "assert-memo-in-list",
+      "id": "assert-memo-listed",
       "kind": "assert",
       "target": "memos",
       "text": "ambercast delete target"
     },
     {
       "action": "click",
-      "id": "click-sidebar-search",
+      "id": "click-search",
       "intent": {
         "description": "Search button in the sidebar",
         "roleHint": "button",
         "sourceSpan": {
           "endColumn": 39,
           "endLine": 5,
-          "startColumn": 11,
+          "startColumn": 1,
           "startLine": 5
         }
       },
@@ -177,9 +195,9 @@
     },
     {
       "action": "fill",
-      "id": "fill-search-box",
+      "id": "fill-search",
       "intent": {
-        "description": "Search box input",
+        "description": "Search box",
         "roleHint": "textbox",
         "sourceSpan": {
           "endColumn": 91,
@@ -194,9 +212,10 @@
     },
     {
       "action": "press",
-      "id": "press-enter-search",
+      "id": "press-search-enter",
       "intent": {
-        "description": "Submit the search by pressing Enter in the search box",
+        "description": "Search box",
+        "roleHint": "textbox",
         "sourceSpan": {
           "endColumn": 107,
           "endLine": 5,
@@ -210,26 +229,21 @@
     },
     {
       "check": "text-visible",
-      "confirms": [
-        "click-sidebar-search",
-        "fill-search-box",
-        "press-enter-search"
-      ],
-      "id": "assert-memo-in-search-results",
+      "id": "assert-search-result",
       "kind": "assert",
       "target": "memos",
       "text": "ambercast delete target"
     },
     {
       "action": "click",
-      "id": "click-memo-menu",
+      "id": "open-memo-menu",
       "intent": {
         "description": "Menu button of the only memo in the list",
         "roleHint": "button",
         "sourceSpan": {
-          "endColumn": 31,
+          "endColumn": 43,
           "endLine": 6,
-          "startColumn": 10,
+          "startColumn": 1,
           "startLine": 6
         }
       },
@@ -238,14 +252,23 @@
     },
     {
       "action": "click",
-      "id": "click-more",
+      "id": "choose-more",
       "intent": {
-        "description": "More menu item",
+        "description": "More item in the memo menu",
+        "quote": {
+          "sourceSpan": {
+            "endColumn": 60,
+            "endLine": 6,
+            "startColumn": 56,
+            "startLine": 6
+          },
+          "text": "More"
+        },
         "roleHint": "menuitem",
         "sourceSpan": {
           "endColumn": 61,
           "endLine": 6,
-          "startColumn": 55,
+          "startColumn": 48,
           "startLine": 6
         }
       },
@@ -255,12 +278,12 @@
     {
       "check": "element-visible",
       "confirms": [
-        "click-memo-menu",
-        "click-more"
+        "open-memo-menu",
+        "choose-more"
       ],
-      "id": "assert-delete-menu-item-visible",
+      "id": "assert-delete-item",
       "intent": {
-        "description": "Delete menu item is displayed",
+        "description": "Delete menu item",
         "quote": {
           "sourceSpan": {
             "endColumn": 86,
@@ -272,9 +295,9 @@
         },
         "roleHint": "menuitem",
         "sourceSpan": {
-          "endColumn": 97,
+          "endColumn": 110,
           "endLine": 6,
-          "startColumn": 79,
+          "startColumn": 63,
           "startLine": 6
         }
       },
@@ -283,14 +306,23 @@
     },
     {
       "action": "click",
-      "id": "click-delete-menu-item",
+      "id": "choose-delete",
       "intent": {
         "description": "Delete menu item",
+        "quote": {
+          "sourceSpan": {
+            "endColumn": 126,
+            "endLine": 6,
+            "startColumn": 120,
+            "startLine": 6
+          },
+          "text": "Delete"
+        },
         "roleHint": "menuitem",
         "sourceSpan": {
           "endColumn": 127,
           "endLine": 6,
-          "startColumn": 119,
+          "startColumn": 112,
           "startLine": 6
         }
       },
@@ -299,9 +331,18 @@
     },
     {
       "action": "click",
-      "id": "click-confirm-delete",
+      "id": "confirm-delete",
       "intent": {
-        "description": "Delete confirmation button in the confirmation dialog",
+        "description": "Delete confirmation button",
+        "quote": {
+          "sourceSpan": {
+            "endColumn": 152,
+            "endLine": 6,
+            "startColumn": 146,
+            "startLine": 6
+          },
+          "text": "Delete"
+        },
         "roleHint": "button",
         "sourceSpan": {
           "endColumn": 153,
@@ -316,13 +357,13 @@
     {
       "check": "element-count",
       "confirms": [
-        "click-delete-menu-item",
-        "click-confirm-delete"
+        "choose-delete",
+        "confirm-delete"
       ],
       "count": 0,
-      "id": "assert-memo-text-gone",
+      "id": "assert-memo-deleted",
       "intent": {
-        "description": "No element displaying the deleted memo text remains",
+        "description": "Text of the deleted memo, expected to be absent",
         "quote": {
           "sourceSpan": {
             "endColumn": 200,
@@ -335,7 +376,7 @@
         "sourceSpan": {
           "endColumn": 224,
           "endLine": 6,
-          "startColumn": 176,
+          "startColumn": 155,
           "startLine": 6
         }
       },

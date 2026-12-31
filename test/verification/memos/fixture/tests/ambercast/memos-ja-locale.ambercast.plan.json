@@ -5,31 +5,31 @@
         "elementIntentPolicyRevision": 1,
         "generatedPlanResponseLocalContract": "c531ed095c2b3b48760bea36e6ee566438c5da5f95a8f120d104ab0ec6417ccc",
         "generatedPlanResponseSchema": "0f7cf68f9f6b1c5244273b99cecbcc2a4b9d03f8d7c470592c725d7217bd2c64",
-        "generatorPromptTemplate": "35ffade719a6bd62db243d57fa76c10ca83f7df17da82d92b8e7250b433429c5",
+        "generatorPromptTemplate": "1528aee573512dc51a4b1ce43c1f6df10955343a98519a13faafa356fc10ece5",
         "generatorSecretPolicyRevision": 5,
-        "generatorTaskInstruction": "730ab212ad679bc42a03e56a6cc5f9247d586b0dbdda4e5fa14f4996c1a50180",
+        "generatorTaskInstruction": "1aa181e0a558cd7a081de00f389bddb64068a979fcd8ff537d2cdc6a5244bd20",
         "instructionCoveragePolicyRevision": 3
       },
-      "fingerprint": "2813562340845d7d78a8c46b0417ed2fac4571f88d2b270c388983c77af15020"
+      "fingerprint": "1591e1f8338d104553107126e5a220c7bc1fa6982564729ac1742cd2c98a4981"
     }
   },
   "schemaVersion": 5,
   "source": {
-    "inputsDigest": "d575d549ac45aa5654333bb26236d4aa5d95bade7a1663f3ece9be7e84c4da3d"
+    "inputsDigest": "e281764ba04d45b717e1657a8d23af534eb1dad807c4104d6f663b2b62e185a6"
   },
   "steps": [
     {
       "action": "navigate",
-      "id": "open-sign-in",
+      "id": "open-sign-in-page",
       "kind": "action",
       "target": "memos-ja",
-      "url": "http://127.0.0.1:5230/auth"
+      "url": "/auth"
     },
     {
       "check": "element-visible",
       "id": "assert-sign-in-button",
       "intent": {
-        "description": "The \"サインイン\" button on the sign-in page is displayed",
+        "description": "Sign-in button on the sign-in page",
         "quote": {
           "sourceSpan": {
             "endColumn": 46,
@@ -41,9 +41,9 @@
         },
         "roleHint": "button",
         "sourceSpan": {
-          "endColumn": 54,
+          "endColumn": 68,
           "endLine": 3,
-          "startColumn": 36,
+          "startColumn": 24,
           "startLine": 3
         }
       },
@@ -54,12 +54,12 @@
       "action": "fill",
       "id": "fill-username",
       "intent": {
-        "description": "Username input field",
+        "description": "Username field on the sign-in form",
         "roleHint": "textbox",
         "sourceSpan": {
           "endColumn": 98,
           "endLine": 3,
-          "startColumn": 79,
+          "startColumn": 69,
           "startLine": 3
         }
       },
@@ -71,12 +71,12 @@
       "action": "fill-secret",
       "id": "fill-password",
       "intent": {
-        "description": "Password input field",
+        "description": "Password field on the sign-in form",
         "roleHint": "textbox",
         "sourceSpan": {
           "endColumn": 121,
           "endLine": 3,
-          "startColumn": 107,
+          "startColumn": 103,
           "startLine": 3
         }
       },
@@ -88,7 +88,7 @@
       "action": "click",
       "id": "click-sign-in",
       "intent": {
-        "description": "Click the \"サインイン\" button to sign in",
+        "description": "Sign-in button that submits the sign-in form",
         "quote": {
           "sourceSpan": {
             "endColumn": 140,
@@ -116,7 +116,7 @@
       ],
       "id": "assert-save-button",
       "intent": {
-        "description": "The \"Save\" button is displayed after signing in",
+        "description": "Save button displayed after signing in",
         "quote": {
           "sourceSpan": {
             "endColumn": 164,
@@ -128,9 +128,9 @@
         },
         "roleHint": "button",
         "sourceSpan": {
-          "endColumn": 172,
+          "endColumn": 186,
           "endLine": 3,
-          "startColumn": 155,
+          "startColumn": 143,
           "startLine": 3
         }
       },

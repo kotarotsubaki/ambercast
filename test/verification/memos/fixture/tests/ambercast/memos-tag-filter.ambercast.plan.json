@@ -5,17 +5,17 @@
         "elementIntentPolicyRevision": 1,
         "generatedPlanResponseLocalContract": "c531ed095c2b3b48760bea36e6ee566438c5da5f95a8f120d104ab0ec6417ccc",
         "generatedPlanResponseSchema": "0f7cf68f9f6b1c5244273b99cecbcc2a4b9d03f8d7c470592c725d7217bd2c64",
-        "generatorPromptTemplate": "35ffade719a6bd62db243d57fa76c10ca83f7df17da82d92b8e7250b433429c5",
+        "generatorPromptTemplate": "1528aee573512dc51a4b1ce43c1f6df10955343a98519a13faafa356fc10ece5",
         "generatorSecretPolicyRevision": 5,
-        "generatorTaskInstruction": "730ab212ad679bc42a03e56a6cc5f9247d586b0dbdda4e5fa14f4996c1a50180",
+        "generatorTaskInstruction": "1aa181e0a558cd7a081de00f389bddb64068a979fcd8ff537d2cdc6a5244bd20",
         "instructionCoveragePolicyRevision": 3
       },
-      "fingerprint": "2813562340845d7d78a8c46b0417ed2fac4571f88d2b270c388983c77af15020"
+      "fingerprint": "1591e1f8338d104553107126e5a220c7bc1fa6982564729ac1742cd2c98a4981"
     }
   },
   "schemaVersion": 5,
   "source": {
-    "inputsDigest": "90556c23d158b697fd9fa02ab5a47ed9014ab6b47a7d5b6ac959d7c0adb977b1"
+    "inputsDigest": "b65882f0ad36a5ec8fa2981d2156f9623f43f2ed81c866bfdc748d76c07dd792"
   },
   "steps": [
     {
@@ -23,18 +23,18 @@
       "id": "open-sign-in",
       "kind": "action",
       "target": "memos",
-      "url": "http://127.0.0.1:5230/auth"
+      "url": "http://127.0.0.1:5230/"
     },
     {
       "action": "fill",
       "id": "fill-username",
       "intent": {
-        "description": "Username input field on the sign-in page",
+        "description": "Username field on the sign-in page",
         "roleHint": "textbox",
         "sourceSpan": {
-          "endColumn": 42,
+          "endColumn": 53,
           "endLine": 3,
-          "startColumn": 34,
+          "startColumn": 24,
           "startLine": 3
         }
       },
@@ -46,12 +46,12 @@
       "action": "fill-secret",
       "id": "fill-password",
       "intent": {
-        "description": "Password input field on the sign-in page",
+        "description": "Password field on the sign-in page",
         "roleHint": "textbox",
         "sourceSpan": {
           "endColumn": 76,
           "endLine": 3,
-          "startColumn": 62,
+          "startColumn": 58,
           "startLine": 3
         }
       },
@@ -77,7 +77,7 @@
         "sourceSpan": {
           "endColumn": 98,
           "endLine": 3,
-          "startColumn": 89,
+          "startColumn": 83,
           "startLine": 3
         }
       },
@@ -89,9 +89,9 @@
       "confirms": [
         "click-sign-in"
       ],
-      "id": "assert-save-button-visible",
+      "id": "assert-save-button",
       "intent": {
-        "description": "Save button is displayed",
+        "description": "Save button",
         "quote": {
           "sourceSpan": {
             "endColumn": 121,
@@ -119,7 +119,7 @@
         "fill-password",
         "click-sign-in"
       ],
-      "id": "assert-verifier-text-visible",
+      "id": "assert-username-shown",
       "kind": "assert",
       "target": "memos",
       "text": "verifier"
@@ -128,12 +128,12 @@
       "action": "fill",
       "id": "fill-memo",
       "intent": {
-        "description": "Memo editor input",
+        "description": "Memo editor",
         "roleHint": "textbox",
         "sourceSpan": {
           "endColumn": 64,
           "endLine": 4,
-          "startColumn": 53,
+          "startColumn": 44,
           "startLine": 4
         }
       },
@@ -145,7 +145,7 @@
       "action": "click",
       "id": "click-save",
       "intent": {
-        "description": "Save button for the memo",
+        "description": "Save button for the memo editor",
         "quote": {
           "sourceSpan": {
             "endColumn": 80,
@@ -159,7 +159,7 @@
         "sourceSpan": {
           "endColumn": 81,
           "endLine": 4,
-          "startColumn": 75,
+          "startColumn": 69,
           "startLine": 4
         }
       },
@@ -170,7 +170,7 @@
       "action": "click",
       "id": "click-tag",
       "intent": {
-        "description": "Tag ambercasttag in the tag list",
+        "description": "The ambercasttag tag in the tag list",
         "quote": {
           "sourceSpan": {
             "endColumn": 28,
@@ -183,7 +183,7 @@
         "sourceSpan": {
           "endColumn": 45,
           "endLine": 5,
-          "startColumn": 15,
+          "startColumn": 1,
           "startLine": 5
         }
       },
@@ -194,10 +194,9 @@
       "check": "text-visible",
       "confirms": [
         "fill-memo",
-        "click-save",
-        "click-tag"
+        "click-save"
       ],
-      "id": "assert-tagged-memo-visible",
+      "id": "assert-tagged-memo",
       "kind": "assert",
       "target": "memos",
       "text": "ambercast tagged memo"

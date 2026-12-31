@@ -1,11 +1,18 @@
 {
   "entries": {
     "click-sign-in": {
+      "components": {
+        "algorithm": "a11y-components-v1",
+        "parentName": "be2f7ad3cd26d15120d9da3227e6f002c38a7274ed958ad5ab4fec32b618bafe",
+        "siblingAfterName": "72b246d98429621213e8e53a70c43becea58c61af8962842dc05284794ff68c7",
+        "siblingBeforeName": "8b163fd874e7d4b0732f8172667cda9a479fbdfe8b43b7230b192e9db27347d7",
+        "structure": "5f8701239782ae35f57b7ef0f5cf360f33a1b5674571ffeebc119224c220fb36"
+      },
       "fingerprint": {
         "algorithm": "a11y-neighborhood-v2",
         "hash": "973e5607f78bcfa61279d33f3380b0fbc7e956270be9005a47d03bc2781a6332"
       },
-      "intentDigest": "af8139ab479d939b0baffbf99b82a33378e2a28dc7837cb321d570de7bd7adaa",
+      "intentDigest": "9240bd6dabcf62be227c5739a9fddddda3a10202c98d0052ef60408b689d16ba",
       "kind": "element",
       "locator": {
         "name": "サインイン",
@@ -15,11 +22,18 @@
       "provenance": "quoted-match"
     },
     "fill-password": {
+      "components": {
+        "algorithm": "a11y-components-v1",
+        "parentName": "be2f7ad3cd26d15120d9da3227e6f002c38a7274ed958ad5ab4fec32b618bafe",
+        "siblingAfterName": "ff887a55117f27749d2b3378036ffa946e0f1e5af4bfa0fb99b493438d0a961e",
+        "siblingBeforeName": "8b163fd874e7d4b0732f8172667cda9a479fbdfe8b43b7230b192e9db27347d7",
+        "structure": "fc696af5dd55fd35edadd8adb20f7b47ee5b61d8367558c89ee30a99481d5bfb"
+      },
       "fingerprint": {
         "algorithm": "a11y-neighborhood-v2",
         "hash": "b633df0c4234b880efcb5521d1c1b62c2b12d67ae938940fdf53470afa9496b1"
       },
-      "intentDigest": "36c2ceaf82516a4b104d7a5dc7681df36ab4b3b623ccbe70961d91225a3d3e81",
+      "intentDigest": "c8f89867ad9b2f9477084a0055033d9b56929b9aba6321f50b8bdc8517ed18cd",
       "kind": "element",
       "locator": {
         "name": "パスワード",
@@ -29,11 +43,18 @@
       "provenance": "ai-proposed"
     },
     "fill-username": {
+      "components": {
+        "algorithm": "a11y-components-v1",
+        "parentName": "be2f7ad3cd26d15120d9da3227e6f002c38a7274ed958ad5ab4fec32b618bafe",
+        "siblingAfterName": "467c6d8e6e4f3ff12e3436eb62ead8c2f3a175cefeb5fa45434573fe955e2d95",
+        "siblingBeforeName": "5579d34557c96e109b7bea12aeaf09efe81a6a0dc37f4776bb4ded40d3263c3a",
+        "structure": "625a7d39f65db8b148bb285423d2fc8513d4ee24b00296e6f40eef6a06610e26"
+      },
       "fingerprint": {
         "algorithm": "a11y-neighborhood-v2",
         "hash": "9aace5a110cf130ebd50a0eb45712b92a43c02ad748a905f65431cc5125c05be"
       },
-      "intentDigest": "19ac394a246a54bc9a03bcf2971fcdfc63b911c634546f746f416e56fba6b91b",
+      "intentDigest": "ea60f2ce9e5d28dae24245aeb559a5d9c7eb31d56c0575d472f909c38ffc4000",
       "kind": "element",
       "locator": {
         "name": "ユーザーネーム",
@@ -43,6 +64,6 @@
       "provenance": "ai-proposed"
     }
   },
-  "planDigest": "b1efc31468cce48a3e3dc66030e339b1e691d0efadf16818c66a7f4c4412b093",
-  "schemaVersion": 4
+  "planDigest": "2b9daf6ee64fe09c5771fab194fbda8e0cd8cdb7598a82f2f2a869888c8ffb8e",
+  "schemaVersion": 5
 }

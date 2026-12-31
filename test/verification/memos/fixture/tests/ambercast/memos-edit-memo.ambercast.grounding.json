@@ -1,6 +1,6 @@
 {
   "entries": {
-    "click-edit": {
+    "choose-edit": {
       "components": {
         "algorithm": "a11y-components-v1",
         "parentName": "31a1fd2ac0ab09917901f2be1dcea7dcd1d482c3368975177b5d6ed0535bdbbd",
@@ -12,7 +12,7 @@
         "algorithm": "a11y-neighborhood-v2",
         "hash": "2418ada33256a398627b15c15a3f76949814d394ebd4037336d3e39387fef601"
       },
-      "intentDigest": "aa0aa8ae313df396137f536d5837183a16b784c1d185930e82cb2aec2a824c4b",
+      "intentDigest": "c81f57a32ef2c5a967e09b17c77210f95bdc6665f2b78a4f9e9b05f2bc84a9b9",
       "kind": "element",
       "locator": {
         "name": "Edit",
@@ -21,28 +21,7 @@
       },
       "provenance": "quoted-match"
     },
-    "click-memo-menu": {
-      "components": {
-        "algorithm": "a11y-components-v1",
-        "parentName": "be2f7ad3cd26d15120d9da3227e6f002c38a7274ed958ad5ab4fec32b618bafe",
-        "siblingAfterName": "72b246d98429621213e8e53a70c43becea58c61af8962842dc05284794ff68c7",
-        "siblingBeforeName": "b7ef50b8f9801411e98469b65befeb04cc2cdb34983251f24202c0200859ad99",
-        "structure": "53c33a5a3ed76813b838abdae54797c1f416cafc23c188711c70ee4969360987"
-      },
-      "fingerprint": {
-        "algorithm": "a11y-neighborhood-v2",
-        "hash": "971f9434c80d588488ddffda0ca32bc505ed01a8d49a930fb9dc6aca144ac305"
-      },
-      "intentDigest": "28ee7f0687982cc383221aae48541ad1ea4acea36dc343c47377cffff9aca33e",
-      "kind": "element",
-      "locator": {
-        "name": "More",
-        "role": "button",
-        "strategy": "accessibility"
-      },
-      "provenance": "ai-proposed"
-    },
-    "click-now-button": {
+    "click-now": {
       "components": {
         "algorithm": "a11y-components-v1",
         "parentName": "be2f7ad3cd26d15120d9da3227e6f002c38a7274ed958ad5ab4fec32b618bafe",
@@ -54,7 +33,7 @@
         "algorithm": "a11y-neighborhood-v2",
         "hash": "d498e63cb85a5c17c76b51b0ee49c1ae8cb5768397545de44dce98ae15b841bd"
       },
-      "intentDigest": "c4ac1134aad2ce8baca4f21e19d761cf3e59d1202759143e7444df2d08bc9091",
+      "intentDigest": "220460bed21ce466390583ce64f1194d2c043d7be1a1213695595f29093c07ac",
       "kind": "element",
       "locator": {
         "name": "now",
@@ -138,7 +117,7 @@
         "algorithm": "a11y-neighborhood-v2",
         "hash": "264a38a7377b2ebe67cfcb29fc8a6f173f09c683c830ed3ffa2433ba4c717215"
       },
-      "intentDigest": "6726faf4f6e7913c53a4ae6e2272a422248d5124795ab9d51a3d0891f7970b1e",
+      "intentDigest": "47cac13adc63a695d173bd2f2d28174767ee4f081822306ba746e77320fcd818",
       "kind": "element",
       "locator": {
         "name": "Update",
@@ -147,7 +126,7 @@
       },
       "provenance": "quoted-match"
     },
-    "fill-memo-editor": {
+    "fill-memo": {
       "components": {
         "algorithm": "a11y-components-v1",
         "parentName": "be2f7ad3cd26d15120d9da3227e6f002c38a7274ed958ad5ab4fec32b618bafe",
@@ -159,31 +138,7 @@
         "algorithm": "a11y-neighborhood-v2",
         "hash": "37158f5623311a6cae9424551667e5be5276a32b37010cb90eaefeca264aec55"
       },
-      "intentDigest": "351302b6089a8c3f4feba0b010e2eb970276c9663e79ee01f2eaf5a3db554d53",
-      "kind": "element",
-      "locator": {
-        "name": "",
-        "role": "textbox",
-        "strategy": "accessibility"
-      },
-      "provenance": "ai-proposed"
-    },
-    "fill-memo-text": {
-      "components": {
-        "algorithm": "a11y-components-v1",
-        "parentName": "be2f7ad3cd26d15120d9da3227e6f002c38a7274ed958ad5ab4fec32b618bafe",
-        "siblingAfterName": "4a13f3d28a00a3f888540e05859c8d08e20a50cd3b77f0b51fe3401aa8d343c7",
-        "siblingBeforeName": "dbb082e858a2457e6ca77f3b7222c89e44517004374fa843cad16fa149d91ed8",
-        "structure": "4bef9d8b0d4ac48f5c122664edd0bebcecf33c8afa5fae606cdf304cbceab85a"
-      },
-      "fingerprint": {
-        "algorithm": "a11y-neighborhood-v2",
-        "hash": "c6347ebed3a46cdcaa79eefdcad0677be96105ffa4b0cb322fb314d88de5a8bf"
-      },
-      "ignoredNames": [
-        "siblingBefore"
-      ],
-      "intentDigest": "ecf72233de31fc408aa9090ed51cb32c8b9016823bcd686baa4cefbfae956107",
+      "intentDigest": "c23dba24555f5a853969f6f14d77a72cd65fe75d54e0dc8d88e5f83fc8485c58",
       "kind": "element",
       "locator": {
         "name": "",
@@ -204,7 +159,7 @@
         "algorithm": "a11y-neighborhood-v2",
         "hash": "5ddd8e6bb92aff820daac95456998be29d4ea9d7cc94a4543d9e31e3cbecd52a"
       },
-      "intentDigest": "5ab0808f4a2b30a8078324ddd36d1aa33c28c8a838c87207c328b2de91ebc70d",
+      "intentDigest": "98a9ba978307f5866f66a8fab275ba88a77338a4d3815c090ca1c3156d5cdeae",
       "kind": "element",
       "locator": {
         "name": "Password",
@@ -213,7 +168,7 @@
       },
       "provenance": "ai-proposed"
     },
-    "fill-search-box": {
+    "fill-search": {
       "components": {
         "algorithm": "a11y-components-v1",
         "parentName": "fa8f9bd7f7b6bb6c7d2c3a0db0b72e5dfb8a9888bb9b39694baf3e2ad09eb397",
@@ -225,10 +180,34 @@
         "algorithm": "a11y-neighborhood-v2",
         "hash": "95241027e7a2d649c3aa38c2dc065bfbd0fa5cf0a27a12436891149c7a8c941e"
       },
-      "intentDigest": "1b082f47d466d9398f83c719b7a6b63c7effd93ed334a846cb3862490cc471ea",
+      "intentDigest": "7927171fa4491d7fc87747ab58340e17af6025aff53a79464929a3c7617d322f",
       "kind": "element",
       "locator": {
         "name": "Search Memos",
+        "role": "textbox",
+        "strategy": "accessibility"
+      },
+      "provenance": "ai-proposed"
+    },
+    "fill-updated-memo": {
+      "components": {
+        "algorithm": "a11y-components-v1",
+        "parentName": "be2f7ad3cd26d15120d9da3227e6f002c38a7274ed958ad5ab4fec32b618bafe",
+        "siblingAfterName": "4a13f3d28a00a3f888540e05859c8d08e20a50cd3b77f0b51fe3401aa8d343c7",
+        "siblingBeforeName": "47acfe1e64e04e365a913de686d41d4f2e98cdb45a32f32c30f91644a56fe10e",
+        "structure": "4bef9d8b0d4ac48f5c122664edd0bebcecf33c8afa5fae606cdf304cbceab85a"
+      },
+      "fingerprint": {
+        "algorithm": "a11y-neighborhood-v2",
+        "hash": "bb522938425d95dbb6f55c48425cc8db61787b6d2124b0c7744668bd51c28d45"
+      },
+      "ignoredNames": [
+        "siblingBefore"
+      ],
+      "intentDigest": "5bbb7fa3295ff02c8f0ce9300f73c57aa94accdfaf19a56e80ac22beb8f858a0",
+      "kind": "element",
+      "locator": {
+        "name": "",
         "role": "textbox",
         "strategy": "accessibility"
       },
@@ -246,7 +225,7 @@
         "algorithm": "a11y-neighborhood-v2",
         "hash": "f34378aac0c5e319f78db6becf67f1636d116c38dca19b7b00860b37d10e85d0"
       },
-      "intentDigest": "6820799291daa0164592612fb8bc431b6710a2e4520eb9e5dcf23f96da1af02b",
+      "intentDigest": "e2de7902b3c9b773c9f035101e1ed51ff1853581f556cfeeb17ed1f297723c92",
       "kind": "element",
       "locator": {
         "name": "Username",
@@ -255,7 +234,28 @@
       },
       "provenance": "ai-proposed"
     },
-    "press-enter-search": {
+    "open-memo-menu": {
+      "components": {
+        "algorithm": "a11y-components-v1",
+        "parentName": "be2f7ad3cd26d15120d9da3227e6f002c38a7274ed958ad5ab4fec32b618bafe",
+        "siblingAfterName": "72b246d98429621213e8e53a70c43becea58c61af8962842dc05284794ff68c7",
+        "siblingBeforeName": "b7ef50b8f9801411e98469b65befeb04cc2cdb34983251f24202c0200859ad99",
+        "structure": "53c33a5a3ed76813b838abdae54797c1f416cafc23c188711c70ee4969360987"
+      },
+      "fingerprint": {
+        "algorithm": "a11y-neighborhood-v2",
+        "hash": "971f9434c80d588488ddffda0ca32bc505ed01a8d49a930fb9dc6aca144ac305"
+      },
+      "intentDigest": "551c9f057ae1f0eb1041eb8aa586d5fc69fd446a9b9a9cee713389a1791f672a",
+      "kind": "element",
+      "locator": {
+        "name": "More",
+        "role": "button",
+        "strategy": "accessibility"
+      },
+      "provenance": "ai-proposed"
+    },
+    "press-search-enter": {
       "components": {
         "algorithm": "a11y-components-v1",
         "parentName": "fa8f9bd7f7b6bb6c7d2c3a0db0b72e5dfb8a9888bb9b39694baf3e2ad09eb397",
@@ -267,7 +267,7 @@
         "algorithm": "a11y-neighborhood-v2",
         "hash": "95241027e7a2d649c3aa38c2dc065bfbd0fa5cf0a27a12436891149c7a8c941e"
       },
-      "intentDigest": "0c3d1aabf8449f4c4fe4efcf4317a311d1fb8664dad798a7f16918ba90690424",
+      "intentDigest": "d76a210b24778a64be7c8e6afbdbe7a4326a875e12272acd720c3c031ed58d1c",
       "kind": "element",
       "locator": {
         "name": "Search Memos",
@@ -277,6 +277,6 @@
       "provenance": "ai-proposed"
     }
   },
-  "planDigest": "9bfbb3626732da3bb3d73a9821d8d179d816a17683939323af4891a4d7a36fa0",
+  "planDigest": "e8c2f689a3291ad263d4d029da86fe55536e3ca9d4d52e86f46c238571ec9d56",
   "schemaVersion": 5
 }

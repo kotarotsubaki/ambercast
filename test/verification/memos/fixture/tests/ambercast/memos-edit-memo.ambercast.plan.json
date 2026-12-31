@@ -5,17 +5,17 @@
         "elementIntentPolicyRevision": 1,
         "generatedPlanResponseLocalContract": "c531ed095c2b3b48760bea36e6ee566438c5da5f95a8f120d104ab0ec6417ccc",
         "generatedPlanResponseSchema": "0f7cf68f9f6b1c5244273b99cecbcc2a4b9d03f8d7c470592c725d7217bd2c64",
-        "generatorPromptTemplate": "35ffade719a6bd62db243d57fa76c10ca83f7df17da82d92b8e7250b433429c5",
+        "generatorPromptTemplate": "1528aee573512dc51a4b1ce43c1f6df10955343a98519a13faafa356fc10ece5",
         "generatorSecretPolicyRevision": 5,
-        "generatorTaskInstruction": "730ab212ad679bc42a03e56a6cc5f9247d586b0dbdda4e5fa14f4996c1a50180",
+        "generatorTaskInstruction": "1aa181e0a558cd7a081de00f389bddb64068a979fcd8ff537d2cdc6a5244bd20",
         "instructionCoveragePolicyRevision": 3
       },
-      "fingerprint": "2813562340845d7d78a8c46b0417ed2fac4571f88d2b270c388983c77af15020"
+      "fingerprint": "1591e1f8338d104553107126e5a220c7bc1fa6982564729ac1742cd2c98a4981"
     }
   },
   "schemaVersion": 5,
   "source": {
-    "inputsDigest": "38831aa23613764a08719e5872accd0cc44abd53d7eab40b469275ea83da0c5c"
+    "inputsDigest": "c2c966411e1f10a07527ea592cbc199a6e261b37942ea14e47cd3bec5e478466"
   },
   "steps": [
     {
@@ -29,7 +29,7 @@
       "action": "fill",
       "id": "fill-username",
       "intent": {
-        "description": "Username input on the sign-in page",
+        "description": "Username field on the sign-in page",
         "quote": {
           "sourceSpan": {
             "endColumn": 52,
@@ -43,7 +43,7 @@
         "sourceSpan": {
           "endColumn": 53,
           "endLine": 3,
-          "startColumn": 24,
+          "startColumn": 34,
           "startLine": 3
         }
       },
@@ -55,12 +55,12 @@
       "action": "fill-secret",
       "id": "fill-password",
       "intent": {
-        "description": "Password input on the sign-in page",
+        "description": "Password field on the sign-in page",
         "roleHint": "textbox",
         "sourceSpan": {
           "endColumn": 76,
           "endLine": 3,
-          "startColumn": 58,
+          "startColumn": 62,
           "startLine": 3
         }
       },
@@ -98,9 +98,9 @@
       "confirms": [
         "click-sign-in"
       ],
-      "id": "assert-save-button-visible",
+      "id": "assert-save-button",
       "intent": {
-        "description": "Save button is displayed after signing in",
+        "description": "Save button shown after signing in",
         "quote": {
           "sourceSpan": {
             "endColumn": 121,
@@ -114,7 +114,7 @@
         "sourceSpan": {
           "endColumn": 129,
           "endLine": 3,
-          "startColumn": 112,
+          "startColumn": 116,
           "startLine": 3
         }
       },
@@ -128,21 +128,21 @@
         "fill-password",
         "click-sign-in"
       ],
-      "id": "assert-verifier-visible",
+      "id": "assert-username",
       "kind": "assert",
       "target": "memos",
       "text": "verifier"
     },
     {
       "action": "fill",
-      "id": "fill-memo-editor",
+      "id": "fill-memo",
       "intent": {
-        "description": "Memo editor",
+        "description": "Memo editor text input",
         "roleHint": "textbox",
         "sourceSpan": {
           "endColumn": 52,
           "endLine": 4,
-          "startColumn": 37,
+          "startColumn": 41,
           "startLine": 4
         }
       },
@@ -178,7 +178,7 @@
     {
       "check": "text-visible",
       "confirms": [
-        "fill-memo-editor",
+        "fill-memo",
         "click-save"
       ],
       "id": "assert-memo-in-list",
@@ -204,14 +204,14 @@
     },
     {
       "action": "fill",
-      "id": "fill-search-box",
+      "id": "fill-search",
       "intent": {
         "description": "Search box",
         "roleHint": "textbox",
         "sourceSpan": {
           "endColumn": 82,
           "endLine": 5,
-          "startColumn": 68,
+          "startColumn": 72,
           "startLine": 5
         }
       },
@@ -221,14 +221,14 @@
     },
     {
       "action": "press",
-      "id": "press-enter-search",
+      "id": "press-search-enter",
       "intent": {
-        "description": "Press Enter in the search box to run the search",
+        "description": "Search box",
         "roleHint": "textbox",
         "sourceSpan": {
           "endColumn": 98,
           "endLine": 5,
-          "startColumn": 87,
+          "startColumn": 72,
           "startLine": 5
         }
       },
@@ -240,8 +240,8 @@
       "check": "text-visible",
       "confirms": [
         "click-search",
-        "fill-search-box",
-        "press-enter-search"
+        "fill-search",
+        "press-search-enter"
       ],
       "id": "assert-search-result",
       "kind": "assert",
@@ -250,9 +250,9 @@
     },
     {
       "action": "click",
-      "id": "click-now-button",
+      "id": "click-now",
       "intent": {
-        "description": "The \"now\" button of the only memo in the list, opening its page",
+        "description": "Button labelled now on the only memo in the list, which opens the memo page",
         "quote": {
           "sourceSpan": {
             "endColumn": 15,
@@ -264,9 +264,9 @@
         },
         "roleHint": "button",
         "sourceSpan": {
-          "endColumn": 40,
+          "endColumn": 52,
           "endLine": 6,
-          "startColumn": 7,
+          "startColumn": 11,
           "startLine": 6
         }
       },
@@ -275,9 +275,9 @@
     },
     {
       "action": "click",
-      "id": "click-memo-menu",
+      "id": "open-memo-menu",
       "intent": {
-        "description": "Menu of the memo",
+        "description": "Button that opens the menu of the memo",
         "roleHint": "button",
         "sourceSpan": {
           "endColumn": 96,
@@ -292,11 +292,11 @@
     {
       "check": "element-visible",
       "confirms": [
-        "click-memo-menu"
+        "open-memo-menu"
       ],
-      "id": "assert-edit-menu-item",
+      "id": "assert-edit-item",
       "intent": {
-        "description": "Edit menu item is displayed",
+        "description": "Edit menu item in the memo menu",
         "quote": {
           "sourceSpan": {
             "endColumn": 119,
@@ -310,7 +310,7 @@
         "sourceSpan": {
           "endColumn": 130,
           "endLine": 6,
-          "startColumn": 110,
+          "startColumn": 114,
           "startLine": 6
         }
       },
@@ -319,9 +319,9 @@
     },
     {
       "action": "click",
-      "id": "click-edit",
+      "id": "choose-edit",
       "intent": {
-        "description": "Edit menu item",
+        "description": "Edit menu item in the memo menu",
         "quote": {
           "sourceSpan": {
             "endColumn": 157,
@@ -345,11 +345,11 @@
     {
       "check": "element-visible",
       "confirms": [
-        "click-edit"
+        "choose-edit"
       ],
       "id": "assert-update-button",
       "intent": {
-        "description": "Update button is displayed",
+        "description": "Update button of the memo editor",
         "quote": {
           "sourceSpan": {
             "endColumn": 183,
@@ -363,7 +363,7 @@
         "sourceSpan": {
           "endColumn": 191,
           "endLine": 6,
-          "startColumn": 172,
+          "startColumn": 176,
           "startLine": 6
         }
       },
@@ -372,14 +372,14 @@
     },
     {
       "action": "fill",
-      "id": "fill-memo-text",
+      "id": "fill-updated-memo",
       "intent": {
-        "description": "Memo text editor",
+        "description": "Memo text input in edit mode",
         "roleHint": "textbox",
         "sourceSpan": {
-          "endColumn": 227,
+          "endColumn": 257,
           "endLine": 6,
-          "startColumn": 214,
+          "startColumn": 206,
           "startLine": 6
         }
       },
@@ -391,7 +391,7 @@
       "action": "click",
       "id": "click-update",
       "intent": {
-        "description": "Update button",
+        "description": "Update button of the memo editor",
         "quote": {
           "sourceSpan": {
             "endColumn": 275,
@@ -415,7 +415,7 @@
     {
       "check": "text-visible",
       "confirms": [
-        "fill-memo-text",
+        "fill-updated-memo",
         "click-update"
       ],
       "id": "assert-updated-text",

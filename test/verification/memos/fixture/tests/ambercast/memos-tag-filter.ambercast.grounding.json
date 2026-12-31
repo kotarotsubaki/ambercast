@@ -1,11 +1,18 @@
 {
   "entries": {
     "click-save": {
+      "components": {
+        "algorithm": "a11y-components-v1",
+        "parentName": "be2f7ad3cd26d15120d9da3227e6f002c38a7274ed958ad5ab4fec32b618bafe",
+        "siblingAfterName": "72b246d98429621213e8e53a70c43becea58c61af8962842dc05284794ff68c7",
+        "siblingBeforeName": "7217c4bab9b5bf08b606a8762708b5bd1a9963b56b590af057a38258aff84b56",
+        "structure": "6e919b5827d9917ca872edcd420e689ac20217744bf11e09e733c3ce613dc3fa"
+      },
       "fingerprint": {
         "algorithm": "a11y-neighborhood-v2",
         "hash": "0e90cdba83d2fae86e85a5c19ffa2d78267b11db4fade702efa5f4f217e92bfe"
       },
-      "intentDigest": "a2b4babe794db8b05b5bdfae101e748e0dcce082fa6e2d1c68abe5eda00dfcf2",
+      "intentDigest": "a6c58a2b432555cf4149f35c4f1613ab3ab549c0fd12280482ef7b7a2ad13b0a",
       "kind": "element",
       "locator": {
         "name": "Save",
@@ -15,11 +22,18 @@
       "provenance": "quoted-match"
     },
     "click-sign-in": {
+      "components": {
+        "algorithm": "a11y-components-v1",
+        "parentName": "be2f7ad3cd26d15120d9da3227e6f002c38a7274ed958ad5ab4fec32b618bafe",
+        "siblingAfterName": "72b246d98429621213e8e53a70c43becea58c61af8962842dc05284794ff68c7",
+        "siblingBeforeName": "9ffc6b04c432a388b779b6392ebb277363adf93e881a7104092a08b0fe93a772",
+        "structure": "58c497fe9f1cb77106d5238205b6917cfb80315ca4a1691bc68a8baad318f8e3"
+      },
       "fingerprint": {
         "algorithm": "a11y-neighborhood-v2",
         "hash": "3216f02a2bd4aebe457b7c25d6a8be79f1fcedc2f701d6ad4db0b4615f6d94e0"
       },
-      "intentDigest": "02041dbff4a945efc205294887f04406a0464815637ff283e7f4db0a4be4d8e7",
+      "intentDigest": "463e0bd31bacb9d23cfd35a4e4bc73582a2dee5af06afbe80c60ec123aa65f32",
       "kind": "element",
       "locator": {
         "name": "Sign in",
@@ -29,11 +43,18 @@
       "provenance": "quoted-match"
     },
     "click-tag": {
+      "components": {
+        "algorithm": "a11y-components-v1",
+        "parentName": "be2f7ad3cd26d15120d9da3227e6f002c38a7274ed958ad5ab4fec32b618bafe",
+        "siblingAfterName": "4a811594e0bce873e7e081af60513798580b47626862141f59bf223806fd71e8",
+        "siblingBeforeName": "f546dc87ae843d1b922e4267d325edbb76f0cbf62435a036779551d0e14fb406",
+        "structure": "9c1066f594b4d3dfb06343707055d59865a9da5d4b159b5294a54e5dafb664d6"
+      },
       "fingerprint": {
         "algorithm": "a11y-neighborhood-v2",
         "hash": "af6c1695dced618a43abdb411ee2ac6868f013b43aba71d09f7d73d5aedab0d5"
       },
-      "intentDigest": "f598d49ab0efd4d7505462e843197288fcd6a2a3359c2a9a0c26c489d2b65e6e",
+      "intentDigest": "745f753b9eb79be869bc4e7f573f3f322c20209a4c4b8fbf783d70328cf84181",
       "kind": "element",
       "locator": {
         "name": "#ambercasttag, 1 memos",
@@ -43,11 +64,18 @@
       "provenance": "ai-proposed"
     },
     "fill-memo": {
+      "components": {
+        "algorithm": "a11y-components-v1",
+        "parentName": "be2f7ad3cd26d15120d9da3227e6f002c38a7274ed958ad5ab4fec32b618bafe",
+        "siblingAfterName": "4a13f3d28a00a3f888540e05859c8d08e20a50cd3b77f0b51fe3401aa8d343c7",
+        "siblingBeforeName": null,
+        "structure": "f2d04abe7810be38825a8ca1d992e817ee26cd8b04371d2e9fec7fe7b89492a4"
+      },
       "fingerprint": {
         "algorithm": "a11y-neighborhood-v2",
         "hash": "37158f5623311a6cae9424551667e5be5276a32b37010cb90eaefeca264aec55"
       },
-      "intentDigest": "ab6b2838707c7c04df7d094f317c9993e8fcca4a274cec376b106c5b588896ef",
+      "intentDigest": "909ce58e695a7f07281dc17b45a26aafa4e70b9541be4a019719dfeb8bce7df1",
       "kind": "element",
       "locator": {
         "name": "",
@@ -57,11 +85,18 @@
       "provenance": "ai-proposed"
     },
     "fill-password": {
+      "components": {
+        "algorithm": "a11y-components-v1",
+        "parentName": "be2f7ad3cd26d15120d9da3227e6f002c38a7274ed958ad5ab4fec32b618bafe",
+        "siblingAfterName": "91df666f5da3d3676aaf1dca9463fcd0d8ed6bf448c671542e93b08500f945ec",
+        "siblingBeforeName": "9ffc6b04c432a388b779b6392ebb277363adf93e881a7104092a08b0fe93a772",
+        "structure": "661cf2b370401a3a34c4bb42ffc80189579682d4f82c6a35d2ea461445ca577c"
+      },
       "fingerprint": {
         "algorithm": "a11y-neighborhood-v2",
         "hash": "5ddd8e6bb92aff820daac95456998be29d4ea9d7cc94a4543d9e31e3cbecd52a"
       },
-      "intentDigest": "07d5713e386862849c6c5ad1a4cc4f46be700da201a7e3beb3456559d283281a",
+      "intentDigest": "53f8bcfc9b01685828ed4162f6701ff3401847346bb078ee16852312c1738e46",
       "kind": "element",
       "locator": {
         "name": "Password",
@@ -71,11 +106,18 @@
       "provenance": "ai-proposed"
     },
     "fill-username": {
+      "components": {
+        "algorithm": "a11y-components-v1",
+        "parentName": "be2f7ad3cd26d15120d9da3227e6f002c38a7274ed958ad5ab4fec32b618bafe",
+        "siblingAfterName": "f95430babbbfd94f5584dd59a1535cb9d414960abc5820ec2a9a440284c2fefe",
+        "siblingBeforeName": "3c7ea0a09a06316778c8b19b72c72530b844d0e76fb920b6c1016a29d52c6e57",
+        "structure": "fc707fe5a9acb0258a9a759883c5003e43800010476b5e84cd7ee95cd8031617"
+      },
       "fingerprint": {
         "algorithm": "a11y-neighborhood-v2",
         "hash": "f34378aac0c5e319f78db6becf67f1636d116c38dca19b7b00860b37d10e85d0"
       },
-      "intentDigest": "8146a9133a99a7fadcf02a00eecc19cbce0b8e484e91bff96abcf89e23020006",
+      "intentDigest": "11a5e1748e766558382f08f15dcd44b6e0f2b39f012c43b392cf2ef4bc59aeef",
       "kind": "element",
       "locator": {
         "name": "Username",
@@ -85,6 +127,6 @@
       "provenance": "ai-proposed"
     }
   },
-  "planDigest": "21c3ae1fdc2fe6acde6dcc9c94e3ef3a55181d6e3d068da5915cbe6fe8336615",
-  "schemaVersion": 4
+  "planDigest": "0fe9ef3d8f3be9eb493ada98c9218b7ae950ad5a30e9149dfcbe438d0e97eea0",
+  "schemaVersion": 5
 }

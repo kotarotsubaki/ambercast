@@ -1,11 +1,18 @@
 {
   "entries": {
     "click-save": {
+      "components": {
+        "algorithm": "a11y-components-v1",
+        "parentName": "be2f7ad3cd26d15120d9da3227e6f002c38a7274ed958ad5ab4fec32b618bafe",
+        "siblingAfterName": "72b246d98429621213e8e53a70c43becea58c61af8962842dc05284794ff68c7",
+        "siblingBeforeName": "7217c4bab9b5bf08b606a8762708b5bd1a9963b56b590af057a38258aff84b56",
+        "structure": "a482190721d49f9a2dab4f080a2c0d75294ee54f4f4702300c6182e9fc66f413"
+      },
       "fingerprint": {
         "algorithm": "a11y-neighborhood-v2",
         "hash": "8a3604d138f149b3387965d2c4c6dda1533bcc2e53e070f76952a5e7e95deec0"
       },
-      "intentDigest": "07cefcac6360bf583c7f010753c951def8729085920f497e498fc2560959b1f3",
+      "intentDigest": "6702fa15249b706f48a6590c016817f570219f92431277bc2f587e6331125feb",
       "kind": "element",
       "locator": {
         "name": "Save",
@@ -15,11 +22,18 @@
       "provenance": "quoted-match"
     },
     "click-sign-in": {
+      "components": {
+        "algorithm": "a11y-components-v1",
+        "parentName": "be2f7ad3cd26d15120d9da3227e6f002c38a7274ed958ad5ab4fec32b618bafe",
+        "siblingAfterName": "72b246d98429621213e8e53a70c43becea58c61af8962842dc05284794ff68c7",
+        "siblingBeforeName": "9ffc6b04c432a388b779b6392ebb277363adf93e881a7104092a08b0fe93a772",
+        "structure": "58c497fe9f1cb77106d5238205b6917cfb80315ca4a1691bc68a8baad318f8e3"
+      },
       "fingerprint": {
         "algorithm": "a11y-neighborhood-v2",
         "hash": "3216f02a2bd4aebe457b7c25d6a8be79f1fcedc2f701d6ad4db0b4615f6d94e0"
       },
-      "intentDigest": "463e0bd31bacb9d23cfd35a4e4bc73582a2dee5af06afbe80c60ec123aa65f32",
+      "intentDigest": "d3c10ada0fa9fa0498407f4df5d71c2f9325ef080be2c2f49d6d9ed12ac1c05f",
       "kind": "element",
       "locator": {
         "name": "Sign in",
@@ -29,11 +43,18 @@
       "provenance": "quoted-match"
     },
     "fill-memo": {
+      "components": {
+        "algorithm": "a11y-components-v1",
+        "parentName": "be2f7ad3cd26d15120d9da3227e6f002c38a7274ed958ad5ab4fec32b618bafe",
+        "siblingAfterName": "4a13f3d28a00a3f888540e05859c8d08e20a50cd3b77f0b51fe3401aa8d343c7",
+        "siblingBeforeName": null,
+        "structure": "f2d04abe7810be38825a8ca1d992e817ee26cd8b04371d2e9fec7fe7b89492a4"
+      },
       "fingerprint": {
         "algorithm": "a11y-neighborhood-v2",
         "hash": "37158f5623311a6cae9424551667e5be5276a32b37010cb90eaefeca264aec55"
       },
-      "intentDigest": "e2db2fd599b39e06bdfe2d2fbfffe976dd90dab6292109288108b844c20da1d7",
+      "intentDigest": "fa4d01bb7d49c85e98b5ec85c09cc5da112c3bcd828deab9a6eb7a397c7c68fe",
       "kind": "element",
       "locator": {
         "name": "",
@@ -43,11 +64,18 @@
       "provenance": "ai-proposed"
     },
     "fill-password": {
+      "components": {
+        "algorithm": "a11y-components-v1",
+        "parentName": "be2f7ad3cd26d15120d9da3227e6f002c38a7274ed958ad5ab4fec32b618bafe",
+        "siblingAfterName": "91df666f5da3d3676aaf1dca9463fcd0d8ed6bf448c671542e93b08500f945ec",
+        "siblingBeforeName": "9ffc6b04c432a388b779b6392ebb277363adf93e881a7104092a08b0fe93a772",
+        "structure": "661cf2b370401a3a34c4bb42ffc80189579682d4f82c6a35d2ea461445ca577c"
+      },
       "fingerprint": {
         "algorithm": "a11y-neighborhood-v2",
         "hash": "5ddd8e6bb92aff820daac95456998be29d4ea9d7cc94a4543d9e31e3cbecd52a"
       },
-      "intentDigest": "9bec6a29a6e2c195e1252b1244fa03ed5cee7936ac6ae7be60d541ef54d776ea",
+      "intentDigest": "5ab0808f4a2b30a8078324ddd36d1aa33c28c8a838c87207c328b2de91ebc70d",
       "kind": "element",
       "locator": {
         "name": "Password",
@@ -57,11 +85,18 @@
       "provenance": "ai-proposed"
     },
     "fill-username": {
+      "components": {
+        "algorithm": "a11y-components-v1",
+        "parentName": "be2f7ad3cd26d15120d9da3227e6f002c38a7274ed958ad5ab4fec32b618bafe",
+        "siblingAfterName": "f95430babbbfd94f5584dd59a1535cb9d414960abc5820ec2a9a440284c2fefe",
+        "siblingBeforeName": "3c7ea0a09a06316778c8b19b72c72530b844d0e76fb920b6c1016a29d52c6e57",
+        "structure": "fc707fe5a9acb0258a9a759883c5003e43800010476b5e84cd7ee95cd8031617"
+      },
       "fingerprint": {
         "algorithm": "a11y-neighborhood-v2",
         "hash": "f34378aac0c5e319f78db6becf67f1636d116c38dca19b7b00860b37d10e85d0"
       },
-      "intentDigest": "c19e1a4ceaed0117ed4f691335a6e890a18297b84ed94b8b6e795db4a27f4ac1",
+      "intentDigest": "60178f48e1ca32656e26eafd45219419bfc3178dd827c9f3cef4845bbd15d70a",
       "kind": "element",
       "locator": {
         "name": "Username",
@@ -71,6 +106,6 @@
       "provenance": "ai-proposed"
     }
   },
-  "planDigest": "6d77091120ac4400b4d26333e6cab5c831754ebfbe3be50727ef71ce735e57e0",
-  "schemaVersion": 4
+  "planDigest": "6318fa689ba630b3892b99964c9246969641c6a128e6bf26dba844067f8d091a",
+  "schemaVersion": 5
 }

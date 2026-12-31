@@ -5,17 +5,17 @@
         "elementIntentPolicyRevision": 1,
         "generatedPlanResponseLocalContract": "c531ed095c2b3b48760bea36e6ee566438c5da5f95a8f120d104ab0ec6417ccc",
         "generatedPlanResponseSchema": "0f7cf68f9f6b1c5244273b99cecbcc2a4b9d03f8d7c470592c725d7217bd2c64",
-        "generatorPromptTemplate": "35ffade719a6bd62db243d57fa76c10ca83f7df17da82d92b8e7250b433429c5",
+        "generatorPromptTemplate": "1528aee573512dc51a4b1ce43c1f6df10955343a98519a13faafa356fc10ece5",
         "generatorSecretPolicyRevision": 5,
-        "generatorTaskInstruction": "730ab212ad679bc42a03e56a6cc5f9247d586b0dbdda4e5fa14f4996c1a50180",
+        "generatorTaskInstruction": "1aa181e0a558cd7a081de00f389bddb64068a979fcd8ff537d2cdc6a5244bd20",
         "instructionCoveragePolicyRevision": 3
       },
-      "fingerprint": "2813562340845d7d78a8c46b0417ed2fac4571f88d2b270c388983c77af15020"
+      "fingerprint": "1591e1f8338d104553107126e5a220c7bc1fa6982564729ac1742cd2c98a4981"
     }
   },
   "schemaVersion": 5,
   "source": {
-    "inputsDigest": "a9032eb572746844ea19c8aa62fc41c0cbef98446570b7738e94dac1d53a0d64"
+    "inputsDigest": "943077a3b31cfdc388120680a6481b2c2e94d8d05a428b57e47d6ee64c3952ac"
   },
   "steps": [
     {
@@ -29,12 +29,12 @@
       "action": "fill",
       "id": "fill-username",
       "intent": {
-        "description": "Username input on the sign-in page",
+        "description": "Username input field on the sign-in page",
         "roleHint": "textbox",
         "sourceSpan": {
           "endColumn": 53,
           "endLine": 3,
-          "startColumn": 30,
+          "startColumn": 24,
           "startLine": 3
         }
       },
@@ -46,12 +46,12 @@
       "action": "fill-secret",
       "id": "fill-password",
       "intent": {
-        "description": "Password input on the sign-in page",
+        "description": "Password input field on the sign-in page",
         "roleHint": "textbox",
         "sourceSpan": {
           "endColumn": 76,
           "endLine": 3,
-          "startColumn": 58,
+          "startColumn": 62,
           "startLine": 3
         }
       },
@@ -89,9 +89,9 @@
       "confirms": [
         "click-sign-in"
       ],
-      "id": "assert-save-visible",
+      "id": "assert-save-button",
       "intent": {
-        "description": "Save button is displayed after signing in",
+        "description": "Save button shown after signing in",
         "quote": {
           "sourceSpan": {
             "endColumn": 121,
@@ -103,9 +103,9 @@
         },
         "roleHint": "button",
         "sourceSpan": {
-          "endColumn": 142,
+          "endColumn": 143,
           "endLine": 3,
-          "startColumn": 112,
+          "startColumn": 100,
           "startLine": 3
         }
       },
@@ -119,7 +119,7 @@
         "fill-password",
         "click-sign-in"
       ],
-      "id": "assert-username-visible",
+      "id": "assert-username",
       "kind": "assert",
       "target": "memos",
       "text": "verifier"
@@ -133,7 +133,7 @@
         "sourceSpan": {
           "endColumn": 54,
           "endLine": 4,
-          "startColumn": 6,
+          "startColumn": 1,
           "startLine": 4
         }
       },
@@ -145,7 +145,7 @@
       "action": "click",
       "id": "click-save",
       "intent": {
-        "description": "Save button for the memo",
+        "description": "Save button of the memo editor",
         "quote": {
           "sourceSpan": {
             "endColumn": 70,
@@ -173,7 +173,7 @@
         "description": "Search button in the sidebar",
         "roleHint": "button",
         "sourceSpan": {
-          "endColumn": 39,
+          "endColumn": 40,
           "endLine": 5,
           "startColumn": 1,
           "startLine": 5
@@ -187,11 +187,10 @@
       "id": "fill-search",
       "intent": {
         "description": "Search box",
-        "roleHint": "textbox",
         "sourceSpan": {
           "endColumn": 32,
           "endLine": 6,
-          "startColumn": 6,
+          "startColumn": 1,
           "startLine": 6
         }
       },
@@ -201,11 +200,11 @@
     },
     {
       "action": "press",
-      "id": "press-enter-search",
+      "id": "press-enter",
       "intent": {
-        "description": "Press Enter in the search box to run the search",
+        "description": "Search box, to submit the search",
         "sourceSpan": {
-          "endColumn": 48,
+          "endColumn": 49,
           "endLine": 6,
           "startColumn": 37,
           "startLine": 6
@@ -219,12 +218,9 @@
       "check": "text-visible",
       "confirms": [
         "fill-memo",
-        "click-save",
-        "click-search",
-        "fill-search",
-        "press-enter-search"
+        "click-save"
       ],
-      "id": "assert-memo-found",
+      "id": "assert-search-result",
       "kind": "assert",
       "target": "memos",
       "text": "ambercast searchable kiwi"

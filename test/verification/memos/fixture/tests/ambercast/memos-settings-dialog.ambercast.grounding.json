@@ -1,6 +1,13 @@
 {
   "entries": {
-    "click-cancel": {
+    "cancel-dialog": {
+      "components": {
+        "algorithm": "a11y-components-v1",
+        "parentName": "599c6ce2e47d2b3f36dccba9cc16d80cc6c3c6cfa82f804ff32c9e2b87845d9d",
+        "siblingAfterName": "eddf3b3b1c019193429ed38302cbb003ba4c65f7f1b9e3a3a0c36187a43e8745",
+        "siblingBeforeName": "f42f2558723a4bb36377f3e180bcdf877e2bb8b51bb0926cc795cb2a3619e34a",
+        "structure": "4d04b95a3476b054c03fce56939503a42bf94285eba062ec676a0373d911f6e0"
+      },
       "fingerprint": {
         "algorithm": "a11y-neighborhood-v2",
         "hash": "fc04ba8d5b0d1deacf419d6e5aa5f67a5965c42aad4f0353eeaf9411f07901b5"
@@ -15,6 +22,13 @@
       "provenance": "quoted-match"
     },
     "click-sign-in": {
+      "components": {
+        "algorithm": "a11y-components-v1",
+        "parentName": "be2f7ad3cd26d15120d9da3227e6f002c38a7274ed958ad5ab4fec32b618bafe",
+        "siblingAfterName": "72b246d98429621213e8e53a70c43becea58c61af8962842dc05284794ff68c7",
+        "siblingBeforeName": "9ffc6b04c432a388b779b6392ebb277363adf93e881a7104092a08b0fe93a772",
+        "structure": "58c497fe9f1cb77106d5238205b6917cfb80315ca4a1691bc68a8baad318f8e3"
+      },
       "fingerprint": {
         "algorithm": "a11y-neighborhood-v2",
         "hash": "3216f02a2bd4aebe457b7c25d6a8be79f1fcedc2f701d6ad4db0b4615f6d94e0"
@@ -29,11 +43,18 @@
       "provenance": "quoted-match"
     },
     "fill-password": {
+      "components": {
+        "algorithm": "a11y-components-v1",
+        "parentName": "be2f7ad3cd26d15120d9da3227e6f002c38a7274ed958ad5ab4fec32b618bafe",
+        "siblingAfterName": "91df666f5da3d3676aaf1dca9463fcd0d8ed6bf448c671542e93b08500f945ec",
+        "siblingBeforeName": "9ffc6b04c432a388b779b6392ebb277363adf93e881a7104092a08b0fe93a772",
+        "structure": "661cf2b370401a3a34c4bb42ffc80189579682d4f82c6a35d2ea461445ca577c"
+      },
       "fingerprint": {
         "algorithm": "a11y-neighborhood-v2",
         "hash": "5ddd8e6bb92aff820daac95456998be29d4ea9d7cc94a4543d9e31e3cbecd52a"
       },
-      "intentDigest": "afe440869c3c091de2e23a43bc469357dd172707e2c6e8bc55b4a8eb48ee21ba",
+      "intentDigest": "5ab0808f4a2b30a8078324ddd36d1aa33c28c8a838c87207c328b2de91ebc70d",
       "kind": "element",
       "locator": {
         "name": "Password",
@@ -43,11 +64,18 @@
       "provenance": "ai-proposed"
     },
     "fill-username": {
+      "components": {
+        "algorithm": "a11y-components-v1",
+        "parentName": "be2f7ad3cd26d15120d9da3227e6f002c38a7274ed958ad5ab4fec32b618bafe",
+        "siblingAfterName": "f95430babbbfd94f5584dd59a1535cb9d414960abc5820ec2a9a440284c2fefe",
+        "siblingBeforeName": "3c7ea0a09a06316778c8b19b72c72530b844d0e76fb920b6c1016a29d52c6e57",
+        "structure": "fc707fe5a9acb0258a9a759883c5003e43800010476b5e84cd7ee95cd8031617"
+      },
       "fingerprint": {
         "algorithm": "a11y-neighborhood-v2",
         "hash": "f34378aac0c5e319f78db6becf67f1636d116c38dca19b7b00860b37d10e85d0"
       },
-      "intentDigest": "9299c76d61f9dccd71acadfe19c7401611fe60314c76c815d7f8af6fce80938d",
+      "intentDigest": "db86f0131ce92cf0298d30b07787c12ff90ca7704cf7b6f74c6dec8f0ef26882",
       "kind": "element",
       "locator": {
         "name": "Username",
@@ -56,12 +84,19 @@
       },
       "provenance": "ai-proposed"
     },
-    "go-settings": {
+    "go-to-settings": {
+      "components": {
+        "algorithm": "a11y-components-v1",
+        "parentName": "56bab8081b12060719cdbad1db8c6da56c254ade897fe8ac9b78c7d597ef1f5b",
+        "siblingAfterName": "72b246d98429621213e8e53a70c43becea58c61af8962842dc05284794ff68c7",
+        "siblingBeforeName": "01163b0b06b575da0d304ad6c0790996067ea0e0af00ba868e7e2d1ead879ec6",
+        "structure": "8b2e5364e2f82cbaa395f1ec09447dba2e941d8209c9822cefabe4da4670913c"
+      },
       "fingerprint": {
         "algorithm": "a11y-neighborhood-v2",
         "hash": "ad705c6f6a6fbf7a06a00f5bf377461369176d1e35f40be680035051d4713a98"
       },
-      "intentDigest": "ca8be40ff39b97d13fed25f840a138b7b37ffd9ff70621a10eaff9eee599713b",
+      "intentDigest": "410f49f0dbf850a22b0612e13b77777ecc73907602aa819526f0f4985e0f9ab9",
       "kind": "element",
       "locator": {
         "name": "Settings",
@@ -71,11 +106,18 @@
       "provenance": "ai-proposed"
     },
     "open-edit-dialog": {
+      "components": {
+        "algorithm": "a11y-components-v1",
+        "parentName": "be2f7ad3cd26d15120d9da3227e6f002c38a7274ed958ad5ab4fec32b618bafe",
+        "siblingAfterName": "5c5e306ca909599cf0c815c16ce455e6d969ddcf6b95e0061470a80e28a8bd5c",
+        "siblingBeforeName": "8159df160544c91611b6d897565fb1898ec234e7f820847c7831695aaece7cba",
+        "structure": "6b6d2ad2557607d4addbb23ec7f0774aeb8d2a380efa9f368a9b27e8a29a57e6"
+      },
       "fingerprint": {
         "algorithm": "a11y-neighborhood-v2",
         "hash": "987688d2892d0160f20dd8a1892cebe3a91998e0a03dcdb67c1b1b9fec1a8b24"
       },
-      "intentDigest": "5a6b6dd54459d58f621bd11a4672c3216f5e9c4c84cef09d25a77f9778de5dc5",
+      "intentDigest": "047bedaaff075bb09935f6e40cdf6c6e41cb97bd955da6ddbfdad6b1ac6bd2f2",
       "kind": "element",
       "locator": {
         "name": "Edit",
@@ -85,11 +127,18 @@
       "provenance": "quoted-match"
     },
     "open-user-menu": {
+      "components": {
+        "algorithm": "a11y-components-v1",
+        "parentName": "be2f7ad3cd26d15120d9da3227e6f002c38a7274ed958ad5ab4fec32b618bafe",
+        "siblingAfterName": null,
+        "siblingBeforeName": "036e05464ad0e69cd4480a42c3164262f8b826e35f2bcde6adf06de77d86849f",
+        "structure": "d1de115f224feb1c21e1d95472a9f247ec6dbc8537e56ba35271aabd926fd167"
+      },
       "fingerprint": {
         "algorithm": "a11y-neighborhood-v2",
         "hash": "bb0721e0f24a66dc6e1ae8fb406450ae701715acd7af1fb4beb6d1b29d87b4af"
       },
-      "intentDigest": "3c682e294212f805956413a279608cf7118d58070d6dbcbf392aedf0a069d2d6",
+      "intentDigest": "bb2513abb5e08d25abb247e2187071125259c819d9a0fa0548eff05d25db040c",
       "kind": "element",
       "locator": {
         "name": "verifier, More",
@@ -99,6 +148,6 @@
       "provenance": "quoted-match"
     }
   },
-  "planDigest": "994c7b0a5e0c1d04559c323237f568afa0fb3f6ded61f2c0440aa30ce2cb7b13",
-  "schemaVersion": 4
+  "planDigest": "1760f2fb012c04301a090315f3f649fa38156ff66af29beeb64bb37b026e632e",
+  "schemaVersion": 5
 }

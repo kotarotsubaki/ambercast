@@ -7,6 +7,27 @@ description: 记录 ambercast 各版本中用户可见的产品行为与公共�
 
 0.3.0 与 0.3.1 没有产品条目，所以不设章节。0.4.0 通过三次生产者包修订使既有执行计划过期，所以也不设章节。这三次修订是 `generatorSecretPolicy` 2 → 3 → 4 与 `instructionCoveragePolicy` 1 → 2。早期版本的执行计划需用 `ambercast generate` 重新生成。这些版本的其他条目也见仓库中的 `CHANGELOG.md`。
 
+## 0.13.0 版本 {#release-0130}
+
+发布日期：2026-12-31。报告 schema 3.16。
+
+| 类别 | 用户可见变更 |
+| --- | --- |
+| BREAKING | 当执行计划没有建立提示词要求的浏览器状态时，`generate` 会要求给出警告。生成器指纹随之改变，现有执行计划全部过期。 |
+| BREAKING | `generate` 和 `heal` 拒绝写错捕获值引用的执行计划。引用格式为 `{{run.<name>}}`。早期版本的执行计划会过期。 |
+| Feature | 已完成的 `heal` 结果包含 `repairProposal`。交互式 `heal` 会先显示拟议变更，再请求批准。 |
+| Feature | `GROUNDING_UNRESOLVED` 按失败情况给出提示，并带有可选字段 `suggestedFix`。 |
+| Feature | `AI_RESPONSE_INVALID` 错误带有 `hint`。 |
+| Fix | 对无法替换的捕获值引用，`run` 在实时 AI 步骤和已存储的轨迹中都会拒绝。 |
+
+0.13.0 版本声明了两项破坏性变更。
+
+请用 `ambercast generate` 重新生成过期的执行计划。然后运行 `ambercast run --resolve --update-cache` 重建定位缓存。步骤见[在不同版本间升级](/ambercast/zh-cn/how-to/upgrade/)。
+
+报告使用方须支持 3.16。
+
+回退到 0.12.0 后，由 0.13.0 生成的执行计划会过期。报告契约恢复为 3.14。
+
 ## 0.12.0 版本 {#release-0120}
 
 发布日期：2026-12-22。报告 schema 3.14。
@@ -275,10 +296,10 @@ ambercast 无法读取定位缓存 v2 或 v3。按 schema 验证报告的消费�
 
 加载状态不代表验证了身份。若需要登录，请重新创建状态文件并重新运行用例。仅 Cookie 过期不会触发警告。
 
-## 定位提示（未发布） {#grounding-hints}
+## 定位提示 {#grounding-hints}
 
 报告 3.15 在 `GROUNDING_UNRESOLVED` 详情中新增可选字段 `suggestedFix`。ambercast 为每个用例选择提示。报告使用方须支持 3.15。
 
-## 修复提案（未发布） {#repair-proposals}
+## 修复提案 {#repair-proposals}
 
 报告从 3.15 升至 3.16，已完成的 `heal` 结果必须包含 `repairProposal`。交互式 `heal` 会先显示拟议变更，再请求批准。如果无法生成变更摘要，则不显示拟议变更，直接请求批准。

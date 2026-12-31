@@ -2425,6 +2425,7 @@ Source: https://kotarotsubaki.github.io/ambercast/ja/reference/compatibility/
 | `0.11.0` | `5` | `5` | `a11y-neighborhood-v2` | `3.13` |
 | `0.11.1` | `5` | `5` | `a11y-neighborhood-v2` | `3.13` |
 | `0.12.0` | `5` | `5` | `a11y-neighborhood-v2` | `3.14` |
+| `0.13.0` | `5` | `5` | `a11y-neighborhood-v2` | `3.16` |
 
 表には 0.1.0、0.2.0、0.8.0 以降のすべてのリリース、計画またはグラウンディングのスキーマバージョンが変わった各リリースを載せる。最新リリースより後に `main` で変わったスキーマバージョンは、リリース時にこの表へ載る。現在公開中のスキーマは [JSON スキーマ](/ambercast/ja/reference/json-schemas/#publication-metadata) を参照する。
 
@@ -2481,7 +2482,7 @@ Source: https://kotarotsubaki.github.io/ambercast/ja/reference/compatibility/
 
 | パッケージ | 計画 | グラウンディング | レポート |
 | --- | --- | --- | --- |
-| 未リリース | `5` | `5` | `3.16` |
+| `0.13.0` | `5` | `5` | `3.16` |
 
 ---
 
@@ -2491,6 +2492,27 @@ Source: https://kotarotsubaki.github.io/ambercast/ja/reference/changelog/
 このページは、製品の動作と公開コントラクトに関するエントリだけを載せる。次の項目は載せない。リポジトリのアーキテクチャスキャナー、エージェントフック、ワークツリーのライフサイクル、lint 設定である。CI、テスト、ドキュメントサイト、プロジェクトのワークフローも載せない。
 
 リリース 0.3.0 と 0.3.1 は製品に関するエントリがないため、節を設けない。リリース 0.4.0 は、3 回のプロデューサーバンドル改訂で既存の計画（plan）を古い状態にしたため、節を設けない。その改訂は `generatorSecretPolicy` 2 → 3 → 4 と `instructionCoveragePolicy` 1 → 2 である。以前のリリースの計画は `ambercast generate` で再生成する。これらのリリースのほかのエントリは、リポジトリの `CHANGELOG.md` にも載っている。
+
+## リリース 0.13.0 {#release-0130}
+
+リリース日: 2026-12-31。レポートスキーマ 3.16。
+
+| 区分 | 変更内容 |
+| --- | --- |
+| BREAKING | プロンプトが要求するブラウザー状態を計画が用意しない場合、`generate` は警告を求める。ジェネレーターのフィンガープリントが変わるため、既存の計画はすべて stale になる。 |
+| BREAKING | `generate` と `heal` は、取得した値の参照を書き誤った計画を拒否する。参照の形式は `{{run.<name>}}` である。以前の版の計画は stale になる。 |
+| Feature | 完了した `heal` の行は `repairProposal` を持つ。対話モードの `heal` は承認を求める前に変更の要約を表示する。 |
+| Feature | `GROUNDING_UNRESOLVED` は失敗の状況に応じたヒントと、任意項目 `suggestedFix` を持つ。 |
+| Feature | `AI_RESPONSE_INVALID` のエラーは `hint` を持つ。 |
+| Fix | `run` は置き換えられない取得値の参照を、ライブ AI ステップと保存済みトレースの両方で拒否する。 |
+
+バージョン 0.13.0 には、宣言された破壊的変更が 2 件ある。
+
+stale になった計画は `ambercast generate` で再生成する。続けて `ambercast run --resolve --update-cache` でグラウンディングを作り直す。手順は[バージョン間のアップグレード](/ambercast/ja/how-to/upgrade/)を参照する。
+
+レポートの利用側は 3.16 に対応する。
+
+0.12.0 へ戻すと、0.13.0 で生成した計画は stale になる。レポートの契約は 3.14 に戻る。
 
 ## リリース 0.12.0 {#release-0120}
 
@@ -2762,11 +2784,11 @@ Source: https://kotarotsubaki.github.io/ambercast/ja/reference/changelog/
 
 状態の読み込みは認証の確認ではない。サインインが必要なら状態ファイルを作り直してケースを再実行する。Cookie の期限切れだけでは警告を出さない。
 
-## グラウンディングのヒント（未リリース） {#grounding-hints}
+## グラウンディングのヒント {#grounding-hints}
 
 レポート 3.15 では、`GROUNDING_UNRESOLVED` の詳細に任意項目 `suggestedFix` が加わる。ambercast はケースごとにヒントを選ぶ。レポートの利用側は 3.15 に対応する。
 
-## 修復の提案（未リリース） {#repair-proposals}
+## 修復の提案 {#repair-proposals}
 
 レポート 3.15 → 3.16 では、完了した `heal` の行に必須の `repairProposal` が加わる。 対話モードの `heal` は、適用の承認を求める前に変更の要約を表示する。変更の要約を作成できない場合は、表示せずに承認を求める。
 
@@ -2871,7 +2893,7 @@ Source: https://kotarotsubaki.github.io/ambercast/ja/reference/glossary/
 | `.runs` | `.runs` はデフォルトの `runsDir` の最終セグメントであり、独立して解決されるルートではない。 | 設定 / [ファイルレイアウト](/ambercast/ja/reference/file-layout/#run-artifacts) | コンパニオンアーティファクト |
 | `.test.md` | `.test.md` は、検出されたプロンプトパスがレイアウトマッピングを受け取るために必要な正確なサフィックスである。 | レイアウト解決ツール; [プロンプトファイルのフォーマット](/ambercast/ja/reference/prompt-format/#file-identity) | 任意のMarkdown |
 | `0.1.0` | `0.1.0` はリポジトリのチェンジログに記載されている2026-09-03のリリースを示す。 | [変更履歴](/ambercast/ja/reference/changelog/#release-010) | アーティファクトのスキーマバージョン |
-| `0.12.0` | `0.12.0` は、このリファレンス群が対象とする現在のパッケージバージョンである。 | パッケージ / [互換性と再生成](/ambercast/ja/reference/compatibility/#compatibility-table) | レポートの `3.14` |
+| `0.13.0` | `0.13.0` は、このリファレンス群が対象とする現在のパッケージバージョンである。 | パッケージ / [互換性と再生成](/ambercast/ja/reference/compatibility/#compatibility-table) | レポートの `3.16` |
 | `2 > 3 > 4 > 1 > 5 > 0` | `2 > 3 > 4 > 1 > 5 > 0` は、最も強い優先度から最も弱い優先度への固定されたプロセス終了コードの優先順位である。 | 終了コードセレクター; [終了コード](/ambercast/ja/reference/exit-codes/#aggregation-priority) | 数値順 |
 | `@ambercast-secret` | `@ambercast-secret` は拒否されるレガシープロンプト構文であり、計画 v3 のアーティファクトを再生成する前に除去する必要がある。 | プロンプトパーサー; [シークレットグラントの移行](/ambercast/ja/how-to/upgrade/#migrate-secret-grants) | シークレット参照 |
 | `AMBERCAST_AI_PROVIDER` | `AMBERCAST_AI_PROVIDER` は、環境変数によるプロバイダーのオーバーライドを指定する。 | 設定環境変数; [環境変数](/ambercast/ja/reference/environment-variables/#configuration) | CLI `--ai` |
@@ -3627,7 +3649,7 @@ Source: https://kotarotsubaki.github.io/ambercast/ja/spec/overview/
 
 ## ステータス {#status}
 
-本仕様は、ambercast 0.12.0 が受け付けるアーティファクトについて記述する。本実装は、計画（plan）のスキーマバージョン 5 と、グラウンディングのスキーマバージョン 5 を受け付ける。v4のグラウンディングも読み取れる（`src/core/ir/schema.ts:62`、`src/core/ir/schema.ts:75`）。
+本仕様は、ambercast 0.13.0 が受け付けるアーティファクトについて記述する。本実装は、計画（plan）のスキーマバージョン 5 と、グラウンディングのスキーマバージョン 5 を受け付ける。v4のグラウンディングも読み取れる（`src/core/ir/schema.ts:62`、`src/core/ir/schema.ts:75`）。
 
 ## 規範的文言 {#normative-language}
 

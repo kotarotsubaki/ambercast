@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.13.0](https://github.com/kotarotsubaki/ambercast/compare/v0.12.0...v0.13.0) (2026-12-31)
+
+
+### ⚠ BREAKING CHANGES
+
+* **generate:** ask for a warning when a plan leaves out a required browser state ([#791](https://github.com/kotarotsubaki/ambercast/issues/791))
+* **generate:** reject plans that misspell a reference to a captured value ([#772](https://github.com/kotarotsubaki/ambercast/issues/772))
+
+### Features
+
+* **generate:** ask for a warning when a plan leaves out a required browser state ([#791](https://github.com/kotarotsubaki/ambercast/issues/791)) ([c8531cc](https://github.com/kotarotsubaki/ambercast/commit/c8531ccbc1d6c027ced6d0e1983c975980281329))
+* **heal:** report a structured repair proposal (report 3.16) ([#797](https://github.com/kotarotsubaki/ambercast/issues/797)) ([c113c2f](https://github.com/kotarotsubaki/ambercast/commit/c113c2f196044ea5abf30ce009dbb5811ce369c0))
+* **report:** add a hint to AI_RESPONSE_INVALID errors ([#779](https://github.com/kotarotsubaki/ambercast/issues/779)) ([26eb6a8](https://github.com/kotarotsubaki/ambercast/commit/26eb6a8a680aa32603efb47910b2a1d5cad3b121))
+* **report:** choose the grounding hint from the failure evidence ([#794](https://github.com/kotarotsubaki/ambercast/issues/794)) ([e66056f](https://github.com/kotarotsubaki/ambercast/commit/e66056fe2571e71797111965b3fa899746b49978))
+* **website:** match the search dialog to the site design ([#792](https://github.com/kotarotsubaki/ambercast/issues/792)) ([26904bc](https://github.com/kotarotsubaki/ambercast/commit/26904bc52087872a61efbff3ddadc2ec15e2139a))
+
+
+### Bug Fixes
+
+* **ci:** run pr-label on pull_request and skip bot assignment ([#778](https://github.com/kotarotsubaki/ambercast/issues/778)) ([1132689](https://github.com/kotarotsubaki/ambercast/commit/11326898b31ed33340c797bd4c1e20b02b205c5f))
+* **generate:** reject plans that misspell a reference to a captured value ([#772](https://github.com/kotarotsubaki/ambercast/issues/772)) ([6c77914](https://github.com/kotarotsubaki/ambercast/commit/6c77914e8da72b2108f5fb3791927a63e2e5f736))
+* **run:** reject captured-value references that run cannot replace ([#774](https://github.com/kotarotsubaki/ambercast/issues/774)) ([e616d9f](https://github.com/kotarotsubaki/ambercast/commit/e616d9f0c5996898b63bbcaed6b5554a03df6494))
+* **website:** strip MDX syntax from llms-full output ([#780](https://github.com/kotarotsubaki/ambercast/issues/780)) ([421f1e8](https://github.com/kotarotsubaki/ambercast/commit/421f1e87f85cacb21ce8c1e06c8f90b5b928c127))
+
 ## [0.12.0](https://github.com/kotarotsubaki/ambercast/compare/v0.11.1...v0.12.0) (2026-12-22)
 
 

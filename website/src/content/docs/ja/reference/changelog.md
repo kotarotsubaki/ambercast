@@ -7,6 +7,27 @@ description: ambercast の各リリースにおける、ユーザーから見え
 
 リリース 0.3.0 と 0.3.1 は製品に関するエントリがないため、節を設けない。リリース 0.4.0 は、3 回のプロデューサーバンドル改訂で既存の計画（plan）を古い状態にしたため、節を設けない。その改訂は `generatorSecretPolicy` 2 → 3 → 4 と `instructionCoveragePolicy` 1 → 2 である。以前のリリースの計画は `ambercast generate` で再生成する。これらのリリースのほかのエントリは、リポジトリの `CHANGELOG.md` にも載っている。
 
+## リリース 0.13.0 {#release-0130}
+
+リリース日: 2026-12-31。レポートスキーマ 3.16。
+
+| 区分 | 変更内容 |
+| --- | --- |
+| BREAKING | プロンプトが要求するブラウザー状態を計画が用意しない場合、`generate` は警告を求める。ジェネレーターのフィンガープリントが変わるため、既存の計画はすべて stale になる。 |
+| BREAKING | `generate` と `heal` は、取得した値の参照を書き誤った計画を拒否する。参照の形式は `{{run.<name>}}` である。以前の版の計画は stale になる。 |
+| Feature | 完了した `heal` の行は `repairProposal` を持つ。対話モードの `heal` は承認を求める前に変更の要約を表示する。 |
+| Feature | `GROUNDING_UNRESOLVED` は失敗の状況に応じたヒントと、任意項目 `suggestedFix` を持つ。 |
+| Feature | `AI_RESPONSE_INVALID` のエラーは `hint` を持つ。 |
+| Fix | `run` は置き換えられない取得値の参照を、ライブ AI ステップと保存済みトレースの両方で拒否する。 |
+
+バージョン 0.13.0 には、宣言された破壊的変更が 2 件ある。
+
+stale になった計画は `ambercast generate` で再生成する。続けて `ambercast run --resolve --update-cache` でグラウンディングを作り直す。手順は[バージョン間のアップグレード](/ambercast/ja/how-to/upgrade/)を参照する。
+
+レポートの利用側は 3.16 に対応する。
+
+0.12.0 へ戻すと、0.13.0 で生成した計画は stale になる。レポートの契約は 3.14 に戻る。
+
 ## リリース 0.12.0 {#release-0120}
 
 リリース日: 2026-12-22。レポートスキーマ 3.14。
@@ -277,10 +298,10 @@ description: ambercast の各リリースにおける、ユーザーから見え
 
 状態の読み込みは認証の確認ではない。サインインが必要なら状態ファイルを作り直してケースを再実行する。Cookie の期限切れだけでは警告を出さない。
 
-## グラウンディングのヒント（未リリース） {#grounding-hints}
+## グラウンディングのヒント {#grounding-hints}
 
 レポート 3.15 では、`GROUNDING_UNRESOLVED` の詳細に任意項目 `suggestedFix` が加わる。ambercast はケースごとにヒントを選ぶ。レポートの利用側は 3.15 に対応する。
 
-## 修復の提案（未リリース） {#repair-proposals}
+## 修復の提案 {#repair-proposals}
 
 レポート 3.15 → 3.16 では、完了した `heal` の行に必須の `repairProposal` が加わる。 対話モードの `heal` は、適用の承認を求める前に変更の要約を表示する。変更の要約を作成できない場合は、表示せずに承認を求める。

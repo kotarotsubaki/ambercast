@@ -2427,6 +2427,7 @@ Source: https://kotarotsubaki.github.io/ambercast/zh-cn/reference/compatibility/
 | `0.11.0` | `5` | `5` | `a11y-neighborhood-v2` | `3.13` |
 | `0.11.1` | `5` | `5` | `a11y-neighborhood-v2` | `3.13` |
 | `0.12.0` | `5` | `5` | `a11y-neighborhood-v2` | `3.14` |
+| `0.13.0` | `5` | `5` | `a11y-neighborhood-v2` | `3.16` |
 
 表中列出 0.1.0、0.2.0、从 0.8.0 起的所有发布版本，以及每个变更了执行计划或定位缓存 schema 版本的发布版本。最新发布版本之后 `main` 上新增的 schema 版本，会在发布时加入此表。当前已发布的 schema 请参阅 [JSON Schema 规范](/ambercast/zh-cn/reference/json-schemas/#publication-metadata)。
 
@@ -2483,7 +2484,7 @@ schema 变更都不会就地迁移。每次变更的处理方式如下。
 
 | 软件包 | 执行计划 | 定位缓存 | 报告 |
 | --- | --- | --- | --- |
-| 未发布 | `5` | `5` | `3.16` |
+| `0.13.0` | `5` | `5` | `3.16` |
 
 ---
 
@@ -2493,6 +2494,27 @@ Source: https://kotarotsubaki.github.io/ambercast/zh-cn/reference/changelog/
 本页只收录产品行为与公共契约方面的条目。仓库架构扫描器、agent hook、worktree 生命周期、lint 配置、CI、测试、文档站点和项目工作流都不在其列。
 
 0.3.0 与 0.3.1 没有产品条目，所以不设章节。0.4.0 通过三次生产者包修订使既有执行计划过期，所以也不设章节。这三次修订是 `generatorSecretPolicy` 2 → 3 → 4 与 `instructionCoveragePolicy` 1 → 2。早期版本的执行计划需用 `ambercast generate` 重新生成。这些版本的其他条目也见仓库中的 `CHANGELOG.md`。
+
+## 0.13.0 版本 {#release-0130}
+
+发布日期：2026-12-31。报告 schema 3.16。
+
+| 类别 | 用户可见变更 |
+| --- | --- |
+| BREAKING | 当执行计划没有建立提示词要求的浏览器状态时，`generate` 会要求给出警告。生成器指纹随之改变，现有执行计划全部过期。 |
+| BREAKING | `generate` 和 `heal` 拒绝写错捕获值引用的执行计划。引用格式为 `{{run.<name>}}`。早期版本的执行计划会过期。 |
+| Feature | 已完成的 `heal` 结果包含 `repairProposal`。交互式 `heal` 会先显示拟议变更，再请求批准。 |
+| Feature | `GROUNDING_UNRESOLVED` 按失败情况给出提示，并带有可选字段 `suggestedFix`。 |
+| Feature | `AI_RESPONSE_INVALID` 错误带有 `hint`。 |
+| Fix | 对无法替换的捕获值引用，`run` 在实时 AI 步骤和已存储的轨迹中都会拒绝。 |
+
+0.13.0 版本声明了两项破坏性变更。
+
+请用 `ambercast generate` 重新生成过期的执行计划。然后运行 `ambercast run --resolve --update-cache` 重建定位缓存。步骤见[在不同版本间升级](/ambercast/zh-cn/how-to/upgrade/)。
+
+报告使用方须支持 3.16。
+
+回退到 0.12.0 后，由 0.13.0 生成的执行计划会过期。报告契约恢复为 3.14。
 
 ## 0.12.0 版本 {#release-0120}
 
@@ -2762,11 +2784,11 @@ ambercast 无法读取定位缓存 v2 或 v3。按 schema 验证报告的消费�
 
 加载状态不代表验证了身份。若需要登录，请重新创建状态文件并重新运行用例。仅 Cookie 过期不会触发警告。
 
-## 定位提示（未发布） {#grounding-hints}
+## 定位提示 {#grounding-hints}
 
 报告 3.15 在 `GROUNDING_UNRESOLVED` 详情中新增可选字段 `suggestedFix`。ambercast 为每个用例选择提示。报告使用方须支持 3.15。
 
-## 修复提案（未发布） {#repair-proposals}
+## 修复提案 {#repair-proposals}
 
 报告从 3.15 升至 3.16，已完成的 `heal` 结果必须包含 `repairProposal`。交互式 `heal` 会先显示拟议变更，再请求批准。如果无法生成变更摘要，则不显示拟议变更，直接请求批准。
 
@@ -2871,7 +2893,7 @@ Source: https://kotarotsubaki.github.io/ambercast/zh-cn/reference/glossary/
 | `.runs` | `.runs` 是默认 `runsDir` 的末尾路径段，并非独立解析的根目录。 | 配置 / [文件布局](/ambercast/zh-cn/reference/file-layout/#run-artifacts) | 伴生产物 |
 | `.test.md` | `.test.md` 是已发现 Prompt 路径获取布局映射所需的确切后缀。 | 布局解析器；[提示词文件格式](/ambercast/zh-cn/reference/prompt-format/#file-identity) | 任意 Markdown |
 | `0.1.0` | `0.1.0` 指代版本库更新日志中 2026-09-03 的发布版本。 | [变更日志](/ambercast/zh-cn/reference/changelog/#release-010) | 产物 Schema 版本 |
-| `0.12.0` | `0.12.0` 是本参考文档集所记录的当前软件包版本。 | package / [兼容性](/ambercast/zh-cn/reference/compatibility/#compatibility-table) | 报告 `3.14` |
+| `0.13.0` | `0.13.0` 是本参考文档集所记录的当前软件包版本。 | package / [兼容性](/ambercast/zh-cn/reference/compatibility/#compatibility-table) | 报告 `3.16` |
 | `2 > 3 > 4 > 1 > 5 > 0` | `2 > 3 > 4 > 1 > 5 > 0` 是进程退出码从强到弱的固定优先级顺序。 | 退出码选择器；[退出码](/ambercast/zh-cn/reference/exit-codes/#aggregation-priority) | 数值大小顺序 |
 | `@ambercast-secret` | `@ambercast-secret` 是被拒绝的旧式 Prompt 语法，必须在重新生成执行计划 v3 产物前移除。 | Prompt 解析器；[迁移机密授权](/ambercast/zh-cn/how-to/upgrade/#migrate-secret-grants) | 机密引用 |
 | `AMBERCAST_AI_PROVIDER` | `AMBERCAST_AI_PROVIDER` 提供环境变量级别的 Provider 覆盖。 | 配置环境变量；[环境变量](/ambercast/zh-cn/reference/environment-variables/#configuration) | CLI `--ai` |
@@ -3629,7 +3651,7 @@ Source: https://kotarotsubaki.github.io/ambercast/zh-cn/spec/overview/
 
 ## 状态 {#status}
 
-本规范描述了 ambercast 0.12.0 接受的工件。该实现接受执行计划模式版本 5 和定位缓存模式版本 5，且仍可读取 v4 定位缓存 (`src/core/ir/schema.ts:62`) (`src/core/ir/schema.ts:75`)。
+本规范描述了 ambercast 0.13.0 接受的工件。该实现接受执行计划模式版本 5 和定位缓存模式版本 5，且仍可读取 v4 定位缓存 (`src/core/ir/schema.ts:62`) (`src/core/ir/schema.ts:75`)。
 
 ## 规范性用语 {#normative-language}
 

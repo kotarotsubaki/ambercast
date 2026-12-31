@@ -56,7 +56,7 @@ const HEAL_CASE = 'memos-settings-dialog';
  * handwritten guess. An undefined identity stops the heal check with an explicit
  * error before H3 can accept an unrelated grounding failure.
  */
-export const HEAL_STEP_ID = 'go-settings';
+export const HEAL_STEP_ID = 'go-to-settings';
 const prompt = id => `tests/ambercast/${id}.test.md`;
 const plan = id => `tests/ambercast/${id}.ambercast.plan.json`;
 const grounding = id => `tests/ambercast/${id}.ambercast.grounding.json`;

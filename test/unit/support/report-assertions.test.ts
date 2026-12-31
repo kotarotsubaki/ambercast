@@ -9,6 +9,7 @@ import { REPORT_SCHEMA_VERSION, ReportEnvelope, type ReportEnvelope as ReportEnv
 import { finalizeReportEnvelope } from '../../../src/usecases/report-finalization.js';
 import { buildRunReport } from '../../../src/usecases/run-report.js';
 import { createInMemoryStorage } from '../../doubles/create-in-memory-storage.js';
+import { noAcceptedRepair, unavailableAppliedRepair } from '../../support/repair-proposal-fixtures.js';
 import { assertDiagnosable, assertNoSecretDisclosure, assertZeroAiCalls, collectStorageArtifacts, GENERIC_FALLBACK_MESSAGES } from '../../support/report-assertions.js';
 
 const summary = { total: 1, passed: 1, failed: 0, errored: 0, skipped: 0 };
@@ -146,8 +147,8 @@ describe('report assertions', () => {
     ['passed with error step', envelope('run', [{ ...passed, steps: [{ ...step, status: 'error' }] }]), true],
     ['generate failed without case error', envelope('generate', [{ id: 'case-a', file: 'case-a.test.md', status: 'failed', dryRun: false }]), true],
     ['generate failed with case error', envelope('generate', [{ id: 'case-a', file: 'case-a.test.md', status: 'failed', dryRun: false }], [caseError()]), false],
-    ['heal unresolved', envelope('heal', [{ ...passed, status: 'completed', repairOutcome: 'unresolved', application: 'not-eligible', stopReason: 'settled' }]), false],
-    ['heal completed', envelope('heal', [{ ...passed, status: 'completed', repairOutcome: 'healed', application: 'applied', stopReason: 'settled' }]), false],
+    ['heal unresolved', envelope('heal', [{ ...passed, status: 'completed', repairOutcome: 'unresolved', application: 'not-eligible', stopReason: 'settled', repairProposal: noAcceptedRepair }]), false],
+    ['heal completed', envelope('heal', [{ ...passed, status: 'completed', repairOutcome: 'healed', application: 'applied', stopReason: 'settled', repairProposal: unavailableAppliedRepair }]), false],
     ['check stale', envelope('check', [{ id: 'case-a', file: 'case-a.test.md', planFile: 'case-a.ambercast.plan.json', status: 'stale', reason: 'stale' }]), false],
     ['review insufficient', envelope('review', [{ id: 'case-a', file: 'case-a.test.md', planFile: 'case-a.ambercast.plan.json', status: 'insufficient', concerns: [] }]), false],
     ['wrong case id', envelope('run', [{ ...passed, status: 'error' }], [caseError('other')]), true],
@@ -174,7 +175,7 @@ describe('report assertions', () => {
     ['empty report', envelope('run', []), true, 'report'],
     ['check without counts', envelope('check', [{ id: 'case-a', file: 'case-a.test.md', planFile: 'case-a.ambercast.plan.json', status: 'stale', reason: 'stale' }]), true, 'report'],
     ['listed only', envelope('run', [{ id: 'case-a', file: 'case-a.test.md', status: 'listed' }]), true, 'report'],
-    ['heal zero count', envelope('heal', [{ ...passed, status: 'completed', repairOutcome: 'unresolved', application: 'not-eligible', stopReason: 'settled' }]), false, ''],
+    ['heal zero count', envelope('heal', [{ ...passed, status: 'completed', repairOutcome: 'unresolved', application: 'not-eligible', stopReason: 'settled', repairProposal: noAcceptedRepair }]), false, ''],
     ['generate nonzero count', envelope('generate', [{ id: 'case-a', file: 'case-a.test.md', planFile: 'case-a.ambercast.plan.json', status: 'generated', dryRun: false, ambiguities: [], secrets: [], aiCalls: 2 }]), true, 'case-a'],
   ])('TEST-A6 counts AI calls for %s', (_name, report, fails, location) => {
     if (fails) {

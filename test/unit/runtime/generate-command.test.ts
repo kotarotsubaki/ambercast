@@ -4,7 +4,7 @@ import type { ResolvedConfig } from '#core/config/schema.js';
 import { AiExecutorUnavailableError } from '#core/errors/ai-executor-unavailable-error.js';
 import { AiResponseInvalidError } from '#core/errors/ai-response-invalid-error.js';
 import { UnexpectedCrashError } from '#core/errors/unexpected-crash-error.js';
-import { ReportEnvelope, type ReportError } from '#report/schema.js';
+import { REPORT_SCHEMA_VERSION, ReportEnvelope, type ReportError } from '#report/schema.js';
 import {
   runGenerateCommand,
   type GenerateCommandInput,
@@ -90,7 +90,7 @@ function reportOutput(
   const output = {
     exitCode,
     envelope: {
-      schemaVersion: '3.15' as const,
+      schemaVersion: REPORT_SCHEMA_VERSION,
       command: 'generate',
       startedAt: '2026-08-08T00:00:00Z',
       durationMs: 1,
@@ -262,7 +262,7 @@ describe('runGenerateCommand', () => {
     const cwd = `${projectRoot}/nested-cwd`;
     const rawEnvelope = {
       ...output.envelope,
-      schemaVersion: '3.15',
+      schemaVersion: REPORT_SCHEMA_VERSION,
       results: [{ id: `${cwd}/tests/login.test.md`, file: `${cwd}/tests/login.test.md`, planFile: `${cwd}/tests/login.ambercast.plan.json`, status: 'generated', dryRun: false, secrets: [], ambiguities: [] }],
       summary: { total: 1, passed: 1, failed: 0, errored: 0, skipped: 0 },
     } as unknown as GenerateCommandOutput['envelope'];
@@ -306,7 +306,7 @@ describe('runGenerateCommand', () => {
     const { output } = arrangeSuccessfulCommand('codex', 'codex');
     const cwd = '/workspace/no-config-project';
     const config = { ...CONFIG, projectRoot: cwd, testDir: `${cwd}/tests`, runsDir: `${cwd}/tests/.runs` };
-    const rawEnvelope = { ...output.envelope, schemaVersion: '3.15', results: [{ id: `${cwd}/tests/login.test.md`, file: `${cwd}/tests/login.test.md`, planFile: `${cwd}/tests/login.ambercast.plan.json`, status: 'generated', dryRun: false, secrets: [], ambiguities: [] }], summary: { total: 1, passed: 1, failed: 0, errored: 0, skipped: 0 } } as unknown as GenerateCommandOutput['envelope'];
+    const rawEnvelope = { ...output.envelope, schemaVersion: REPORT_SCHEMA_VERSION, results: [{ id: `${cwd}/tests/login.test.md`, file: `${cwd}/tests/login.test.md`, planFile: `${cwd}/tests/login.ambercast.plan.json`, status: 'generated', dryRun: false, secrets: [], ambiguities: [] }], summary: { total: 1, passed: 1, failed: 0, errored: 0, skipped: 0 } } as unknown as GenerateCommandOutput['envelope'];
     mocks.loadConfig.mockResolvedValue({ resolved: config, source: { path: null } });
     mocks.buildGenerateReport.mockReturnValue({ ...output, envelope: rawEnvelope });
 

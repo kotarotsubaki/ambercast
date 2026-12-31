@@ -11,7 +11,7 @@ description: ambercast 结构化 JSON 报告的信封、各命令的结果形状
 
 | 字段 | 类型与约定 |
 | --- | --- |
-| `schemaVersion` | 字面量 `3.15` |
+| `schemaVersion` | 字面量 `3.16` |
 | `command` | `generate`、`run`、`check`、`heal` 或 `review` |
 | `startedAt` | 格式为 `YYYY-MM-DDTHH:mm:ssZ` 的 UTC 字符串 |
 | `durationMs` | 非负整数 |
@@ -140,6 +140,33 @@ schema 将 `warnings` 定义为可选字段。不含此字段的旧版报告仍�
 `check` 不输出 `unsavedReason`。包括 `fresh-without-grounding` 在内的其他状态行均不含 `replayReadiness`。
 
 ## heal 的结果 {#heal-results}
+
+报告 3.16 要求每条已完成的 `heal` 结果都包含 `repairProposal`。`listed` 和 `skipped` 结果只包含标识字段。没有结果行的错误没有修复提案。
+
+`repairProposal.application` 的值为 `planned`、`applied`、`partially-applied` 或 `none`。`changes` 描述初始内容与最终内容的差异。预览列出计划写入的文件，应用后列出 ambercast 实际写入的文件。
+
+每条变更都包含相对于项目的 `targetArtifact`，以及 `kind`、`reasonCode`、`changeFacets`、`before` 和 `after`。`step-replacement` 必须包含 `stepId`。`trace-update` 仅涉及一个步骤时包含 `stepId`。
+
+`before` 和 `after` 汇总数量或操作类型。省略的摘要具有 `availability: omitted` 和 `reason`。
+
+| 行的 `application` | 提案的 `application` | `explanationCode` |
+| --- | --- | --- |
+| `preview-only` | `planned` | 有摘要时为 `changes-available`，`changes` 为空时为 `proposal-unavailable` |
+| `applied` | `applied` | 有摘要时为 `changes-available`，`changes` 为空时为 `proposal-unavailable` |
+| `partially-applied` | `partially-applied` | `partial-apply-failed` |
+| `apply-failed` | `none` | `apply-failed` |
+| `declined` | `none` | `declined` |
+| `not-applied-interrupted` | `none` | `interrupted` |
+| `no-artifact-change`, `not-eligible` | `none` | `no-accepted-change` |
+
+部分写入时，即使 `changes` 为空，也会保留 `partial-apply-failed`。
+
+| 变更类型 | 原因代码 | 摘要 |
+| --- | --- | --- |
+| `grounding-update` | `grounding-mismatch` | 变更的定位缓存条目数 (`changedEntryCount`) |
+| `step-replacement` | `step-failure` | 操作类型 (`actionKinds`) |
+| `plan-regeneration` | `plan-unusable` | 执行计划的步骤数 (`stepCount`) |
+| `trace-update` | `trace-mismatch` | 变更的轨迹映射数 (`mappedStepCount`) |
 
 `HealResult` 中每个已完成的分支都必须包含 `id`、`file`、`planFile`、`status: completed`、`durationMs`、`steps`、`sessions` 和 `explanation`。`aiCalls` 是可选的。
 
@@ -326,16 +353,16 @@ AI 回复 `none` 或 `ambiguous` 且匹配数少于两个时，给出 `check-pag
 只有写入方固定在当前的 schema 版本，查看器会宽松地读取任何 3.x 报告。下面的示例各展示一个命令的信封。
 
 ```json
-{"schemaVersion":"3.15","command":"generate","startedAt":"2026-09-06T00:00:00Z","durationMs":120,"summary":{"total":1,"passed":1,"failed":0,"errored":0,"skipped":0},"results":[{"id":"checkout.test.md","file":"checkout.test.md","planFile":"checkout.ambercast.plan.json","status":"generated","dryRun":false,"ambiguities":[],"secrets":[{"name":"LOGIN_PASSWORD","stepId":"fill-password","envVar":"AMBERCAST_SECRET_LOGIN_PASSWORD","allowed":true,"selectionSource":"target-slug"}],"durationMs":120,"aiCalls":1}],"errors":[]}
+{"schemaVersion":"3.16","command":"generate","startedAt":"2026-09-06T00:00:00Z","durationMs":120,"summary":{"total":1,"passed":1,"failed":0,"errored":0,"skipped":0},"results":[{"id":"checkout.test.md","file":"checkout.test.md","planFile":"checkout.ambercast.plan.json","status":"generated","dryRun":false,"ambiguities":[],"secrets":[{"name":"LOGIN_PASSWORD","stepId":"fill-password","envVar":"AMBERCAST_SECRET_LOGIN_PASSWORD","allowed":true,"selectionSource":"target-slug"}],"durationMs":120,"aiCalls":1}],"errors":[]}
 ```
 ```json
-{"schemaVersion":"3.15","command":"run","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[],"reportPersistence":"not-attempted"}
+{"schemaVersion":"3.16","command":"run","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[],"reportPersistence":"not-attempted"}
 ```
 ```json
-{"schemaVersion":"3.15","command":"check","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
+{"schemaVersion":"3.16","command":"check","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
 ```
 ```json
-{"schemaVersion":"3.15","command":"heal","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
+{"schemaVersion":"3.16","command":"heal","startedAt":"2026-09-06T00:00:00Z","durationMs":0,"summary":{"total":0,"passed":0,"failed":0,"errored":0,"skipped":0},"results":[],"errors":[]}
 ```
 
 ## 持久化兼容锚点 {#report-persistence}
@@ -377,7 +404,7 @@ run 的 `{ kind: 'neighbor-name-ignored', stepId, names, saved }` 表示本次�
 | `siblingBefore` | `the element before it` |
 | `siblingAfter` | `the element after it` |
 
-面向人的输出不单独显示 `binding.ignoredNames`。已保存的 3.12 及更早报告仍可读取，不补充新字段。新输出和公开 Schema 只接受 3.15。
+面向人的输出不单独显示 `binding.ignoredNames`。已保存的 3.12 及更早报告仍可读取，不补充新字段。新输出和公开 Schema 只接受 3.16。
 
 ## 可恢复的指纹差异 {#recoverable-differences}
 

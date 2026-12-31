@@ -56,6 +56,7 @@ import { CLI_MANIFEST, flagLookup, renderUsage } from '#runtime/cli-manifest.js'
 import { escapeControlChars } from '#runtime/control-chars.js';
 import { errorDetailEntries } from '#runtime/error-details.js';
 import { writeDebugCause } from '#runtime/crash-diagnostics.js';
+import { formatRepairChangeLine, RepairProposal, repairExplanationSentence } from '#runtime/repair-proposal.js';
 import { runHealCommand, type HealCommandInput } from '#runtime/heal-command.js';
 import { runInitCommand, type InitCommandDeps, type InitCommandInput, type InitCommandOutput } from '#runtime/init-command.js';
 import { runMcpCommand } from '#runtime/mcp-command.js';
@@ -343,6 +344,46 @@ export function renderHumanReport(
       const steps = readiness.steps!;
       resultLines.push(`  replay: not ready (${steps.length} ${steps.length === 1 ? 'step' : 'steps'} without usable grounding: ${steps.map(step => escapeControlChars(step.id)).join(', ')}; run "ambercast run --resolve --update-cache ${file}")`);
     }
+    // Fixed diagnostics keep provider evidence out of the terminal. Malformed
+    // optional details must leave the row's settlement visible.
+    if (status === 'completed' && healApplication !== undefined && healRepairOutcome !== undefined) {
+      const stopped = healRepairOutcome !== 'healed' && typeof item.stopReason === 'string'
+        ? `, stopped: ${item.stopReason}`
+        : '';
+      resultLines.push(`  repair: ${healRepairOutcome}, application: ${healApplication}${stopped}`);
+
+      const steps: readonly unknown[] = Array.isArray(item.steps) ? item.steps : [];
+      const step = steps.find((value): value is { status: 'failed' | 'error' } => value !== null && typeof value === 'object'
+        && 'status' in value && (value.status === 'failed' || value.status === 'error'));
+      if (step && 'id' in step && typeof step.id === 'string' && 'type' in step && typeof step.type === 'string') {
+        const kind = 'kind' in step ? step.kind : undefined;
+        const reason = kind === 'assertion' ? ': an assertion did not hold'
+          : kind === 'environment' ? ': the step could not be carried out'
+          : '';
+        resultLines.push(`  step: ${escapeControlChars(step.id)} (${step.type} ${step.status})${reason}`);
+        if ('screenshotOmitted' in step && step.screenshotOmitted === 'secret-detected') {
+          resultLines.push('  screenshot: omitted (it could not be confirmed free of secrets)');
+        } else if ('screenshot' in step && typeof step.screenshot === 'string') {
+          resultLines.push(`  screenshot: ${escapeControlChars(step.screenshot)}`);
+        }
+      }
+
+      const parsed = RepairProposal.safeParse(item.repairProposal);
+      if (parsed.success) {
+        const proposal = parsed.data;
+        if (proposal.changes.length > 0) {
+          const application = proposal.application === 'partially-applied' ? 'partially applied' : proposal.application;
+          const count = proposal.changes.length;
+          resultLines.push(`  proposal: ${application}: ${count} ${count === 1 ? 'change' : 'changes'}`);
+          for (const change of proposal.changes) {
+            resultLines.push(`    - ${formatRepairChangeLine(change)}`);
+          }
+        }
+        const explanation = repairExplanationSentence(proposal.explanationCode);
+        if (explanation !== undefined) resultLines.push(`  proposal: ${explanation}`);
+      }
+    }
+
     return item.stage3Rejection?.reason === 'secret-set-changed'
       ? [...resultLines, `  hint: 秘匿値の構成が変わった。ambercast generate --force ${escapeControlChars(String(item.file ?? item.id ?? ''))} で再生成し同意を取り直す`]
       : resultLines;

@@ -3,13 +3,16 @@ import { InterruptedError } from '#core/errors/interrupted-error.js';
 import { reportError } from '#report/error-mapping.js';
 import {
   REPORT_SCHEMA_VERSION,
-  HealResult,
+  PreFinalizationRepairProposal,
   type HealApplication,
+  type HealResult,
   type HealStopReason,
+  type RepairProposal,
   type ReportEnvelope,
 } from '#report/schema.js';
 import { summarizeReport } from '#report/summarize.js';
 import { selectExitCode } from './exit-code-priority.js';
+import { buildRepairProposal } from './heal-proposal.js';
 import type { HealCaseOutcome, HealOptions, HealOutcome } from './heal.js';
 
 /**
@@ -25,6 +28,8 @@ import type { HealCaseOutcome, HealOptions, HealOutcome } from './heal.js';
 export type SettledHealCaseOutcome = HealCaseOutcome & {
   readonly application: HealApplication;
   readonly stopReason: HealStopReason;
+  /** Candidate summary evidence validated before it enters the report. */
+  readonly repairProposal?: unknown;
 };
 
 /**
@@ -81,6 +86,30 @@ export interface HealReportOutput {
 }
 
 /**
+ * Keeps absent or invalid summary evidence local to its settled case.
+ * The row's settlement supplies the application facts for the fallback.
+ */
+function reportRepairProposal({ application, repairProposal }: SettledHealCaseOutcome): RepairProposal {
+  const fallback: RepairProposal = application === 'partially-applied'
+    ? { application, changes: [], explanationCode: 'partial-apply-failed' }
+    : buildRepairProposal({ application }, undefined);
+  if (repairProposal === undefined) return fallback;
+
+  try {
+    const parsed = PreFinalizationRepairProposal.safeParse(repairProposal);
+    if (!parsed.success || parsed.data.application !== fallback.application || parsed.data.changes.length === 0) {
+      return fallback;
+    }
+    const explanationCode = application === 'partially-applied' ? 'partial-apply-failed' : 'changes-available';
+    return fallback.application !== 'none' && parsed.data.explanationCode === explanationCode
+      ? parsed.data
+      : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+/**
  * Builds the report and exit status for one completed or failed heal command.
  *
  * @param input - Outcome or error together with timing and zero-match policy.
@@ -128,16 +157,25 @@ export function buildHealReport(input: HealReportInput): HealReportOutput {
     // nested outcome counters a second time.
     // Heal owns assumption filtering and healed-only typing; this boundary
     // preserves that evidence independently of application policy.
-    ...outcome.results.map(({
-      baselineFirstFailureIndex: _baseline,
-      finalFirstFailureIndex: _final,
-      stage3Error: _stage3,
-      finalReplayError: _replay,
-      stage3Rejection,
-      ...result
-    }): HealResult => ({
-      ...result,
-      ...(stage3Rejection === undefined ? {} : { stage3Rejection }),
+    // Publish the settled proposal while keeping candidate-only data and
+    // artifact snapshots private. The strict envelope treats an internal
+    // field in this projection as a report failure, even on an otherwise
+    // valid row.
+    ...outcome.results.map((result): HealResult => ({
+      id: result.id,
+      file: result.file,
+      planFile: result.planFile,
+      repairOutcome: result.repairOutcome,
+      application: result.application,
+      stopReason: result.stopReason,
+      durationMs: result.durationMs,
+      aiCalls: result.aiCalls,
+      explanation: result.explanation,
+      sessions: result.sessions,
+      repairTrace: result.repairTrace,
+      ...(result.warnings === undefined ? {} : { warnings: result.warnings }),
+      ...(result.stage3Rejection === undefined ? {} : { stage3Rejection: result.stage3Rejection }),
+      repairProposal: reportRepairProposal(result),
       status: 'completed',
       steps: [...result.steps],
     }) as HealResult),

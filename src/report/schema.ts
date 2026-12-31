@@ -56,7 +56,7 @@ const UiCapability = z.enum([
  * New report emission and the public JSON Schema accept only this version.
  * The lenient reader preserves older reports without inventing missing fields.
  */
-export const REPORT_SCHEMA_VERSION = '3.15' as const;
+export const REPORT_SCHEMA_VERSION = '3.16' as const;
 /**
  * Fixed disclaimer required on accessibility evidence in a structured report.
  *
@@ -287,6 +287,104 @@ export const NeighborNameSlots = z.union([
   z.tuple([z.literal('parent'), z.literal('siblingBefore'), z.literal('siblingAfter')]),
 ]);
 export type NeighborNameSlots = z.infer<typeof NeighborNameSlots>;
+
+const RepairChangeFacets = z.array(z.enum([
+  'entry-added',
+  'entry-removed',
+  'entry-value-changed',
+  'target-mapping-changed',
+  'trace-mapping-changed',
+  'action-kind-changed',
+  'assertion-changed',
+  'action-argument-changed',
+  'step-content-changed',
+  'step-added',
+  'step-removed',
+  'step-order-changed',
+])).min(1);
+
+// Keep the action discriminators local to preserve the report import boundary.
+const RepairActionKind = z.enum(['click', 'navigate', 'press', 'fill', 'fill-secret']);
+const OmittedRepairSummary = z.strictObject({
+  availability: z.literal('omitted'),
+  reason: z.enum(['unsafe', 'unavailable']),
+});
+
+function repairSummary<T extends z.ZodType>(summary: T) {
+  return z.discriminatedUnion('availability', [
+    z.strictObject({ availability: z.literal('available'), summary }),
+    OmittedRepairSummary,
+  ]);
+}
+
+const GroundingRepairSummary = repairSummary(z.strictObject({ changedEntryCount: z.int().nonnegative() }));
+const TraceRepairSummary = repairSummary(z.strictObject({ mappedStepCount: z.int().nonnegative() }));
+const PlanRepairSummary = repairSummary(z.strictObject({ stepCount: z.int().nonnegative() }));
+const StepRepairSummary = repairSummary(z.strictObject({ actionKinds: z.tuple([RepairActionKind]) }));
+
+// A regex carries the same path checks into the generated JSON Schema.
+// Reject rooted and drive-qualified paths and parent segments on either platform.
+const ProjectRelativeArtifactPath = z.string()
+  .regex(NON_WHITESPACE_STRING_PATTERN)
+  .regex(/^(?![a-zA-Z]:|[\\/])(?!\.\.(?:[\\/]|$))(?![\s\S]*[\\/]\.\.(?:[\\/]|$))/);
+
+function repairChange(targetArtifact: z.ZodString) {
+  const shared = { targetArtifact, changeFacets: RepairChangeFacets };
+  return z.discriminatedUnion('kind', [
+    z.strictObject({
+      ...shared,
+      kind: z.literal('grounding-update'),
+      reasonCode: z.literal('grounding-mismatch'),
+      before: GroundingRepairSummary,
+      after: GroundingRepairSummary,
+    }),
+    z.strictObject({
+      ...shared,
+      kind: z.literal('step-replacement'),
+      reasonCode: z.literal('step-failure'),
+      stepId: StepId,
+      before: StepRepairSummary,
+      after: StepRepairSummary,
+    }),
+    z.strictObject({
+      ...shared,
+      kind: z.literal('plan-regeneration'),
+      reasonCode: z.literal('plan-unusable'),
+      before: PlanRepairSummary,
+      after: PlanRepairSummary,
+    }),
+    z.strictObject({
+      ...shared,
+      kind: z.literal('trace-update'),
+      reasonCode: z.literal('trace-mismatch'),
+      stepId: StepId.optional(),
+      before: TraceRepairSummary,
+      after: TraceRepairSummary,
+    }),
+  ]);
+}
+
+const RepairChange = repairChange(ProjectRelativeArtifactPath);
+export type RepairChange = z.infer<typeof RepairChange>;
+
+function repairProposal(change: ReturnType<typeof repairChange>) {
+  return z.strictObject({
+    application: z.enum(['planned', 'applied', 'partially-applied', 'none']),
+    changes: z.array(change),
+    explanationCode: z.enum([
+      'changes-available', 'no-accepted-change', 'proposal-unavailable',
+      'partial-apply-failed', 'apply-failed', 'declined', 'interrupted', 'not-eligible',
+    ]),
+  });
+}
+
+export const RepairProposal = repairProposal(RepairChange);
+export type RepairProposal = z.infer<typeof RepairProposal>;
+
+/** Validate case-local proposals before the finalizer resolves their artifact paths. */
+export const PreFinalizationRepairProposal = repairProposal(
+  repairChange(z.string().regex(NON_WHITESPACE_STRING_PATTERN)),
+);
 
 /** Optional diagnostic values for a stored-grounding verification miss. */
 export interface GroundingDifferenceDetails {
@@ -952,6 +1050,14 @@ export const GeneratorAssumptionWarning = z.strictObject({
 /** A generator assumption carried by a generation or adopted repair result. */
 export type GeneratorAssumptionWarning = z.infer<typeof GeneratorAssumptionWarning>;
 
+// Every completed branch carries a proposal so consumers can distinguish an
+// absent accepted change from an unavailable summary. Listed and skipped
+// rows have no measured repair to project. Change kinds constrain their own
+// reason codes, summary shapes, nonempty facets and step id presence so
+// consumers can interpret them without reading artifact contents. Public
+// artifact selectors are project relative and contain no parent traversal.
+// Pre-finalization validation shares the change contract while allowing
+// paths that the finalizer still needs to resolve.
 const CompletedHealResult = z.discriminatedUnion('repairOutcome', [
   // Only this branch accepts optional generator-assumption warnings because
   // Stage 3 adoption requires full-plan replay and occurs only on the healed
@@ -966,6 +1072,7 @@ const CompletedHealResult = z.discriminatedUnion('repairOutcome', [
     stopReason: z.enum(['settled', 'attempt-limit', 'deadline']),
     ...ExecutedResultFields,
     repairTrace: z.array(RepairTraceEntry).optional(),
+    repairProposal: RepairProposal,
   }),
   z.strictObject({
     ...ResultIdentityFields,
@@ -975,6 +1082,7 @@ const CompletedHealResult = z.discriminatedUnion('repairOutcome', [
     stopReason: z.enum(['settled', 'attempt-limit', 'deadline']),
     ...ExecutedResultFields,
     repairTrace: z.array(RepairTraceEntry).optional(),
+    repairProposal: RepairProposal,
   }),
   z.strictObject({
     ...ResultIdentityFields,
@@ -989,6 +1097,7 @@ const CompletedHealResult = z.discriminatedUnion('repairOutcome', [
     }).optional(),
     ...ExecutedResultFields,
     repairTrace: z.array(RepairTraceEntry).optional(),
+    repairProposal: RepairProposal,
   }),
   z.strictObject({
     ...ResultIdentityFields,
@@ -998,6 +1107,7 @@ const CompletedHealResult = z.discriminatedUnion('repairOutcome', [
     stopReason: z.literal('settled'),
     ...ExecutedResultFields,
     repairTrace: z.array(RepairTraceEntry).optional(),
+    repairProposal: RepairProposal,
   }),
 ]);
 

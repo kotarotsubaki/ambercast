@@ -1,8 +1,9 @@
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import { describe, expect, it } from 'vitest';
 import { getReportJsonSchema } from '#report/json-schema.js';
-import { AiResponseIssueCode, ReportEnvelope } from '#report/schema.js';
+import { REPORT_SCHEMA_VERSION, AiResponseIssueCode, ReportEnvelope } from '#report/schema.js';
 import { STORAGE_STATE_DIAGNOSTICS, storageStateReportError } from '../../support/storage-state-report-contract.js';
+import { loginGroundingChange, loginReplacement, noAcceptedRepair } from '../../support/repair-proposal-fixtures.js';
 
 describe('issue 754 public schema parity', () => {
   const validate = new Ajv2020({ strict: true }).compile(getReportJsonSchema());
@@ -58,12 +59,102 @@ const REPORT_METADATA = {
 } as const;
 
 const reportEnvelopeFields = {
-  schemaVersion: '3.15',
+  schemaVersion: REPORT_SCHEMA_VERSION,
   startedAt: '2026-09-08T12:34:56Z',
   durationMs: 1,
   summary: { total: 1, passed: 1, failed: 0, errored: 0, skipped: 0 },
   errors: [],
 } as const;
+
+describe('TEST-380-D / E7 repair proposal schema parity', () => {
+  const validate = new Ajv2020({ strict: true }).compile(getReportJsonSchema());
+  const row = {
+    id: 'login', file: 'tests/login.test.md', planFile: 'tests/login.ambercast.plan.json',
+    status: 'completed', repairOutcome: 'healed', application: 'preview-only', stopReason: 'settled',
+    durationMs: 1, aiCalls: 0, steps: [], sessions: {}, explanation: 'The repair succeeded.',
+  };
+  const proposal = { application: 'planned', explanationCode: 'changes-available', changes: [loginReplacement, loginGroundingChange] };
+  function document(result: unknown, schemaVersion = '3.16') {
+    return { ...reportEnvelopeFields, schemaVersion, command: 'heal', results: [result] };
+  }
+  function parity(value: unknown, accepted: boolean) {
+    const parsed = ReportEnvelope.safeParse(value);
+    expect.soft(parsed.success).toBe(accepted);
+    expect.soft(validate(value), JSON.stringify(validate.errors)).toBe(accepted);
+    if (accepted && parsed.success) expect(parsed.data).toEqual(value);
+  }
+
+  it('accepts the four kinds in a 3.16 report with tagged summaries', () => {
+    const { stepId: _stepId, ...planFields } = loginReplacement;
+    parity(document({ ...row, repairProposal: { ...proposal, changes: [
+      ...proposal.changes,
+      { ...planFields, kind: 'plan-regeneration', reasonCode: 'plan-unusable',
+        changeFacets: ['step-added'], before: { availability: 'available', summary: { stepCount: 1 } },
+        after: { availability: 'available', summary: { stepCount: 2 } } },
+      { ...loginGroundingChange, kind: 'trace-update', reasonCode: 'trace-mismatch', stepId: 'start',
+        changeFacets: ['trace-mapping-changed'], before: { availability: 'omitted', reason: 'unsafe' } },
+    ] } }), true);
+  });
+
+  it.each([
+    ['healed', 'preview-only'], ['partially-healed', 'preview-only'],
+    ['unresolved', 'not-eligible'], ['no-changes-needed', 'no-artifact-change'],
+  ] as const)('requires a proposal on a completed %s row', (repairOutcome, application) => {
+    const completed = { ...row, repairOutcome, application };
+    const repairProposal = application === 'preview-only' ? proposal : noAcceptedRepair;
+    parity(document({ ...completed, repairProposal }), true);
+    parity(document(completed), false);
+  });
+
+  it.each(['listed', 'skipped'] as const)('rejects a proposal on a %s row', status => {
+    const identity = { id: row.id, file: row.file, status };
+    parity(document(identity), true);
+    parity(document({ ...identity, repairProposal: noAcceptedRepair }), false);
+  });
+
+  it('rejects 3.15 as a strict current-version report', () => {
+    parity(document({ ...row, repairProposal: proposal }), true);
+    parity(document({ ...row, repairProposal: proposal }, '3.15'), false);
+  });
+
+  it.each([
+    ['wrong reason', { reasonCode: 'trace-mismatch' }],
+    ['wrong tagged summary', { before: { availability: 'available', summary: { mappedStepCount: 1 } } }],
+    ['negative count', { before: { availability: 'available', summary: { changedEntryCount: -1 } } }],
+    ['fractional count', { before: { availability: 'available', summary: { changedEntryCount: 1.5 } } }],
+    ['unallowlisted literal', { after: { availability: 'available', summary: { changedEntryCount: 1, locator: 'literal-sentinel' } } }],
+    ['unknown omission', { before: { availability: 'omitted', reason: 'provider-sentinel' } }],
+    ['null summary', { before: null }],
+    ['absolute selector', { targetArtifact: '/private/tests/login.ambercast.grounding.json' }],
+    ['traversal selector', { targetArtifact: 'tests/../login.ambercast.grounding.json' }],
+    ['drive-qualified absolute selector', { targetArtifact: String.raw`C:\tests\login.ambercast.grounding.json` }],
+    ['UNC selector', { targetArtifact: String.raw`\\server\share\login.ambercast.grounding.json` }],
+    ['backslash traversal selector', { targetArtifact: String.raw`tests\..\login.ambercast.grounding.json` }],
+    ['inapplicable optional field', { stepId: 'start' }],
+    ['empty facets', { changeFacets: [] }],
+    ['unknown facet', { changeFacets: ['unknown-facet'] }],
+  ])('rejects a grounding change with %s', (_label, override) => {
+    parity(document({ ...row, repairProposal: proposal }), true);
+    parity(document({ ...row, repairProposal: { ...proposal, changes: [{ ...loginGroundingChange, ...override }] } }), false);
+  });
+
+  it('accepts the common closed facet enum independently of the producer classification', () => {
+    parity(document({ ...row, repairProposal: { ...proposal, changes: [{ ...loginGroundingChange, changeFacets: [
+      'entry-added', 'entry-removed', 'entry-value-changed', 'target-mapping-changed',
+      'action-kind-changed', 'action-argument-changed', 'assertion-changed', 'step-added',
+      'step-removed', 'step-order-changed', 'step-content-changed', 'trace-mapping-changed',
+    ] }] } }), true);
+  });
+
+  it('requires a step id and an ActionAst discriminator for a step replacement', () => {
+    const { stepId: _stepId, ...missingId } = loginReplacement;
+    const invalidAction = { ...loginReplacement, after: { availability: 'available', summary: { actionKinds: ['literal-sentinel'] } } };
+    parity(document({ ...row, repairProposal: proposal }), true);
+    for (const change of [missingId, invalidAction]) {
+      parity(document({ ...row, repairProposal: { ...proposal, changes: [change] } }), false);
+    }
+  });
+});
 
 const reportDocuments = [
   [
@@ -138,6 +229,7 @@ const reportDocuments = [
         steps: [],
         sessions: {},
         explanation: 'The repair was not eligible.',
+        repairProposal: noAcceptedRepair,
       }],
     },
     true,
@@ -309,11 +401,12 @@ const reportDocuments = [
 describe('TEST-621 report schema parity', () => {
   const validate = new Ajv2020({ strict: true }).compile(getReportJsonSchema());
   it.each([
-    ['3.15', undefined, true],
-    ['3.15', 'make-target-unique', true],
-    ['3.15', 'specify-element-kind', true],
-    ['3.15', 'check-page-state', true],
-    ['3.15', 'unknown-remedy', false],
+    ['3.16', undefined, true],
+    ['3.16', 'make-target-unique', true],
+    ['3.16', 'specify-element-kind', true],
+    ['3.16', 'check-page-state', true],
+    ['3.16', 'unknown-remedy', false],
+    ['3.15', undefined, false],
     ['3.14', undefined, false],
   ] as const)('validates report version %s and suggestedFix %s', (schemaVersion, suggestedFix, accepted) => {
     const value = {

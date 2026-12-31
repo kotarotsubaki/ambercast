@@ -16,9 +16,19 @@ import { run } from '#usecases/run.js';
 import { buildRunReport } from '#usecases/run-report.js';
 import { createFakeAiExecutor } from '../../doubles/fake-ai-executor.js';
 import { createFakeUiExecutor } from '../../doubles/fake-ui-executor.js';
+import { createInMemoryStorage } from '../../doubles/create-in-memory-storage.js';
 import { createFakeBrowserSession, createScenario, DEFAULT_OPTIONS, seedFreshArtifacts, writePrompt } from '../../support/run-scenario.js';
 import { groundingHints } from '../../support/grounding-hints.js';
 import { assertDiagnosable } from '../../support/report-assertions.js';
+import * as configModule from '#config/load.js';
+import * as healing from '#usecases/heal.js';
+import { computeAccessibilityFingerprint } from '#core/ir/fingerprint.js';
+import { GroundingDocument, PlanDocument, Step } from '#core/ir/schema.js';
+import { ReportEnvelope } from '#report/schema.js';
+import { elementRefKey } from '../../doubles/fake-browser-session.js';
+import { committedIntent, createScenario as createHealScenario, FINGERPRINT, groundingEntry, healAccessibilityTree,
+  OPTIONS as HEAL_OPTIONS, stage2Frontier, SUBMIT } from '../../support/heal-scenario.js';
+import { loginGroundingChange, loginReplacement, noAcceptedRepair } from '../../support/repair-proposal-fixtures.js';
 
 const serverFake = vi.hoisted(() => ({ connected: vi.fn(), called: vi.fn(), connectFailure: null as unknown, useReal: false, deps: undefined as McpServerDeps | undefined }));
 const clockFake = vi.hoisted(() => ({ elapsed: undefined as number | undefined }));
@@ -216,17 +226,256 @@ function queuePreparation(settle = vi.fn(async () => healOutput()), preview = he
   return { preparation, settle };
 }
 
-async function proposalSession() {
+async function proposalSession(useHandler = false) {
   const io = streams();
   const directory = await fixtureDirectory();
   const previousConnections = serverFake.connected.mock.calls.length;
-  const running = runMcpCommand({ dir: directory, syncWaitMs: 1, ...io });
-  await vi.waitFor(() => expect(serverFake.connected.mock.calls.length).toBeGreaterThan(previousConnections));
+  serverFake.useReal = useHandler;
+  const running = runMcpCommand({ dir: directory, syncWaitMs: useHandler ? 45_000 : 1, ...io });
+  if (useHandler) await initialize(io, { elicitation: { form: {} } });
+  else await vi.waitFor(() => expect(serverFake.connected.mock.calls.length).toBeGreaterThan(previousConnections));
   const deps = serverFake.deps!;
   return { deps, io, close: async () => { io.stdin.end(); expect(await running).toBe(0); } };
 }
 
 const noProgress = { progressToken: undefined, sendNotification: async () => {} };
+
+describe('TEST-380-E9/E10 MCP repair proposal settlement', () => {
+  it.each(['apply-and-replay', 'changed-preimage', 'summary-unavailable', 'declined', 'interrupted', 'already-passing',
+    'step-replacement', 'plan-regeneration', 'partial-write', 'first-write-failure', 'trace-update', 'deadline'] as const)(
+    'measures a real repair through prepareHeal and settles %s', async mode => {
+      const file = HEAL_OPTIONS.files[0]!;
+      const changesPlan = mode === 'step-replacement' || mode === 'plan-regeneration' || mode === 'partial-write' || mode === 'first-write-failure';
+      const useHandler = mode === 'apply-and-replay' || mode === 'summary-unavailable';
+      const providerRaw = '{"providerText":"provider-raw-sentinel"}';
+      const traceCase = mode === 'trace-update' || mode === 'deadline';
+      const verification = { type: 'assert', check: 'text-visible', text: 'Dashboard' } as const;
+      let elapsed = 0;
+      const key = elementRefKey(SUBMIT);
+      const entries = new Map([[key, { exists: true, currentFingerprint: FINGERPRINT }]]);
+      const fingerprint = computeAccessibilityFingerprint(healAccessibilityTree(entries), SUBMIT, []);
+      if (fingerprint.kind !== 'ok') throw new Error('The test page must expose one Submit button.');
+      entries.set(key, { exists: true, currentFingerprint: fingerprint.fingerprint });
+      let bindings = 0;
+      const executor = createFakeAiExecutor({ async executeAgentic(request) {
+        if (mode === 'deadline') {
+          elapsed = 2;
+          return { outcome: 'failure' };
+        }
+        await request.controller.perform({ type: 'navigate', url: '/dashboard' });
+        await request.controller.evaluateAssert(verification, 'dashboard-reached');
+        return { outcome: 'success' };
+      }, execute: async request => {
+        if (changesPlan) {
+          const id = mode === 'plan-regeneration' ? stage2Frontier(request) ? 'wrong-id' : 'regenerated' : 'start';
+          return { data: { steps: [{ id, kind: 'action', target: 'web', action: 'navigate', url: '/dashboard' }], ambiguities: [] }, raw: '{}' };
+        }
+        return {
+          data: { proposal: bindings++ === 0 ? { outcome: 'none' } : { outcome: 'found', role: SUBMIT.role, name: SUBMIT.name } },
+          raw: providerRaw,
+        };
+      } });
+      const base = createInMemoryStorage();
+      let rejectWriteTo: string | undefined;
+      const storage = { ...base, writeText: async (path: string, value: string) => {
+        if (path === rejectWriteTo) throw new Error('injected artifact write failure');
+        await base.writeText(path, value);
+      } };
+      const scenario = await createHealScenario({
+        storage, steps: traceCase ? [Step.parse({
+          id: 'verify', kind: 'ai', target: 'web', instruction: 'Verify Dashboard.',
+          instructionCoverage: [{ id: 'dashboard-reached', kind: 'success', sourceSpan: { startLine: 3, startColumn: 1, endLine: 3, endColumn: 56 } }],
+        })] : changesPlan ? [
+          Step.parse({ id: 'start', kind: 'action', target: 'web', action: 'navigate', url: 'http://[' }),
+        ] : [
+          Step.parse({ id: 'click-submit', kind: 'action', target: 'web', action: 'click', intent: committedIntent(SUBMIT) }),
+          Step.parse({ id: 'confirm-submit', kind: 'assert', target: 'web', check: 'url-matches', pattern: '/dashboard', confirms: ['click-submit'] }),
+        ], grounding: traceCase ? { verify: { kind: 'ai', trace: {
+          events: [{ type: 'navigate', url: '/{{address}}' }], verification: [verification], verificationCoverage: { 'dashboard-reached': 0 },
+        } } } : changesPlan ? {} : { 'click-submit': groundingEntry(SUBMIT, mode === 'already-passing' ? fingerprint.fingerprint : FINGERPRINT) },
+        sessionEntries: entries, aiExecutor: executor,
+      });
+      const plan = scenario.deps.layout.planPathFor(file);
+      const grounding = scenario.deps.layout.groundingPathFor(file);
+      const initialPlan = await scenario.storage.readText(plan);
+      const initialGrounding = await scenario.storage.readText(grounding);
+      const initialPlanBytes = await scenario.storage.readBinary(plan);
+      const initialGroundingBytes = await scenario.storage.readBinary(grounding);
+      const originalLoad = configModule.loadConfig;
+      const config = vi.spyOn(configModule, 'loadConfig').mockImplementation(async args => {
+        const loaded = await originalLoad(args);
+        return { ...loaded, resolved: { ...loaded.resolved, projectRoot: '/workspace', ci: { ...loaded.resolved.ci, heal: true } } };
+      });
+      const measure = healing.heal;
+      const measured = vi.spyOn(healing, 'heal').mockImplementation(async (_deps, options) => {
+        const deps = mode === 'deadline' ? {
+          ...scenario.deps, clock: { ...scenario.deps.clock, monotonicMs: () => elapsed },
+          config: { ...scenario.deps.config, heal: { caseTimeoutMs: 1 } },
+        } : scenario.deps;
+        const batch = await measure(deps, { ...options, files: [file] });
+        if (mode !== 'summary-unavailable') return batch;
+        const candidate = batch.commits.get(file);
+        if (!candidate) throw new Error('The repair must be commit-capable.');
+        const unavailable = { ...candidate, proposalChanges: () => { throw new Error('proposal-only-sentinel'); } };
+        return { ...batch, commits: new Map([[file, unavailable]]) };
+      });
+      vi.mocked(prepareHeal).mockImplementation((await vi.importActual<typeof import('#runtime/heal-command.js')>('#runtime/heal-command.js')).prepareHeal);
+      const session = await proposalSession(useHandler);
+      try {
+        const wirePreview = useHandler ? await (async () => {
+          sendRequest(session.io, 1, 'ambercast_heal', { dryRun: true });
+          return (await response(session.io, 1)).result as {
+            structuredContent: HealCommandOutput['envelope']; _meta: { applyToken?: string; exitCode: number };
+          };
+        })() : undefined;
+        const preview = wirePreview === undefined ? await session.deps.healPreview({}, noProgress) : {
+          envelope: wirePreview.structuredContent, applyToken: wirePreview._meta.applyToken, exitCode: wirePreview._meta.exitCode,
+        };
+        if (mode === 'already-passing' || mode === 'deadline') {
+          expect(preview).not.toHaveProperty('applyToken');
+          expect(preview).toMatchObject({ exitCode: mode === 'deadline' ? 1 : 0 });
+          if (!('envelope' in preview)) throw new Error('Expected a finalized report.');
+          assertDiagnosable(ReportEnvelope.parse(preview.envelope));
+          const state = mode === 'deadline'
+            ? { repairOutcome: 'unresolved', application: 'not-eligible', stopReason: 'deadline' }
+            : { repairOutcome: 'no-changes-needed', application: 'no-artifact-change' };
+          expect(preview.envelope).toMatchObject({ results: [{ ...state, repairProposal: noAcceptedRepair }] });
+          return;
+        }
+        if (!('applyToken' in preview) || !preview.applyToken) throw new Error('The repair preview must issue an apply token.');
+        const token = preview.applyToken;
+        expect(token).toMatch(/^[0-9a-f]{32}$/);
+        expect(await scenario.storage.readText(plan)).toBe(initialPlan);
+        expect(await scenario.storage.readText(grounding)).toBe(initialGrounding);
+        const { stepId: _stepId, ...planFields } = loginReplacement;
+        const expectedChanges = mode === 'summary-unavailable' ? []
+          : mode === 'plan-regeneration' ? [{
+            ...planFields, kind: 'plan-regeneration', reasonCode: 'plan-unusable', changeFacets: ['step-added', 'step-removed'],
+          }]
+          : changesPlan ? [loginReplacement]
+          : mode === 'trace-update' ? [{ ...loginGroundingChange, kind: 'trace-update', reasonCode: 'trace-mismatch',
+            stepId: 'verify', changeFacets: ['trace-mapping-changed'] }]
+          : [{ ...loginGroundingChange, changeFacets: ['entry-value-changed'] }];
+        const expectedExplanation = mode === 'summary-unavailable' ? 'proposal-unavailable' : 'changes-available';
+        expect.soft(preview.envelope).toMatchObject({ command: 'heal', results: [{
+          file: 'tests/login.test.md', application: 'preview-only', repairProposal: {
+            application: 'planned', changes: expectedChanges, explanationCode: expectedExplanation,
+          },
+        }] });
+        assertDiagnosable(ReportEnvelope.parse(preview.envelope));
+        if (!useHandler) session.deps.markHealDelivered!(token);
+        if (mode === 'changed-preimage') await scenario.storage.writeText(grounding, initialGrounding + '\n');
+        if (mode === 'partial-write') rejectWriteTo = grounding;
+        if (mode === 'first-write-failure') rejectWriteTo = plan;
+        scenario.textWrites.mockClear();
+        const confirmation = mode === 'declined' || mode === 'interrupted' ? mode : 'authorized';
+        const wireApply = useHandler ? await (async () => {
+          sendRequest(session.io, 2, 'ambercast_heal', { dryRun: false, applyToken: token });
+          let elicitation: Record<string, unknown> | undefined;
+          await vi.waitFor(() => {
+            elicitation = session.io.output().split('\n').filter(Boolean)
+              .map(line => JSON.parse(line) as Record<string, unknown>)
+              .find(message => message.method === 'elicitation/create');
+            expect(elicitation).toBeDefined();
+          });
+          expect.soft(elicitation!.params).toEqual({
+            mode: 'form',
+            message: `Apply 1 repair(s) to plan/grounding files?\n${file}: re-resolved a changed page element`,
+            requestedSchema: { type: 'object', properties: { confirm: { type: 'boolean', title: 'Apply repairs' } }, required: ['confirm'] },
+          });
+          session.io.stdin.write(JSON.stringify({
+            jsonrpc: '2.0', id: elicitation!.id, result: { action: 'accept', content: { confirm: true } },
+          }) + '\n');
+          return (await response(session.io, 2)).result as {
+            structuredContent: HealCommandOutput['envelope']; _meta: { exitCode: number };
+          };
+        })() : undefined;
+        const applied = wireApply === undefined ? await session.deps.applyHeal!(token, confirmation) : {
+          kind: 'report' as const, envelope: wireApply.structuredContent, exitCode: wireApply._meta.exitCode,
+        };
+        if (useHandler) {
+          expect(session.io.output()).not.toContain('proposal-only-sentinel');
+          expect(session.io.output()).not.toContain('provider-raw-sentinel');
+        }
+        expect(applied.kind).toBe('report');
+        if (applied.kind !== 'report') throw new Error('Expected a finalized report.');
+        assertDiagnosable(ReportEnvelope.parse(applied.envelope));
+        if (mode === 'changed-preimage') {
+          expect(applied.exitCode).not.toBe(0);
+          expect.soft(applied.envelope).toMatchObject({ results: [{
+            application: 'apply-failed', repairProposal: { application: 'none', explanationCode: 'apply-failed', changes: [] },
+          }] });
+          expect(await scenario.storage.readText(grounding)).toBe(initialGrounding + '\n');
+          expect(scenario.textWrites).not.toHaveBeenCalled();
+        } else if (mode === 'declined' || mode === 'interrupted') {
+          expect(applied.exitCode).not.toBe(0);
+          expect.soft(applied.envelope).toMatchObject({ results: [{
+            application: mode === 'declined' ? 'declined' : 'not-applied-interrupted',
+            repairProposal: { application: 'none', explanationCode: mode, changes: [] },
+          }] });
+          expect(await scenario.storage.readText(grounding)).toBe(initialGrounding);
+          expect(scenario.textWrites).not.toHaveBeenCalled();
+        } else if (mode === 'first-write-failure') {
+          expect(applied.exitCode).toBe(3);
+          expect.soft(applied.envelope).toMatchObject({
+            results: [{ application: 'apply-failed', repairProposal: {
+              application: 'none', changes: [], explanationCode: 'apply-failed',
+            } }],
+            errors: [{ code: 'FS_IO_ERROR', details: { partiallyWritten: [] } }],
+          });
+          expect(await scenario.storage.readBinary(plan)).toEqual(initialPlanBytes);
+          expect(await scenario.storage.readBinary(grounding)).toEqual(initialGroundingBytes);
+          expect(scenario.textWrites.mock.calls.map(([path]) => path)).toEqual([plan]);
+        } else if (changesPlan) {
+          const persisted = PlanDocument.parse(JSON.parse(await scenario.storage.readText(plan)));
+          expect(persisted.steps).toMatchObject([{ id: mode === 'plan-regeneration' ? 'regenerated' : 'start', action: 'navigate', url: '/dashboard' }]);
+          expect(persisted.steps).not.toEqual(scenario.plan.steps);
+          if (mode === 'partial-write') {
+            expect(applied.exitCode).toBe(3);
+            expect(await scenario.storage.readText(grounding)).toBe(initialGrounding);
+            expect.soft(applied.envelope).toMatchObject({
+              results: [{ application: 'partially-applied', repairProposal: {
+                application: 'partially-applied', changes: expectedChanges, explanationCode: 'partial-apply-failed',
+              } }],
+              errors: [{ code: 'FS_IO_ERROR', details: { partiallyWritten: ['plan'] } }],
+            });
+          } else {
+            expect(applied.exitCode).toBe(0);
+            expect.soft(applied.envelope).toMatchObject({ results: [{
+              application: 'applied', repairProposal: { application: 'applied', changes: expectedChanges, explanationCode: expectedExplanation },
+            }] });
+          }
+        } else {
+          expect(applied.exitCode).toBe(0);
+          expect.soft(applied.envelope).toMatchObject({ results: [{
+            application: 'applied', repairProposal: { application: 'applied', changes: expectedChanges, explanationCode: expectedExplanation },
+          }] });
+          expect(await scenario.storage.readText(plan)).toBe(initialPlan);
+          const id = mode === 'trace-update' ? 'verify' : 'click-submit';
+          const before = GroundingDocument.parse(JSON.parse(initialGrounding)).entries[id];
+          const after = GroundingDocument.parse(JSON.parse(await scenario.storage.readText(grounding))).entries[id];
+          expect(after).not.toEqual(before);
+          expect(after).toMatchObject(mode === 'trace-update' ? {
+            kind: 'ai', trace: { events: [{ type: 'navigate', url: '/dashboard' }], verification: [verification] },
+          } : { kind: 'element', locator: SUBMIT });
+          expect(scenario.textWrites.mock.calls.map(([path]) => path)).toEqual([grounding]);
+        }
+        const writes = scenario.textWrites.mock.calls.slice();
+        const requests = executor.structuredRequests.length;
+        const sessions = scenario.sessionFactory.mock.calls.length;
+        expect(await session.deps.applyHeal!(token, 'authorized')).toEqual(applied);
+        expect(measured).toHaveBeenCalledOnce();
+        expect(executor.structuredRequests).toHaveLength(requests);
+        expect(scenario.sessionFactory).toHaveBeenCalledTimes(sessions);
+        expect(scenario.textWrites.mock.calls).toEqual(writes);
+      } finally {
+        measured.mockRestore();
+        config.mockRestore();
+        await session.close();
+      }
+    },
+  );
+});
 
 async function crashedRun(cause: unknown, debug?: string) {
   const oldDebug = process.env.AMBERCAST_DEBUG;

@@ -69,4 +69,4 @@ Grounding freshness is a direct equality check between its recorded `planDigest`
 
 | package | Plan | Grounding | report |
 | --- | --- | --- | --- |
-| unreleased | `5` | `5` | `3.15` |
+| unreleased | `5` | `5` | `3.16` |

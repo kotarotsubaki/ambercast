@@ -7,6 +7,7 @@ description: "アーティファクトのバージョン受け入れは、リリ
 
 | 変更 | エビデンス | 移行義務 |
 | --- | --- | --- |
+| レポート 3.15 → 3.16 では、完了した `heal` の行に必須の `repairProposal` が加わる。 | `repo:src/report/schema.ts` | レポートの利用側は 3.16 に対応する。 |
 | レポート 3.14 → 3.15 では `GROUNDING_UNRESOLVED` の詳細に任意項目 `suggestedFix` が加わり、ケースごとにヒントを選ぶ。 | `repo:src/report/schema.ts`, `repo:src/report/error-mapping.ts` | レポートの利用側は 3.15 に対応する。 |
 | 計画がプロンプトに必要なブラウザー状態を作れないとき、ジェネレーターの指示は `Not covered by this plan: ` で始まる前提を求める。許可されたターゲットに `storageState` があれば、`generate` は `savedBrowserState: true` をプロバイダーに伝える。パスや内容は送らない。プロデューサーのフィンガープリントが変わり、既存の計画は stale になる。計画、グラウンディング、report、設定の形式は変わらない。 | `repo:src/usecases/generate.ts`, `repo:src/core/ai/plan-producer-bundle.ts` | [プロデューサー変更後の再グラウンディング](/ambercast/ja/how-to/upgrade/#reground-after-producer-change) に従って計画を再生成し、グラウンディングを再構築する。今回の変更と、下にある取得値の参照書式の変更には、1 回の再生成で対応できる。 |
 | 実行中の AI ステップは、取得した値の誤った参照をブラウザーに送らない。プロバイダーは参照を直せる。直さなければ、ステップは `INTEGRITY_VIOLATION` でなく `AI_RESPONSE_INVALID` で失敗する。別オリジンの宛先は、今までどおり `INTEGRITY_VIOLATION` になる。ただし同じ URL に、形式が不正な参照か取得していない値への参照があれば、先に直せる拒否になる。`--resolve` なしの `run` は、navigate の URL に `{{run.…}}` 参照の外側の `{{` を含む保存済みのトレースを再生しない。整合性の検査を通ったトレースなら、`GROUNDING_UNRESOLVED` で止まる。`replayReadiness` は、このトレースを `trace-uncovered` と報告する。計画、グラウンディング、report、設定の形式は変わらない。 | `repo:src/usecases/run.ts`, `repo:src/adapters/ai/agentic/mcp-server.ts` | `GROUNDING_UNRESOLVED` で止まったら、`ambercast run --resolve --update-cache <file>` を実行する。`INTEGRITY_VIOLATION` はこの方法では直らない。次の行にある参照書式の変更より後に生成した計画は、この再生時の変更のために再生成しなくてよい。 |

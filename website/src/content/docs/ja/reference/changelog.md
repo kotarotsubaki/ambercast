@@ -280,3 +280,7 @@ description: ambercast の各リリースにおける、ユーザーから見え
 ## グラウンディングのヒント（未リリース） {#grounding-hints}
 
 レポート 3.15 では、`GROUNDING_UNRESOLVED` の詳細に任意項目 `suggestedFix` が加わる。ambercast はケースごとにヒントを選ぶ。レポートの利用側は 3.15 に対応する。
+
+## 修復の提案（未リリース） {#repair-proposals}
+
+レポート 3.15 → 3.16 では、完了した `heal` の行に必須の `repairProposal` が加わる。 対話モードの `heal` は、適用の承認を求める前に変更の要約を表示する。変更の要約を作成できない場合は、表示せずに承認を求める。

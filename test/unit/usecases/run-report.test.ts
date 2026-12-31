@@ -166,7 +166,7 @@ describe('buildRunReport', () => {
         steps: [], sessions: {}, explanation: 'The case.test.md case passed.' }] });
     assertDiagnosable(output.envelope);
     assertZeroAiCalls(output.envelope);
-    expect(schemaVersion).toBe('3.15');
+    expect(schemaVersion).toBe('3.16');
   });
   it.each(['failed', 'error'] as const)('issue 754 keeps %s accounting unchanged by the warning', status => {
     const error = status === 'error' ? new FsIoError('Case storage failed.') : undefined;
@@ -460,7 +460,7 @@ describe('buildRunReport v3 interruption accounting', () => {
     } } as unknown as Omit<RunReportInput, keyof typeof BASE>);
 
     expect(output.exitCode).toBe(2);
-    expect(output.envelope.schemaVersion).toBe('3.15');
+    expect(output.envelope.schemaVersion).toBe('3.16');
     expect(output.envelope.summary).toEqual({ total: 2, passed: 0, failed: 0, errored: 1, skipped: 1 });
     expect(output.envelope.results).toContainEqual({ id: 'pending.test.md', file: 'pending.test.md', status: 'skipped' });
     expect(output.envelope.errors).toContainEqual(expect.objectContaining({ scope: 'run', code: 'INTERRUPTED' }));

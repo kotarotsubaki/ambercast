@@ -7,6 +7,7 @@ description: "产物版本的接受必须 (MUST) 遵循 Ambercast 执行计划�
 
 | 变更 | 证据 | 迁移义务 |
 | --- | --- | --- |
+| 报告从 3.15 升至 3.16，已完成的 `heal` 结果必须包含 `repairProposal`。 | `repo:src/report/schema.ts` | 报告使用方须支持 3.16。 |
 | 报告 3.14 → 3.15 在 `GROUNDING_UNRESOLVED` 详情中新增可选字段 `suggestedFix`，并为每个用例选择提示。 | `repo:src/report/schema.ts`, `repo:src/report/error-mapping.ts` | 报告使用方须支持 3.15。 |
 | 如果执行计划无法建立提示词要求的浏览器状态，生成器指令会要求给出一条以 `Not covered by this plan: ` 开头的假设。如果获准使用的目标配置了 `storageState`，`generate` 会向提供商发送 `savedBrowserState: true`。路径和内容不会发送。生成器产物指纹发生变化，已有执行计划会过期。执行计划、定位缓存、report 和配置的格式保持不变。 | `repo:src/usecases/generate.ts`, `repo:src/core/ai/plan-producer-bundle.ts` | 按[生成器变更后重新定位](/ambercast/zh-cn/how-to/upgrade/#reground-after-producer-change)重新生成执行计划并重建定位缓存。重新生成一次即可涵盖本项变更和下文的捕获值引用格式变更。 |
 | 实时 AI 步骤不再把捕获值的无效引用发送给浏览器。提供商可以修正引用；如果没有修正，步骤以 `AI_RESPONSE_INVALID` 失败，而不是 `INTEGRITY_VIOLATION`。跨来源的目的地仍以 `INTEGRITY_VIOLATION` 失败；但如果同一 URL 含有格式错误或未捕获的引用，则先被拒绝并可修正。如果已保存追踪的 navigate URL 在 `{{run.…}}` 引用之外包含 `{{`，不带 `--resolve` 的 `run` 不再回放该追踪。如果追踪通过完整性检查，`run` 以 `GROUNDING_UNRESOLVED` 停止。`replayReadiness` 将此类追踪报告为 `trace-uncovered`。执行计划、定位缓存、report 和配置的格式保持不变。 | `repo:src/usecases/run.ts`, `repo:src/adapters/ai/agentic/mcp-server.ts` | 如果 `run` 以 `GROUNDING_UNRESOLVED` 停止，运行 `ambercast run --resolve --update-cache <file>`。此方法不能修复 `INTEGRITY_VIOLATION`。在下一行的引用格式变更之后生成的执行计划无需为本项回放变更重新生成。 |

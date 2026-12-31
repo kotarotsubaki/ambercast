@@ -33,6 +33,7 @@ import { secretNameFor } from '#core/ir/secret-ref.js';
 import { assertNoLiteralSecrets, assertSecretUsesAllowed, enumerateSecretUses } from './generator-secret-policy.js';
 import { validateRunReferences } from './run-reference-policy.js';
 import type { StageTwoRejectionReason } from '#ports/system.js';
+import { buildProposalChanges, type RepairChange } from './heal-proposal.js';
 import { isLegacyShapedTrace, validateCommittedInstructionCoverage } from './instruction-coverage-policy.js';
 import { FsIoError as FsIoErrorClass } from '#core/errors/fs-io-error.js';
 import { MissingPlanError } from '#core/errors/missing-plan-error.js';
@@ -305,6 +306,12 @@ export interface HealCaseCommit {
   /** Neutral repair description for a confirmation prompt. */
   readonly healingSummary: string;
 
+  /**
+   * The lazy `proposalChanges(): RepairChange[]` member measures the accepted
+   * delta so callers can guard summary failures independently of the write.
+   */
+  proposalChanges(): RepairChange[];
+
   /** Flushes this case's buffered artifacts once the caller has authorized it. */
   commit(): Promise<HealCommitOutcome>;
 }
@@ -359,6 +366,12 @@ export interface HealOverlayStorage {
 
   /** Discards stage-local buffering by restoring a prior in-memory snapshot. */
   restore(snapshot: OverlaySnapshot): void;
+
+  /** Returns the validated (original) artifact texts before any buffering. */
+  validatedSnapshot(): { readonly plan: string; readonly grounding: string };
+
+  /** Returns the currently buffered artifact texts. */
+  buffered(): { readonly plan: string | undefined; readonly grounding: string | undefined };
 }
 
 /**
@@ -509,6 +522,14 @@ function createHealOverlayStorage(
     },
     snapshot: () => new Map(buffered),
     restore: (snapshot) => { buffered = new Map(snapshot); },
+    validatedSnapshot: () => ({
+      plan: validatedSnapshots.plan.text,
+      grounding: validatedSnapshots.grounding.text,
+    }),
+    buffered: () => ({
+      plan: buffered.get(trackedPaths.planPath),
+      grounding: buffered.get(trackedPaths.groundingPath),
+    }),
   };
 }
 
@@ -1678,7 +1699,7 @@ async function healCase(deps: HealDeps, options: HealOptions, file: string): Pro
     warnings,
   );
   const commit = outcome.stage3Rejection === undefined && (outcome.repairOutcome === 'healed' || outcome.repairOutcome === 'partially-healed') && overlay.hasBufferedWrites()
-    ? commitFor(file, planFile, overlay, repairKind ?? 'grounding-element')
+    ? commitFor(file, planFile, groundingFile, overlay, repairKind ?? 'grounding-element')
     : undefined;
   return { interrupted: false, outcome, commit };
 }
@@ -1776,8 +1797,10 @@ export async function heal(
  *
  * Confirmation needs enough concrete information to describe a pending change,
  * but the numbered internal ladder is intentionally not a user-facing contract.
+ * Compare the validated and proposed artifacts on demand so a summary failure
+ * cannot affect the availability of the commit.
  */
-function commitFor(file: string, planFile: string, overlay: HealOverlayStorage, repairKind: RepairKind): HealCaseCommit {
+function commitFor(file: string, planFile: string, groundingFile: string, overlay: HealOverlayStorage, repairKind: RepairKind): HealCaseCommit {
   const healingSummary = repairKind === 'grounding-element'
     ? 're-resolved a changed page element'
     : repairKind === 'grounding-ai-retrace'
@@ -1813,6 +1836,17 @@ function commitFor(file: string, planFile: string, overlay: HealOverlayStorage, 
           partiallyWritten,
         };
       }
+    },
+    proposalChanges() {
+      const before = overlay.validatedSnapshot();
+      const after = overlay.buffered();
+      return buildProposalChanges({
+        planFile,
+        groundingFile,
+        fullRegeneration: repairKind === 'full-plan',
+        before,
+        after: { plan: after.plan ?? before.plan, grounding: after.grounding ?? before.grounding },
+      });
     },
   };
 }

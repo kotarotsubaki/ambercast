@@ -1,7 +1,8 @@
 import { UnexpectedCrashError } from '#core/errors/unexpected-crash-error.js';
+import { GROUNDING_SUFFIX, PLAN_SUFFIX } from '#core/layout/resolve.js';
 import { relativeWithin, relativeWithinOrOriginal } from '#core/paths.js';
 import { reportError } from '#report/error-mapping.js';
-import { ReportEnvelope, REPORT_SCHEMA_VERSION } from '#report/schema.js';
+import { RepairProposal, ReportEnvelope, REPORT_SCHEMA_VERSION } from '#report/schema.js';
 import { summarizeReport } from '#report/summarize.js';
 
 /**
@@ -134,6 +135,11 @@ export function finalizeReportEnvelope(
         if (typeof value === 'string') normalized[key] = relativeWithinOrOriginal(projectRoot, value);
       }
 
+      if ('repairProposal' in result && result.repairProposal !== undefined && typeof normalized.planFile === 'string') {
+        normalized.repairProposal = normalizeRepairProposal(
+          projectRoot, normalized.planFile, result.repairProposal,
+        );
+      }
       return normalized;
     }),
     errors: screenshotNormalized.errors.map((error) => {
@@ -162,17 +168,43 @@ export function finalizeReportEnvelope(
 }
 
 function relativeScreenshot(projectRoot: string, screenshot: string): string | undefined {
-  const alreadyRelative = relativeWithin('', screenshot);
-  if (alreadyRelative !== undefined && !isNonPosixPath(screenshot)) {
-    return alreadyRelative;
-  }
-
-  return relativeWithin(projectRoot, screenshot);
+  const relative = relativeWithin('', screenshot) ?? relativeWithin(projectRoot, screenshot);
+  return relative !== undefined && !isNonPosixPath(relative) ? relative : undefined;
 }
 
 function isNonPosixPath(path: string): boolean {
   return path.includes('\\') || /^[A-Za-z]:/.test(path);
 }
+
+/**
+ * Resolves report artifact selectors against the case's own companion paths.
+ * A failed projection discards only the summary, preserving write evidence.
+ */
+function normalizeRepairProposal(projectRoot: string, planFile: string, proposal: RepairProposal): RepairProposal {
+  if (proposal.changes.length === 0) return proposal;
+
+  const groundingFile = planFile.endsWith(PLAN_SUFFIX)
+    ? planFile.slice(0, -PLAN_SUFFIX.length) + GROUNDING_SUFFIX
+    : undefined;
+  const changes: RepairProposal['changes'] = [];
+  const unavailable: RepairProposal = {
+    application: proposal.application,
+    changes: [],
+    explanationCode: proposal.application === 'partially-applied' ? 'partial-apply-failed' : 'proposal-unavailable',
+  };
+  for (const change of proposal.changes) {
+    const targetArtifact = relativeWithin(projectRoot, change.targetArtifact)
+      ?? relativeWithin('', change.targetArtifact);
+    const expected = change.kind === 'step-replacement' || change.kind === 'plan-regeneration'
+      ? planFile
+      : groundingFile;
+    if (targetArtifact === undefined || isNonPosixPath(targetArtifact) || targetArtifact !== expected) return unavailable;
+    changes.push({ ...change, targetArtifact });
+  }
+  const normalized = { ...proposal, changes };
+  return RepairProposal.safeParse(normalized).success ? normalized : unavailable;
+}
+
 
 /**
  * Reports whether a finalized envelope is the validation-failure fallback.

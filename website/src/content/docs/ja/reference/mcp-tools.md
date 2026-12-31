@@ -38,6 +38,8 @@ MCP 入力は意図的に CLI フラグを除外する。除外するのは `hea
 
 ## heal のプレビューと適用 {#heal-preview-and-apply}
 
+プレビューの完了行では `repairProposal` で変更内容を確認できる。`explanationCode: proposal-unavailable` は要約を表示できないことを示す。この場合も、適用候補があれば `applyToken` が返る。
+
 `ambercast_heal` は CLI heal の false 既定と異なり、プレビュー（`dryRun: true`）が既定である。コミットがあるプレビューは `applyToken` を返し、コミットがないプレビューは返さない。適用には `dryRun: false` と `applyToken` だけを指定する。このとき `files`、`ai`、`allowEmpty` は省略する。プレビューでは `applyToken` を省略する。無効な組み合わせは SDK の入力検証エラーになる。適用は同期実行で、ジョブを作らない。
 
 token は 128-bit の乱数で、hex 32 文字で表す。新しいプレビューは pending token を supersede する。pending token は、`ambercast_heal` または `ambercast_job_status` が token を含む応答を初めてクライアントへ返してから 600000 ms で期限切れになる。応答をジョブのキャッシュへ組み立てた時点では、この時計は始まらない。consumed token は確定から 600000 ms の間、保存済みの結果を再送する。

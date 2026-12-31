@@ -13,6 +13,7 @@ import { REPORT_SCHEMA_VERSION, ReportEnvelope } from '#report/schema.js';
 import { PLAN_SCHEMA_VERSION, PlanDocument } from '#core/ir/schema.js';
 // @ts-expect-error The production ESM script is deliberately untyped JavaScript.
 import { runProcess, createDockerRunner, TerminationUnconfirmedError } from '../../../scripts/lib/memos-harness.mjs';
+import { unavailableAppliedRepair } from '../../support/repair-proposal-fixtures.js';
 
 vi.mock('node:child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:child_process')>();
@@ -82,7 +83,9 @@ function healReport(apply: boolean, aiCalls: number | undefined = apply ? 3 : 2)
   const { reportPersistence: _persistence, ...envelope } = base;
   const { status: _status, aiCalls: _calls, ...identity } = base.results[0]!;
   const healed = { ...envelope, command: 'heal', results: [{ ...identity, status: 'completed', repairOutcome: 'healed',
-    application: apply ? 'applied' : 'preview-only', stopReason: 'settled', ...(aiCalls === undefined ? {} : { aiCalls }) }] };
+    application: apply ? 'applied' : 'preview-only', stopReason: 'settled',
+    repairProposal: apply ? unavailableAppliedRepair : { ...unavailableAppliedRepair, application: 'planned' },
+    ...(aiCalls === undefined ? {} : { aiCalls }) }] };
   ReportEnvelope.parse(healed);
   return healed;
 }

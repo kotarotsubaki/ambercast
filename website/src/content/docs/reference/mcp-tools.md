@@ -38,6 +38,8 @@ The MCP input intentionally excludes CLI flags `headed` (headless fixed), `list`
 
 ## Heal preview and apply {#heal-preview-and-apply}
 
+Read `repairProposal` on completed preview rows to inspect the changes. `explanationCode: proposal-unavailable` means ambercast could not summarize the changes. A preview with changes to apply still returns an `applyToken` in that case.
+
 `ambercast_heal` defaults to preview (`dryRun: true`), unlike CLI heal's false default. A preview with commits returns an `applyToken`, and a preview without commits does not. Apply with `dryRun: false` and `applyToken` alone, so `files`, `ai`, and `allowEmpty` must be absent. A preview must omit `applyToken`. An invalid combination is an SDK input validation error. Apply is synchronous and does not create a job.
 
 A token is a 128-bit random value rendered as 32 hexadecimal characters. A newer preview supersedes pending tokens. Pending tokens expire 600000 ms after `ambercast_heal` or `ambercast_job_status` first returns the token-bearing response to the client. Assembling that response into the job cache does not start the clock. A consumed token replays its saved result for 600000 ms after settlement.
